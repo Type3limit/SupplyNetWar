@@ -37,8 +37,9 @@ export function removeDir(dir) {
 export function recordMatch(dir, { players, teams, seed, maxMinutes, legacyMap, strategy }) {
     const rules = JSON.parse(readFileSync(join(packDir, "rules.json"), "utf8"));
     if (legacyMap) {
+        delete rules.engineering;
         for (const key of ["trees_per_player", "houses_per_player", "garrison_capacity", "garrison_range_bonus", "evacuate_hp_pct"]) delete rules.map[key];
-        for (const kind of ["tree", "house", "bunker", "lance"]) delete rules.structures[kind];
+        for (const kind of ["tree", "house", "bunker", "lance", "fort", "supply_station"]) delete rules.structures[kind];
     }
     for (const count of Object.keys(rules.match.max_time_ms_by_players)) {
         rules.match.max_time_ms_by_players[count] = maxMinutes * 60 * 1000;

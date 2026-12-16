@@ -1,7 +1,7 @@
 import { toScreen, toWorld, type Camera } from "../camera.js";
 import { bit } from "../frame.js";
 import { css, playerColor } from "../palette.js";
-import { eachRecent, pickAt, pointVisible, unitRadius, visibleTo, type Pick, type Renderer, type View } from "../renderer.js";
+import { eachRecent, pickAt, pointVisible, unitRadius, visibleTo, supplyRadius, type Pick, type Renderer, type View } from "../renderer.js";
 import { paletteKey, type Scene } from "../scene.js";
 import { CODES } from "../schema.js";
 
@@ -90,10 +90,10 @@ class CanvasRenderer implements Renderer {
             return;
         }
         const s = view.next.structures;
-        const range = scene.rules.supply.range;
         context.globalCompositeOperation = "lighten";
         for (let index = 0; index < s.rows; index += 1) {
-            if ((s.state[index]! & CODES.structure_state.working) === 0 || !visibleTo(s.seen[index]!, s.owner[index]!, scene, view.perspective)) {
+            const range = supplyRadius(view, index);
+            if (range === 0) {
                 continue;
             }
             const [r, g, b] = playerColor(scene, s.owner[index]!);
@@ -169,13 +169,19 @@ class CanvasRenderer implements Renderer {
             const built = (structures.state[index]! & CODES.structure_state.built) !== 0;
             const powered = structures.power[index]! !== scene.power_names.indexOf("none");
             const kind = scene.structure_kinds[structures.kind[index]!];
-            const passive = kind === "wall" || kind === "tree" || kind === "house";
+            const passive = kind === "wall" || kind === "tree" || kind === "house" || kind === "fort" || kind === "supply_station";
             const color = playerColor(scene, structures.owner[index]!);
             context.fillStyle = css(color, built ? (powered || passive ? 0.9 : 0.35) : 0.25);
             context.fillRect(structures.x[index]! - half, structures.y[index]! - half, half * 2, half * 2);
             context.strokeStyle = css(color, 1);
             context.lineWidth = 2 * line;
             context.strokeRect(structures.x[index]! - half, structures.y[index]! - half, half * 2, half * 2);
+            if (kind === "fort" || kind === "supply_station") {
+                context.fillStyle = "rgba(25,32,37,0.83)";
+                const x = structures.x[index]!, y = structures.y[index]!;
+                if (kind === "fort") context.fillRect(x - 0.65 * half, y - 0.65 * half, 1.3 * half, 1.3 * half);
+                else for (const sign of [-1, 1]) context.fillRect(x + (sign * 0.4 - 0.22) * half, y - 0.65 * half, 0.44 * half, 1.3 * half);
+            }
             if (view.layers.network && structures.cut[index]! > 0) {
                 context.strokeStyle = "rgba(255, 140, 31, 0.9)";
                 context.lineWidth = 2.5 * line;

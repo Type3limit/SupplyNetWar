@@ -46,6 +46,7 @@ export interface KindSpec {
 }
 
 export interface RulesData {
+    engineering?: { build_range: number; clear_range: number; fort_capacity: number; fort_damage_pct: number; station_range: number; station_capacity: number; unload_rate: number };
     features?: { strategy?: boolean };
     strategy?: { period_ms: number; notice_ms: number; window_ms: number; radius: number; reserve_range: number; vp_per_second: number };
     units: Record<string, KindSpec>;

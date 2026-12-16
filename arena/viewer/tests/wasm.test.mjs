@@ -24,11 +24,11 @@ const { parseScene } = await load("scene.js");
 const { describeObject } = await load("roles.js");
 const { FrameStore } = await load("store.js");
 const { CODES } = await load("schema.js");
-const { visibleTo } = await load("renderer.js");
+const { supplyRadius, visibleTo } = await load("renderer.js");
 
 const dir = tempDir("wasm");
 after(() => removeDir(dir));
-const replayPath = recordMatch(dir, { players: ["b3_hold", "b1_rush"], seed: 381001, maxMinutes: 20, strategy: true });
+const replayPath = recordMatch(dir, { players: ["b3_hold", "b1_rush"], seed: 381002, maxMinutes: 20, strategy: true });
 annotate(replayPath, 25);
 const replay = new Uint8Array(readFileSync(replayPath));
 const facts = replayFacts(replayPath);
@@ -88,7 +88,55 @@ test("固守脚本派步兵入屋，首次从屋内开火时只有己方和全�
         if (shot) break;
     }
     assert.ok(shot > 0);
-    for (const kind of ["bunker", "lance", "sapper"]) assert.ok(seen.has(kind), kind);
+    for (const kind of ["bunker", "lance"]) assert.ok(seen.has(kind), kind);
+});
+
+test("工兵建造工事和补给站，驻守者与补给库存仅对己方和全图公开", async () => {
+    const path = recordMatch(dir, { players: ["b3_hold:factory_s=60", "b5_raid"], seed: 381001, maxMinutes: 20, strategy: true });
+    const engine = await Engine.load(wasm);
+    const opened = engine.open(new Uint8Array(readFileSync(path)));
+    assert.ok(opened.ok, opened.ok ? "" : opened.error);
+    const scene = parseScene(opened.scene);
+    assert.equal(scoutAll(engine), "done");
+    assert.ok(engine.seek(0, 0));
+    const seen = new Set();
+    const previous = new Map();
+    let occupied = false;
+    let unloaded = false;
+    let consumed = false;
+    for (const { frame } of produceAll(engine, scene, Infinity)) {
+        const { units: u, structures: s } = frame;
+        for (let i = 0; i < u.rows; i++) seen.add(scene.unit_kinds[u.kind[i]]);
+        for (let i = 0; i < s.rows; i++) {
+            const kind = scene.structure_kinds[s.kind[i]];
+            if (!["fort", "supply_station"].includes(kind) || !(s.state[i] & CODES.structure_state.built)) continue;
+            const id = s.id[i];
+            const team = scene.teamOf.get(s.owner[i]);
+            const enemy = scene.teams.find(t => t.id !== team).id;
+            if (kind === "fort") {
+                if (occupied) continue;
+                const own = describeObject(scene, frame, id, team);
+                if (!own.lines.includes("驻守 3 / 3")) continue;
+                assert.ok(describeObject(scene, frame, id, enemy).lines.includes("敌方工事"));
+                occupied = true;
+                continue;
+            }
+            const stock = s.charge[i];
+            if (!previous.has(id)) assert.equal(stock, 0);
+            assert.equal(supplyRadius({scene, next: frame, perspective: team}, i), stock ? scene.rules.engineering.station_range : 0);
+            assert.equal(supplyRadius({scene, next: frame, perspective: enemy}, i), 0);
+            if (stock > 0 && !unloaded) {
+                assert.ok(seen.has("truck"));
+                assert.ok(describeObject(scene, frame, id, team).lines.includes(`口粮 ${stock} / ${scene.rules.engineering.station_capacity}`));
+                assert.ok(!describeObject(scene, frame, id, enemy).lines.some(line => line.startsWith("口粮")));
+                unloaded = true;
+            }
+            if (stock < previous.get(id)) consumed = true;
+            previous.set(id, stock);
+        }
+        if (occupied && unloaded && consumed) break;
+    }
+    assert.ok(seen.has("sapper") && occupied && unloaded && consumed);
 });
 
 test("按回放实际位移插值轮位，转向和重新定位不引起跳动", async () => {

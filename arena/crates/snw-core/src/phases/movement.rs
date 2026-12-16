@@ -50,6 +50,12 @@ fn settle(world: &mut World, index: usize) {
             Some(Order::Follow { target }) => {
                 !world.unit(target).is_some_and(|target| target.team == unit.team || world.sees_unit(unit.team, target))
             }
+            Some(Order::Clear { target }) => {
+                world.is_starved(unit)
+                    || !world.structure(target).is_some_and(|s| {
+                        crate::mechanisms::engineering::clearable(s) && world.sees_structure(unit.team, s)
+                    })
+            }
             Some(Order::Garrison { target }) => !crate::mechanisms::garrison::can_enter(world, unit, target),
             Some(Order::Capture { target }) => {
                 unit.channel.is_none()
@@ -80,6 +86,14 @@ fn intent_of(world: &mut World, index: usize) -> Intent {
     let reach = |target: &Target| range + world.range_bonus(high, target.high);
     match unit.order {
         None | Some(Order::Hold | Order::Sheltered { .. }) => Intent::Stay,
+        Some(Order::Clear { target }) => match target_of(world, target) {
+            Some(target)
+                if !edge_within(unit.body(), target.body, world.rules.engineering.map_or(0, |e| e.clear_range)) =>
+            {
+                chase(world, unit, target, false)
+            }
+            _ => Intent::Stay,
+        },
         Some(Order::Garrison { target }) => match target_of(world, target) {
             Some(target) if !edge_within(unit.body(), target.body, world.rules.movement.arrive_radius) => {
                 chase(world, unit, target, false)

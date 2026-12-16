@@ -18,8 +18,7 @@ const EDGE_PCT: u32 = 60;
 const CELL: i32 = 1000;
 const JITTER: i32 = 500;
 
-pub const ARMED: [UnitKind; 5] =
-    [UnitKind::Infantry, UnitKind::Raider, UnitKind::Heavy, UnitKind::Siege, UnitKind::Sapper];
+pub const ARMED: [UnitKind; 4] = [UnitKind::Infantry, UnitKind::Raider, UnitKind::Heavy, UnitKind::Siege];
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Skirmish {

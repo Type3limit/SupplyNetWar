@@ -46,7 +46,9 @@
                       "battery",
                       "wall",
                       "bunker",
-                      "lance"
+                      "lance",
+                      "fort",
+                      "supply_station"
                     ]
                   },
                   "x": {
@@ -381,6 +383,38 @@
                 "properties": {
                   "op": {
                     "const": "garrison"
+                  },
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  },
+                  "target": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "queue": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids",
+                  "target"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "clear"
                   },
                   "ids": {
                     "type": "array",

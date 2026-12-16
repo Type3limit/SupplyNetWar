@@ -5,7 +5,7 @@ use snw_geometry::grid::Point;
 use snw_geometry::passability::CellRect;
 use snw_protocol::{Command, Op, Power, Reason, Rejection, Stance, StructureKind, Terrain, UnitKind};
 
-use crate::mechanisms::{capture, overdrive};
+use crate::mechanisms::{capture, engineering, overdrive};
 use crate::tick::{Slot, Submission};
 use crate::world::{Accepted, Directive, MAX_ENTITY_ID, Order, Structure, Unit, World, footprint};
 
@@ -57,6 +57,7 @@ struct Ledger {
     pop: u32,
     busy: Vec<u32>,
     builds: Vec<CellRect>,
+    builders: Vec<u32>,
     scrapped: Vec<u32>,
     overdriven: Vec<u32>,
     radar: bool,
@@ -135,12 +136,18 @@ fn validate_player(
         pop: world.pop(player),
         busy: Vec::new(),
         builds: Vec::new(),
+        builders: Vec::new(),
         scrapped: Vec::new(),
         overdriven: Vec::new(),
         radar: false,
         repair: false,
         slots: BTreeMap::new(),
     };
+    for s in world.structures.iter().filter(|s| s.owner == player && !s.built && s.kind.is_fieldwork()) {
+        if let Some(worker) = engineering::worker(world, player, s.pos, &ledger.builders) {
+            ledger.builders.push(worker);
+        }
+    }
     let max_commands = world.rules.limits.max_commands as usize;
     let team = world.player(player).team;
     for (index, slot) in slots.iter().enumerate() {
@@ -154,7 +161,7 @@ fn validate_player(
         let context = Context { world, player, team, over_limit: index >= max_commands };
         match check(&context, &ledger, command) {
             Ok(directive) => {
-                book(world, &mut ledger, &directive);
+                book(world, player, &mut ledger, &directive);
                 accepted.push(Accepted { player, index, op: command.op(), directive, new_id: 0, voided: false });
             }
             Err(reason) => {
@@ -164,10 +171,15 @@ fn validate_player(
     }
 }
 
-fn book(world: &World, ledger: &mut Ledger, directive: &Directive) {
+fn book(world: &World, player: u32, ledger: &mut Ledger, directive: &Directive) {
     match directive {
         Directive::Build { kind, center } => {
             ledger.energy -= world.structure_cost(*kind);
+            if kind.is_fieldwork()
+                && let Some(id) = engineering::worker(world, player, *center, &ledger.builders)
+            {
+                ledger.builders.push(id);
+            }
             ledger.builds.push(footprint(*center, world.rules.structures[*kind].half_extent()));
         }
         Directive::Scrap { id } => ledger.scrapped.push(*id),
@@ -225,6 +237,7 @@ fn check(context: &Context, ledger: &Ledger, command: &Command) -> Result<Direct
         Command::Stop { ids } => check_stop(context, ledger, ids),
         Command::Stance { ids, mode } => check_stance(context, ledger, ids, *mode),
         Command::Give { to, amount } => check_give(context, ledger, *to, *amount),
+        Command::Clear { ids, target, queue } => check_clear(context, ledger, ids, *target, *queue),
         Command::Garrison { ids, target, queue } => check_garrison(context, ledger, ids, *target, *queue),
         Command::Capture { ids, target, queue } => check_capture(context, ledger, ids, *target, *queue),
         Command::Overdrive { id } => check_overdrive(context, ledger, *id),
@@ -237,6 +250,39 @@ fn check(context: &Context, ledger: &Ledger, command: &Command) -> Result<Direct
     }
 }
 
+fn check_clear(
+    context: &Context,
+    ledger: &Ledger,
+    ids: &[i64],
+    target: i64,
+    queued: bool,
+) -> Result<Directive, Reason> {
+    let world = context.world;
+    if world.rules.engineering.is_none() {
+        return Err(Reason::FeatureOff);
+    }
+    let target = visible_entity(context, target).ok_or(Reason::NoSuchEntity)?;
+    let Entity::Structure(s) = target else { return Err(Reason::NotAllowed) };
+    if !engineering::clearable(s) {
+        return Err(Reason::NotAllowed);
+    }
+    let mut verdict = Verdict::default();
+    let group = check_members(context, ledger, ids, Some(queued), &mut verdict, |entity, verdict| match entity {
+        Entity::Unit(u) if u.kind == UnitKind::Sapper => {
+            if world.is_starved(u) {
+                verdict.note(Reason::NotReady)
+            }
+        }
+        _ => verdict.note(Reason::NotAllowed),
+    });
+    verdict.finish(|| Directive::Command {
+        units: group.units,
+        structures: Vec::new(),
+        order: Some(Order::Clear { target: s.id }),
+        queued,
+    })
+}
+
 fn check_garrison(
     context: &Context,
     ledger: &Ledger,
@@ -245,11 +291,12 @@ fn check_garrison(
     queued: bool,
 ) -> Result<Directive, Reason> {
     let world = context.world;
-    if world.rules.map.garrison_capacity == 0 {
+    if world.rules.map.garrison_capacity == 0 && world.rules.engineering.is_none() {
         return Err(Reason::FeatureOff);
     }
     let Some(Entity::Structure(house)) = visible_entity(context, target) else { return Err(Reason::NoSuchEntity) };
-    if house.kind != StructureKind::House || (house.team != 0 && house.team != context.team) {
+    if crate::mechanisms::garrison::capacity(world, house.kind) == 0 || (house.team != 0 && house.team != context.team)
+    {
         return Err(Reason::NotAllowed);
     }
     if !crate::mechanisms::garrison::habitable(world, house) {
@@ -265,7 +312,7 @@ fn check_garrison(
         _ => verdict.note(Reason::NotAllowed),
     });
     let inside = world.units.iter().filter(|u| u.order == Some(Order::Sheltered { target: house.id })).count();
-    if inside + group.units.len() > world.rules.map.garrison_capacity as usize {
+    if inside + group.units.len() > crate::mechanisms::garrison::capacity(world, house.kind) {
         verdict.note(Reason::Limit)
     }
     verdict.finish(|| Directive::Command {
@@ -300,7 +347,10 @@ fn check_capture(
         Some(Entity::Structure(structure)) => {
             if structure.team == context.team
                 || structure.kind.is_landmark()
-                || matches!(structure.kind, StructureKind::Core | StructureKind::Wall)
+                || matches!(
+                    structure.kind,
+                    StructureKind::Core | StructureKind::Wall | StructureKind::Fort | StructureKind::SupplyStation
+                )
                 || !structure.built
             {
                 verdict.note(Reason::NotAllowed);
@@ -718,7 +768,11 @@ fn check_build(context: &Context, ledger: &Ledger, kind: StructureKind, x: i64, 
     if !terrain_fits(context, kind, center, rect) {
         verdict.note(Reason::BadTerrain);
     }
-    if !has_anchor(world, context.player, center) {
+    if kind.is_fieldwork() {
+        if engineering::worker(world, context.player, center, &ledger.builders).is_none() {
+            verdict.note(Reason::NoAnchor);
+        }
+    } else if !has_anchor(world, context.player, center) {
         verdict.note(Reason::NoAnchor);
     }
     if verdict.0.is_none() && site_blocked(context, center, half) {
@@ -737,6 +791,11 @@ fn check_scrap(context: &Context, ledger: &Ledger, id: i64) -> Result<Directive,
     };
     if structure.kind == StructureKind::Core || structure.kind.is_landmark() {
         return Err(Reason::NotAllowed);
+    }
+    if structure.kind == StructureKind::Fort
+        && context.world.units.iter().any(|u| u.order == Some(Order::Sheltered { target: structure.id }))
+    {
+        return Err(Reason::Busy);
     }
     if ledger.scrapped.contains(&structure.id) {
         return Err(Reason::Duplicate);

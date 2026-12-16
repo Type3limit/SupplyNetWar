@@ -1,4 +1,4 @@
-use snw_protocol::Power;
+use snw_protocol::{Power, StructureKind};
 
 use crate::phases::power::component_power;
 use crate::world::World;
@@ -8,8 +8,11 @@ pub fn run(world: &mut World) {
     drain_islands(world);
     feed_units(world);
     run_trucks(world);
-    if world.rules.features.strategy {
-        crate::mechanisms::strategy::resupply(world);
+    if let Some(e) = world.rules.engineering {
+        distribute(world, StructureKind::SupplyStation, e.station_range);
+    }
+    if let Some(strategy) = world.rules.field_rules() {
+        distribute(world, StructureKind::Depot, strategy.reserve_range);
     }
 }
 
@@ -118,6 +121,7 @@ fn run_trucks(world: &mut World) {
             received[index] += amount;
         }
     }
+    crate::mechanisms::engineering::unload(world);
     for (index, unit) in world.units.iter_mut().enumerate() {
         if let Some(capacity) = world.rules.units[unit.kind].cargo
             && in_supply[index]
@@ -128,4 +132,48 @@ fn run_trucks(world: &mut World) {
     world.scratch.in_supply = in_supply;
     world.scratch.received = received;
     world.scratch.found = found;
+}
+
+fn distribute(world: &mut World, kind: StructureKind, range: u32) {
+    let reach = i64::from(range).pow(2);
+    for i in 0..world.structures.len() {
+        let s = &world.structures[i];
+        if s.kind != kind || !s.built {
+            continue;
+        }
+        let mut stock = match kind {
+            StructureKind::SupplyStation => s.stock,
+            StructureKind::Depot if World::is_working(s) && !world.player(s.owner).brownout => s.charge,
+            _ => continue,
+        };
+        if stock == 0 {
+            continue;
+        }
+        let (team, center) = (s.team, s.pos);
+        for j in 0..world.units.len() {
+            let unit = &world.units[j];
+            if unit.team != team || world.scratch.in_supply[j] || unit.pos.d2(center) > reach {
+                continue;
+            }
+            let Some(max) = world.max_rations(unit.kind, unit.owner) else { continue };
+            let amount = world
+                .rules
+                .supply
+                .truck_give
+                .saturating_sub(world.scratch.received[j])
+                .min(max.saturating_sub(unit.rations))
+                .min(stock);
+            world.units[j].rations += amount;
+            world.scratch.received[j] += amount;
+            stock -= amount;
+            if stock == 0 {
+                break;
+            }
+        }
+        if kind == StructureKind::SupplyStation {
+            world.structures[i].stock = stock;
+        } else {
+            world.structures[i].charge = stock;
+        }
+    }
 }

@@ -76,7 +76,9 @@ fn op_fields(op: Op) -> Fields {
         Op::Scrap | Op::Overdrive | Op::Deploy => (&["op", "id"], &[]),
         Op::Train => (&["op", "at", "type"], &[]),
         Op::Move | Op::AttackMove | Op::Patrol => (&["op", "ids", "x", "y"], QUEUE),
-        Op::Attack | Op::Follow | Op::Garrison | Op::Capture | Op::Hack => (&["op", "ids", "target"], QUEUE),
+        Op::Attack | Op::Follow | Op::Clear | Op::Garrison | Op::Capture | Op::Hack => {
+            (&["op", "ids", "target"], QUEUE)
+        }
         Op::Hold => (&["op", "ids"], QUEUE),
         Op::Stop => (&["op", "ids"], &[]),
         Op::Stance => (&["op", "ids", "mode"], &[]),

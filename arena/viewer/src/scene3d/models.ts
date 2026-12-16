@@ -1,9 +1,9 @@
 import type { Scene } from "../scene.js";
 import { TIRE, aerial, axle, bed, cab, chassisScale, fitChassis, luggage, scout, tread } from "./vehicles.js";
-import { type Builder } from "./kit.js";
+import { type Builder, linear } from "./kit.js";
 import { Maker, P, coat, armed, type Model } from "./parts.js";
 import { homestead } from "./homestead.js";
-import { linear } from "./kit.js";
+import { FINISH } from "./weathering.js";
 import { infantry } from "./infantry.js";
 
 export { infantry };
@@ -815,6 +815,13 @@ function house(): Model {
     const model = m.done(4.18, 1.75);
     const geometry = homestead("cottage", true);
     geometry.scale(0.92, 1, 0.92);
+    // 场景模型的 finish.z 是材质编号，实体着色器用同一分量控制织物和旗帜形变。
+    const finish = geometry.getAttribute("finish");
+    for (let i = 0; i < finish.count; i++) {
+        const kind = finish.getZ(i);
+        const surface = kind === FINISH.glass ? P.glass : kind === FINISH.metal ? P.steel : P.concrete;
+        finish.setXYZ(i, surface.metal, surface.rough, 0);
+    }
     model.pieces.push({ geometry, motion: "fixed", tint: "body", pivot: [0, 0, 0], rate: 0 });
     return model;
 }
@@ -864,6 +871,43 @@ function sapper(detail: boolean): Model {
     return armed(m.done(0.8, 0.4), 0.5, 0.31);
 }
 
+function fieldwork(station: boolean): Model {
+    const m = new Maker();
+    const body = m.part("body", "body", "fixed");
+    const team = m.part("team", "team", "fixed");
+    coat(body, P.dark).slab(0, -0.1, 0, 3.88, 0.26, 3.88, 0.14);
+    if (station) {
+        for (const x of [-1.42, 1.42]) {
+            for (const z of [-1.32, 1.32]) coat(body, P.steel).block(x, 0.1, z, 0.13, 1.95, 0.13);
+        }
+        team.slab(0, 2.04, 0, 3.75, 0.2, 3.32, 0.07);
+        for (const x of [-0.97, 0, 0.97]) {
+            for (const z of [-0.8, 0.24]) {
+                coat(body, P.crate).slab(x, 0.16, z, 0.9, 0.88, 0.93, 0.05);
+                coat(body, P.steel).block(x, 0.14, z, 0.09, 0.93, 0.96);
+            }
+            coat(body, P.ceramic).block(x, 2.24, 0, 0.28, 0.03, 1.85);
+        }
+    } else {
+        for (const side of [-1, 1]) {
+            for (let layer = 0; layer < 3; layer++) {
+                for (let k = -2; k <= 2; k++) {
+                    const y = 0.12 + layer * 0.31;
+                    const at = k * 0.74 + (layer % 2) * 0.1;
+                    coat(body, P.crate).slab(at, y, side * 1.56, 0.73, 0.34, 0.64, 0.11);
+                    if (Math.abs(k) < 2 && (k !== 0 || side < 0)) {
+                        coat(body, P.crate).slab(side * 1.56, y, at, 0.64, 0.34, 0.73, 0.11);
+                    }
+                }
+            }
+            team.block(0, 0.48, side * 1.88, 1.22, 0.31, 0.07);
+        }
+        coat(body, P.steel).block(-1.43, 0.8, -1.44, 0.08, 1.5, 0.08);
+        team.block(-0.87, 1.69, -1.44, 1.1, 0.62, 0.06);
+    }
+    return m.done(2.3, 1.9);
+}
+
 const STRUCTURES: Record<string, (size: number) => Model> = {
     core,
     relay,
@@ -879,6 +923,8 @@ const STRUCTURES: Record<string, (size: number) => Model> = {
     house,
     bunker: () => gun("bunker"),
     lance: () => gun("lance"),
+    fort: () => fieldwork(false),
+    supply_station: () => fieldwork(true),
 };
 
 const UNITS: Record<string, (detail: boolean) => Model> = { infantry, raider, heavy, siege, truck, pioneer, scout: recon, sapper };

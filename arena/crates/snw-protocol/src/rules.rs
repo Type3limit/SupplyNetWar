@@ -29,6 +29,8 @@ pub struct Rules {
     #[serde(rename = "match")]
     pub game: MatchRules,
     pub map: MapRules,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engineering: Option<EngineeringRules>,
     pub economy: EconomyRules,
     pub network: NetworkRules,
     pub supply: SupplyRules,
@@ -59,6 +61,20 @@ pub struct Features {
     pub flank: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strategy: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngineeringRules {
+    pub build_range: u32,
+    pub clear_range: u32,
+    pub clear_damage: u32,
+    pub clear_cooldown_ms: u32,
+    pub fort_capacity: u32,
+    pub fort_damage_pct: u32,
+    pub station_capacity: u32,
+    pub station_range: u32,
+    pub unload_rate: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -678,6 +694,7 @@ impl Rules {
         self.check_structures(&mut problems);
         self.check_units(&mut problems);
         self.check_storm(&mut problems);
+        self.check_engineering(&mut problems);
         let map = &self.map;
         if map.trees_per_player > 128
             || map.houses_per_player > 24
@@ -911,6 +928,43 @@ impl Rules {
             }
             let weapon_parts = [spec.attack, spec.cooldown_ms, spec.range, spec.min_range, spec.structure_damage_pct];
             check_weapon(&format!("units.{name}"), &weapon_parts, spec.weapon(), problems);
+        }
+    }
+
+    fn check_engineering(&self, problems: &mut Vec<String>) {
+        let Some(e) = self.engineering else {
+            if self.structures.kinds().any(StructureKind::is_fieldwork) {
+                problems.push("工事和补给站缺少 engineering 参数".into());
+            }
+            return;
+        };
+        if self.units[UnitKind::Sapper].hp == 0
+            || self.units[UnitKind::Sapper].weapon().is_some()
+            || !(1..=20000).contains(&e.build_range)
+            || !(1..=10000).contains(&e.clear_range)
+            || e.clear_damage == 0
+            || e.clear_cooldown_ms == 0
+            || self.game.tick_ms == 0
+            || !e.clear_cooldown_ms.is_multiple_of(self.game.tick_ms)
+            || !(1..=8).contains(&e.fort_capacity)
+            || !(1..100).contains(&e.fort_damage_pct)
+            || !(1..100).contains(&self.map.evacuate_hp_pct)
+            || !(1..=50000).contains(&e.station_range)
+            || e.station_capacity == 0
+            || e.unload_rate == 0
+        {
+            problems.push("工兵或野外建筑参数无效".into());
+        }
+        for kind in [StructureKind::Fort, StructureKind::SupplyStation] {
+            let spec = &self.structures[kind];
+            if spec.size == 0
+                || spec.terrain != Terrain::Plain
+                || spec.weapon().is_some()
+                || spec.is_trainer()
+                || spec.storage().is_some()
+            {
+                problems.push(format!("{} 必须是平地上的非生产、非攻击建筑", kind.name()));
+            }
         }
     }
 

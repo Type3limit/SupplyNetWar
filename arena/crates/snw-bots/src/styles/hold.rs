@@ -171,13 +171,14 @@ impl Hold {
                 }
             }
         }
-        for s in situation.state.structures.iter().filter(|s| {
+        let forts = situation.my_structures().filter(|s| s.kind == StructureKind::Fort && s.built);
+        let houses = situation.state.structures.iter().filter(|s| {
             s.kind == StructureKind::House
                 && s.visible
                 && (s.team == 0 || s.team == situation.memory.team)
-                && s.hp * 100 > s.max_hp * rules.evacuate_hp_pct
                 && held.iter().any(|h| within(site_of(s), *h, situation.memory.rules.supply.range as i32))
-        }) {
+        });
+        for s in forts.chain(houses).filter(|s| s.hp * 100 > s.max_hp * rules.evacuate_hp_pct) {
             let taken = situation
                 .state
                 .units
@@ -189,7 +190,12 @@ impl Hold {
                     )
                 })
                 .count();
-            if taken >= rules.garrison_capacity.min(2) as usize {
+            let capacity = if s.kind == StructureKind::Fort {
+                situation.memory.rules.engineering.map_or(0, |e| e.fort_capacity)
+            } else {
+                rules.garrison_capacity.min(2)
+            };
+            if taken >= capacity as usize {
                 continue;
             }
             if let Some(soldier) = situation
@@ -204,7 +210,7 @@ impl Hold {
                 .min_by_key(|u| (d2(position(u), site_of(s)), u.id))
             {
                 orders.garrison(&[soldier.id], s.id);
-                orders.mark(site_of(s), "驻守民居");
+                orders.mark(site_of(s), if s.kind == StructureKind::Fort { "驻守工事" } else { "驻守民居" });
             }
         }
     }
@@ -348,6 +354,7 @@ impl Strategy for Hold {
     fn plan(&mut self, kernel: &mut Kernel, situation: &mut Situation, orders: &mut Orders) {
         self.command(kernel, situation);
         self.build_up(kernel, situation, orders);
+        crate::styles::engineering::plan(situation, orders);
         self.train(situation, orders);
         self.occupy(situation, orders);
         kernel.lead(&self.defense, situation, orders);

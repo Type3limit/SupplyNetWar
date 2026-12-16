@@ -30,6 +30,7 @@ STRUCTURE_NAMES = {
     "factory": "兵工厂", "turret": "炮塔", "depot": "储能站",
     "battery": "重炮台", "outpost": "野战节点", "wall": "墙体",
     "tree": "树木", "house": "民居", "bunker": "速射堡", "lance": "重击塔",
+    "fort": "野战工事", "supply_station": "补给站",
 }
 UNIT_NAMES = {
     "infantry": "步兵", "raider": "游骑", "heavy": "重甲", "siege": "攻城炮",

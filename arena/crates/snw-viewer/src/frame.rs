@@ -61,6 +61,7 @@ pub mod order_code {
     pub const CAPTURE: u8 = 7;
     pub const GARRISON: u8 = 8;
     pub const SHELTERED: u8 = 9;
+    pub const CLEAR: u8 = 10;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -150,6 +151,10 @@ fn order_of(world: &World, order: Option<Order>) -> (u8, i32, i32) {
         }
         Some(Order::Hold) => (order_code::HOLD, 0, 0),
         Some(Order::Sheltered { target }) => (order_code::SHELTERED, target as i32, 0),
+        Some(Order::Clear { target }) => {
+            let (x, y) = at(target);
+            (order_code::CLEAR, x, y)
+        }
         Some(Order::Garrison { target }) => {
             let (x, y) = at(target);
             (order_code::GARRISON, x, y)
@@ -310,7 +315,11 @@ pub fn describe(world: &mut World, tracker: &Tracker, scratch: &mut Scratch, sig
                 power: structure.power.index() as u8,
                 training,
                 training_progress,
-                charge: structure.charge,
+                charge: if structure.kind == snw_protocol::StructureKind::SupplyStation {
+                    structure.stock
+                } else {
+                    structure.charge
+                },
                 fired_at: structure.fired_at.unwrap_or(0),
                 aim_x: aim.map_or(0, |at| at.x),
                 aim_y: aim.map_or(0, |at| at.y),

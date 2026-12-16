@@ -260,6 +260,8 @@ pub struct StructureView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_charge: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stock: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timers: Option<Timers>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "nullable")]
     pub training: Option<Option<TrainingView>>,
@@ -360,6 +362,9 @@ pub enum OrderView {
     },
     Hold,
     Garrison {
+        target: u32,
+    },
+    Clear {
         target: u32,
     },
     Sheltered {
@@ -726,6 +731,12 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "is_false")]
         queue: bool,
     },
+    Clear {
+        ids: Vec<i64>,
+        target: i64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        queue: bool,
+    },
     Capture {
         ids: Vec<i64>,
         target: i64,
@@ -781,6 +792,7 @@ impl Command {
             Command::Stop { .. } => Op::Stop,
             Command::Stance { .. } => Op::Stance,
             Command::Garrison { .. } => Op::Garrison,
+            Command::Clear { .. } => Op::Clear,
             Command::Capture { .. } => Op::Capture,
             Command::Hack { .. } => Op::Hack,
             Command::Deploy { .. } => Op::Deploy,
@@ -804,6 +816,7 @@ impl Command {
             | Command::Stop { ids }
             | Command::Stance { ids, .. }
             | Command::Garrison { ids, .. }
+            | Command::Clear { ids, .. }
             | Command::Capture { ids, .. }
             | Command::Hack { ids, .. } => Some(ids),
             _ => None,
@@ -819,6 +832,7 @@ impl Command {
             | Command::Follow { queue, .. }
             | Command::Hold { queue, .. }
             | Command::Garrison { queue, .. }
+            | Command::Clear { queue, .. }
             | Command::Capture { queue, .. }
             | Command::Hack { queue, .. } => *queue,
             _ => false,

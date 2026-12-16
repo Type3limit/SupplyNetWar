@@ -35,7 +35,7 @@ EVENTS = ["completed", "trained", "destroyed", "captured", "power_changed", "hac
 END_REASONS = ["core_kill", "vp", "time", "eliminated"]
 STANCES = ["auto", "passive"]
 CHANNEL_OPS = ["capture", "hack"]
-ORDER_OPS = ["move", "attack_move", "patrol", "attack", "follow", "hold", "capture", "hack", "garrison", "sheltered"]
+ORDER_OPS = ["move", "attack_move", "patrol", "attack", "follow", "hold", "capture", "hack", "garrison", "sheltered", "clear"]
 TIMERS = ["reboot", "overdrive", "overheat", "paralysis", "immunity"]
 TERRAIN_PATTERN = "^[.#~oH]+$"
 
@@ -135,7 +135,7 @@ def structure_schema(v: Vocabulary) -> dict:
          "x": v.grid_coord, "y": v.grid_coord, "hp": POS, "max_hp": POS, "built": BOOL, "power": enum(POWER),
          "status": enum(STATUS), "heat": enum(HEAT), "visible": BOOL, "seen_ms": NAT},
         {"comp": NAT, "progress": PROGRESS, "attack_cd": NAT, "target": nullable(ENTITY_ID), "charge": NAT,
-         "max_charge": NAT, "timers": timers, "training": training},
+         "max_charge": NAT, "stock": NAT, "timers": timers, "training": training},
     )
 
 
@@ -230,6 +230,7 @@ def command_variants(v: Vocabulary) -> list[dict]:
         "stop": ({"ids": v.ids}, {}),
         "stance": ({"ids": v.ids, "mode": enum(STANCES)}, {}),
         "garrison": ({"ids": v.ids, "target": ENTITY_ID}, queued),
+        "clear": ({"ids": v.ids, "target": ENTITY_ID}, queued),
         "capture": ({"ids": v.ids, "target": ENTITY_ID}, queued),
         "hack": ({"ids": v.ids, "target": ENTITY_ID}, queued),
         "deploy": ({"id": ENTITY_ID}, {}),

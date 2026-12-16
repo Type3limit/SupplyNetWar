@@ -27,6 +27,17 @@ export interface View {
     scene: Scene;
 }
 
+export function supplyRadius(view: View, index: number): number {
+    const { scene, perspective } = view;
+    const s = view.next.structures;
+    if (!visibleTo(s.seen[index]!, s.owner[index]!, scene, perspective)) return 0;
+    if (scene.structure_kinds[s.kind[index]!] === "supply_station") {
+        if (perspective !== 0 && scene.teamOf.get(s.owner[index]!) !== perspective) return 0;
+        return s.charge[index]! > 0 ? scene.rules.engineering?.station_range ?? 0 : 0;
+    }
+    return (s.state[index]! & CODES.structure_state.working) !== 0 ? scene.rules.supply.range : 0;
+}
+
 export interface Pick {
     x: number;
     y: number;

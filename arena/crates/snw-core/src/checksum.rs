@@ -38,6 +38,7 @@ fn order_code(order: Option<Order>) -> u32 {
         Some(Order::Capture { .. }) => 7,
         Some(Order::Garrison { .. }) => 8,
         Some(Order::Sheltered { .. }) => 9,
+        Some(Order::Clear { .. }) => 10,
     }
 }
 
@@ -88,6 +89,9 @@ impl World {
             ] {
                 hash.number(value);
             }
+            if structure.kind == snw_protocol::StructureKind::SupplyStation {
+                hash.number(structure.stock);
+            }
             hash.signed(structure.pos.x);
             hash.signed(structure.pos.y);
             hash.flag(structure.built);
@@ -120,7 +124,8 @@ impl World {
             ] {
                 hash.number(value);
             }
-            if let Some(Order::Garrison { target } | Order::Sheltered { target }) = unit.order {
+            if let Some(Order::Garrison { target } | Order::Sheltered { target } | Order::Clear { target }) = unit.order
+            {
                 hash.number(target);
             }
             for value in [unit.pos.x, unit.pos.y, unit.rest.x, unit.rest.y] {

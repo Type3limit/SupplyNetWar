@@ -125,6 +125,7 @@ impl Kernel {
                 structure.team != team
                     && !structure.kind.is_landmark()
                     && structure.built
+                    && !structure.kind.is_fieldwork()
                     && structure.kind != StructureKind::Wall
             })
             .collect();

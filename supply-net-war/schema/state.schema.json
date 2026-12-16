@@ -254,7 +254,9 @@
               "tree",
               "house",
               "bunker",
-              "lance"
+              "lance",
+              "fort",
+              "supply_station"
             ]
           },
           "owner": {
@@ -363,6 +365,10 @@
             "minimum": 0
           },
           "max_charge": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stock": {
             "type": "integer",
             "minimum": 0
           },
@@ -560,7 +566,8 @@
                       "capture",
                       "hack",
                       "garrison",
-                      "sheltered"
+                      "sheltered",
+                      "clear"
                     ]
                   },
                   "x": {
@@ -614,7 +621,8 @@
                     "capture",
                     "hack",
                     "garrison",
-                    "sheltered"
+                    "sheltered",
+                    "clear"
                   ]
                 },
                 "x": {

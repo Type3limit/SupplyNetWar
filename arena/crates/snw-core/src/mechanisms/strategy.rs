@@ -1,6 +1,6 @@
 use snw_geometry::grid::Point;
 use snw_protocol::rules::StrategyRules;
-use snw_protocol::{FieldView, Point as Coord, StructureKind};
+use snw_protocol::{FieldView, Point as Coord};
 
 use crate::world::{Player, World};
 
@@ -124,39 +124,6 @@ pub fn view(world: &World, id: u32) -> Option<FieldView> {
         signal_cd_ms: cooldown(player, now, rules),
         repair_cd_ms: player.repair_ready_ms.saturating_sub(now),
     })
-}
-
-pub fn resupply(world: &mut World) {
-    let Some(rules) = world.rules.field_rules() else { return };
-    let reach = i64::from(rules.reserve_range).pow(2);
-    for depot in 0..world.structures.len() {
-        let s = &world.structures[depot];
-        if s.kind != StructureKind::Depot || !World::is_working(s) || s.charge == 0 || world.player(s.owner).brownout {
-            continue;
-        }
-        let (pos, team) = (s.pos, s.team);
-        for idx in 0..world.units.len() {
-            let u = &world.units[idx];
-            if u.team != team || world.scratch.in_supply[idx] || u.pos.d2(pos) > reach {
-                continue;
-            }
-            let Some(max) = world.max_rations(u.kind, u.owner) else { continue };
-            // 车和储能站共用每秒补给上限，多个储能站不能叠加补给。
-            let give = world
-                .rules
-                .supply
-                .truck_give
-                .saturating_sub(world.scratch.received[idx])
-                .min(max.saturating_sub(u.rations))
-                .min(world.structures[depot].charge);
-            world.units[idx].rations += give;
-            world.scratch.received[idx] += give;
-            world.structures[depot].charge -= give;
-            if world.structures[depot].charge == 0 {
-                break;
-            }
-        }
-    }
 }
 
 pub fn repair(world: &mut World, owner: u32, at: u32, target: u32, cost: u32) {

@@ -5,6 +5,7 @@ use crate::world::{Structure, World};
 // Why: 规则 11.1：核心、墙体、储能站和野战节点不能超载。
 pub fn allowed(kind: StructureKind) -> bool {
     !kind.is_landmark()
+        && !kind.is_fieldwork()
         && !matches!(
             kind,
             StructureKind::Bunker

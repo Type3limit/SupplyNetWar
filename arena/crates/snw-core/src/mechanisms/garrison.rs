@@ -62,11 +62,19 @@ pub fn populate(world: &mut World) {
     }
 }
 
+pub fn capacity(world: &World, kind: StructureKind) -> usize {
+    match kind {
+        StructureKind::House => world.rules.map.garrison_capacity as usize,
+        StructureKind::Fort => world.rules.engineering.map_or(0, |e| e.fort_capacity as usize),
+        _ => 0,
+    }
+}
+
 pub fn habitable(world: &World, house: &Structure) -> bool {
-    house.kind == StructureKind::House
+    capacity(world, house.kind) > 0
         && house.built
         && u64::from(house.hp) * 100
-            > u64::from(world.rules.structures[house.kind].hp) * u64::from(world.rules.map.evacuate_hp_pct)
+            > u64::from(world.structure_max_hp(house.kind, house.owner)) * u64::from(world.rules.map.evacuate_hp_pct)
 }
 
 pub fn can_enter(world: &World, u: &Unit, target: u32) -> bool {
@@ -76,8 +84,7 @@ pub fn can_enter(world: &World, u: &Unit, target: u32) -> bool {
         && habitable(world, s)
         && (s.team == 0 || s.team == u.team)
         && world.sees_structure(u.team, s)
-        && world.units.iter().filter(|v| v.order == Some(Order::Sheltered { target })).count()
-            < world.rules.map.garrison_capacity as usize
+        && world.units.iter().filter(|v| v.order == Some(Order::Sheltered { target })).count() < capacity(world, s.kind)
 }
 
 pub fn enter(world: &mut World) {
@@ -118,6 +125,9 @@ pub fn exit(world: &mut World, i: usize) {
     u.pos = exit.unwrap_or(pos);
     u.step = (0, 0);
     u.finish_order();
+    if world.structures[h].kind == StructureKind::Fort {
+        return;
+    }
     let next = world.units.iter().find(|v| v.order == Some(Order::Sheltered { target }));
     let house = &mut world.structures[h];
     house.team = next.map_or(0, |v| v.team);

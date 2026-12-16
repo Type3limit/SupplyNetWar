@@ -15,7 +15,7 @@ const { cadence, ARMS, Gesture } = await load("scene3d/stride.js");
 const { Actors, pose } = await load("scene3d/actors.js");
 
 const UNITS = ["infantry", "raider", "heavy", "siege", "truck", "pioneer"];
-const STRUCTURES = { core: 8, relay: 4, extractor: 4, hubstation: 6, factory: 6, turret: 4, battery: 4, depot: 4, outpost: 4, wall: 2 };
+const STRUCTURES = { core: 8, relay: 4, extractor: 4, hubstation: 6, factory: 6, turret: 4, battery: 4, depot: 4, outpost: 4, wall: 2, fort: 4, supply_station: 4 };
 const TINTS = { body: [1, 1, 1], team: [1, 1, 1], light: [1, 1, 1] };
 const EPSILON = 1e-5;
 const MUZZLE_REACH = 0.25;
@@ -24,6 +24,24 @@ const MUZZLE_HEIGHT = 0.3;
 function placed(pool, index) {
     return new Matrix4().fromArray(pool.meshes[index].instanceMatrix.array.slice(0, 16));
 }
+
+test("民居保持刚性，核心旗帜保留风动权重", () => {
+    const house = structureModel("house", 4);
+    let glass = 0;
+    for (const piece of house.pieces) {
+        const finish = piece.geometry.getAttribute("finish");
+        for (let i = 0; i < finish.count; i++) {
+            assert.equal(finish.getZ(i), 0);
+            if (finish.getY(i) < 0.1) glass++;
+        }
+    }
+    assert.ok(glass > 0);
+    assert.ok(siteModel("core").pieces.some(({ geometry }) => {
+        const finish = geometry.getAttribute("finish");
+        for (let i = 0; i < finish.count; i++) if (finish.getZ(i) > 2) return true;
+        return false;
+    }));
+});
 
 test("每个步兵只有一套头、躯干和双腿，切换距离不改变骨架、足底接地和关节连接", () => {
     const mat = new MeshBasicMaterial();

@@ -103,6 +103,10 @@ impl Orders {
         self.steer(units, |ids| Command::Attack { ids, target: i64::from(target), queue: false });
     }
 
+    pub fn clear(&mut self, units: &[u32], target: u32) {
+        self.steer(units, |ids| Command::Clear { ids, target: i64::from(target), queue: false });
+    }
+
     pub fn garrison(&mut self, units: &[u32], target: u32) {
         self.steer(units, |ids| Command::Garrison { ids, target: i64::from(target), queue: false });
     }

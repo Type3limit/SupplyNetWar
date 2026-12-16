@@ -30,9 +30,18 @@ fn advance_sites(world: &mut World) {
     let tick = world.tick;
     let tick_ms = world.rules.game.tick_ms;
     let mut found = std::mem::take(&mut world.scratch.found);
+    let mut builders = Vec::new();
     for index in 0..world.structures.len() {
         let site = &world.structures[index];
-        if site.built || world.player(site.owner).brownout || !supported(world, index, &mut found) {
+        if site.built || world.player(site.owner).brownout {
+            continue;
+        }
+        if site.kind.is_fieldwork() {
+            let Some(worker) = crate::mechanisms::engineering::worker(world, site.owner, site.pos, &builders) else {
+                continue;
+            };
+            builders.push(worker);
+        } else if !supported(world, index, &mut found) {
             continue;
         }
         let build_ms = world.rules.structures[site.kind].build_ms.unwrap_or(0);

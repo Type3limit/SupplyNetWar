@@ -20,6 +20,8 @@ pub struct Delivery {
 fn status(structure: &Structure) -> Status {
     if !structure.built {
         Status::Building
+    } else if structure.kind.is_fieldwork() {
+        Status::Online
     } else if structure.power == Power::Unpowered {
         Status::Dark
     } else if structure.reboot_ms > 0 {
@@ -82,6 +84,7 @@ pub(crate) fn structure_view(world: &World, structure: &Structure, friendly: boo
         target: armed.then_some(structure.assigned),
         charge: storage.map(|_| structure.charge),
         max_charge: storage.map(|storage| storage.max),
+        stock: (details && structure.kind == snw_protocol::StructureKind::SupplyStation).then_some(structure.stock),
         timers: Some(timers(structure)).filter(|timers| details && !timers.is_empty()),
         training: (details && spec.is_trainer()).then(|| {
             structure.training.map(|training| TrainingView {

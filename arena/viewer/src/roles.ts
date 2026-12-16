@@ -17,6 +17,8 @@ const NAMES: Record<string, string> = {
     house: "民居",
     bunker: "速射堡",
     lance: "重击塔",
+    fort: "野战工事",
+    supply_station: "补给站",
     scout: "侦察车",
     sapper: "工兵",
     infantry: "步兵",
@@ -30,7 +32,7 @@ const NAMES: Record<string, string> = {
     none: "无电",
 };
 
-const ORDER_NAME = ["待命", "移动", "攻击移动", "巡逻", "攻击", "跟随", "原地驻守", "夺取", "进入民居", "屋内驻守"];
+const ORDER_NAME = ["待命", "移动", "攻击移动", "巡逻", "攻击", "跟随", "原地驻守", "夺取", "进入驻地", "驻守中", "清障"];
 
 export function named(identifier: string | undefined): string {
     return identifier === undefined ? "?" : (NAMES[identifier] ?? identifier);
@@ -78,7 +80,12 @@ export function roleOf(scene: Scene, kind: string): string {
         case "scout":
             return `无武装侦察车，视野 ${cells(spec?.vision)}，速度 ${cells(spec?.speed)}/秒`;
         case "sapper":
+            if (rules.engineering) return `清理中立树木和空民居，可在 ${cells(rules.engineering.build_range)}内修筑工事或补给站`;
             return `短程清障，建筑伤害倍率 ${spec?.structure_damage_pct}%`;
+        case "fort":
+            return `可驻守 ${rules.engineering?.fort_capacity} 名步兵。每次受击时，一名驻守者承受 ${rules.engineering?.fort_damage_pct}% 的伤害。耐久降至 ${rules.map.evacuate_hp_pct}% 时撤离`;
+        case "supply_station":
+            return `只接收友方补给车运输的口粮，供应半径 ${cells(rules.engineering?.station_range)}，每车每秒最多卸载 ${rules.engineering?.unload_rate} 份`;
         case "bunker":
             return `近距速射，射程 ${cells(spec?.range)}，${weapon}`;
         case "lance":
@@ -139,7 +146,7 @@ export function describeObject(scene: Scene, frame: Frame, id: number, perspecti
     const lines = [`生命 ${s.hp[structure]} / ${s.hp_max[structure]}`];
     if (!built) {
         lines.push(`施工 ${Math.round(s.progress[structure]! / 10)}%`);
-    } else if (kind === "house") {
+    } else if (kind === "house" || kind === "fort") {
         let count = 0;
         const u = frame.units;
         for (let i = 0; i < u.rows; i++) {
@@ -148,7 +155,13 @@ export function describeObject(scene: Scene, frame: Frame, id: number, perspecti
         const closed = s.hp[structure]! * 100 <= s.hp_max[structure]! * (scene.rules.map.evacuate_hp_pct ?? 0);
         const owner = s.owner[structure]!;
         const enemy = perspective !== 0 && owner !== 0 && scene.teamOf.get(owner) !== perspective;
-        lines.push(closed ? "危房，禁止驻守" : enemy ? "敌方驻守" : `驻守 ${count} / ${scene.rules.map.garrison_capacity}`);
+        const capacity = kind === "fort" ? scene.rules.engineering?.fort_capacity : scene.rules.map.garrison_capacity;
+        lines.push(closed ? "耐久过低，禁止驻守" : enemy ? (kind === "fort" ? "敌方工事" : "敌方驻守") : `驻守 ${count} / ${capacity}`);
+    } else if (kind === "supply_station") {
+        if (perspective === 0 || scene.teamOf.get(s.owner[structure]!) === perspective) {
+            lines.push(`口粮 ${s.charge[structure]} / ${scene.rules.engineering?.station_capacity}`);
+            if (!s.charge[structure]) lines.push("等待补给车卸货");
+        }
     } else if (kind === "wall" || kind === "tree") {
         lines.push("无需供电");
     } else {

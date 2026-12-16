@@ -22,7 +22,7 @@ import { findIndex } from "../frame.js";
 import { playerColor, type Rgb as Srgb } from "../palette.js";
 import { aimAngle, isLit, OUTAGE, powerOf, type Power } from "../power.js";
 import { Pulses } from "../pulses.js";
-import { eachRecent, pointVisible, unitRadius, visibleTo, type Pick, type Renderer, type RendererOptions, type View } from "../renderer.js";
+import { eachRecent, pointVisible, unitRadius, visibleTo, supplyRadius, type Pick, type Renderer, type RendererOptions, type View } from "../renderer.js";
 import { objectiveAt, type Scene } from "../scene.js";
 import { CODES, type Frame } from "../schema.js";
 import { Actors, pose, type Attachment, type Pool, type Tints } from "../scene3d/actors.js";
@@ -584,8 +584,8 @@ class ThreeRenderer implements Renderer {
             where.rise = built ? 1 : 0.08 + 0.92 * (s.progress[index]! / 1000);
             where.aim = -aimAngle(s, power, index);
             const active = (state & CODES.structure_state.working) !== 0;
-            const landmark = kind === "tree" || kind === "house";
-            const site = !landmark && built && this.governor.settings.detail && this.pixelsAt(x, y, z, size) > 83
+            const landmark = kind === "tree" || kind === "house" || kind === "fort" || kind === "supply_station";
+            const site = kind !== "tree" && kind !== "house" && built && this.governor.settings.detail && this.pixelsAt(x, y, z, size) > 83
                 && inFrame(this.camera, x, y, z, 3.5 * size);
             if (site || (built && (kind === "extractor" || kind === "hubstation"))) {
                 this.machinery.update(view, index, kind, lit);
@@ -1065,9 +1065,9 @@ class ThreeRenderer implements Renderer {
         }
         if (view.layers.supply) {
             const s = view.next.structures;
-            const range = scene.rules.supply.range / cell;
             for (let index = 0; index < s.rows; index += 1) {
-                if ((s.state[index]! & CODES.structure_state.working) === 0 || !visibleTo(s.seen[index]!, s.owner[index]!, scene, view.perspective)) {
+                const range = supplyRadius(view, index) / cell;
+                if (range === 0) {
                     continue;
                 }
                 const team = this.paletteOf(scene, s.owner[index]!).team;

@@ -39,6 +39,7 @@ pub struct Structure {
     pub reboot_ms: u32,
     pub attack_cd: u32,
     pub charge: u32,
+    pub stock: u32,
     pub training: Option<Training>,
     pub component: Option<u32>,
     pub assigned: Option<u32>,
@@ -80,6 +81,7 @@ pub enum Order {
     Hold,
     Capture { target: u32 },
     Garrison { target: u32 },
+    Clear { target: u32 },
     Sheltered { target: u32 },
 }
 
@@ -99,6 +101,7 @@ impl Order {
             Order::Hold => OrderView::Hold,
             Order::Capture { target } => OrderView::Capture { target },
             Order::Garrison { target } => OrderView::Garrison { target },
+            Order::Clear { target } => OrderView::Clear { target },
             Order::Sheltered { target } => OrderView::Sheltered { target },
         }
     }
@@ -526,6 +529,7 @@ impl World {
             reboot_ms: 0,
             attack_cd: 0,
             charge: 0,
+            stock: 0,
             training: None,
             component: None,
             assigned: None,

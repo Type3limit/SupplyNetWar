@@ -17,6 +17,7 @@ pub(crate) fn recompute(world: &mut World) {
 fn conducts(world: &World, structure: &Structure) -> bool {
     structure.built
         && !structure.kind.is_landmark()
+        && !structure.kind.is_fieldwork()
         && structure.kind != StructureKind::Wall
         && world.team(structure.team).eliminated_tick.is_none()
 }

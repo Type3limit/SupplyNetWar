@@ -1,6 +1,6 @@
 # 补给网战争：接口手册
 
-规则版本 2.0.0-draft.8 · 协议版本 2.0
+规则版本 2.0.0-draft.9 · 协议版本 2.0
 
 本文说明参赛脚本怎样和比赛引擎通信：收到什么、该回什么、各字段的含义和时间限制。比赛规则本身见《规则书》，本文引用它的章节时写作“规则 4.2”这样的形式。
 
@@ -33,7 +33,7 @@
 - **选手和队伍：** 选手编号和队伍编号都是从 1 开始的整数，每局随机分配。对手是匿名的，引擎不提供对手的名字。
 - **地形字符：** `.` 平地，`#` 岩壁，`~` 河谷，`o` 矿脉，`H` 枢纽。
 - **高度：** 每个格子是低地或高地（规则 2.4）。高地的格子在地形之外另外列出，格式见 4.7。
-- **建筑标识：** `core` 核心，`relay` 中继塔，`extractor` 采集站，`hubstation` 枢纽站，`factory` 兵工厂，`turret` 炮塔，`depot` 储能站，`battery` 重炮台，`outpost` 野战节点，`wall` 墙体，`tree` 树木，`house` 民居，`bunker` 速射堡，`lance` 重击塔。
+- **建筑标识：** `core` 核心，`relay` 中继塔，`extractor` 采集站，`hubstation` 枢纽站，`factory` 兵工厂，`turret` 炮塔，`depot` 储能站，`battery` 重炮台，`outpost` 野战节点，`wall` 墙体，`tree` 树木，`house` 民居，`bunker` 速射堡，`lance` 重击塔，`fort` 野战工事，`supply_station` 补给站。
 - **单位标识：** `infantry` 步兵，`raider` 游骑，`heavy` 重甲，`siege` 攻城炮，`truck` 补给车，`pioneer` 前进车，`scout` 侦察车，`sapper` 工兵。
 - **学说标识：** `mobile` 机动，`fortress` 筑垒，`infiltration` 渗透。
 
@@ -148,7 +148,7 @@
   ],
   "vp_goal": 1250, "max_time_ms": 1200000,
   "rules": {
-    "rules_version": "2.0.0-draft.8", "protocol_version": "2.0", "ruleset": "full",
+    "rules_version": "2.0.0-draft.9", "protocol_version": "2.0", "ruleset": "full",
     "note": "时长以毫秒计，长度以 1/1000 格计，建筑占地和地图边长以格计。",
     "features": {
       "capture": true, "storm": true, "overdrive": true, "cable": true, "doctrine": true, "flank": true,
@@ -179,6 +179,11 @@
     "network": {
       "link_range": 16000, "high_relay_link_range": 20000, "build_range": 16000, "reboot_ms": 8000,
       "site_hp_pct": 25, "island_drain": 1
+    },
+    "engineering": {
+      "build_range": 5000, "clear_range": 2000, "clear_damage": 48, "clear_cooldown_ms": 1000,
+      "fort_capacity": 3, "fort_damage_pct": 40, "station_capacity": 600, "station_range": 16000,
+      "unload_rate": 60
     },
     "supply": {
       "range": 12000, "regen": 5, "decay": 1, "starved_speed_pct": 50, "truck_range": 6000, "truck_give": 5,
@@ -235,6 +240,11 @@
       "lance": {
         "buildable": true, "terrain": "plain", "size": 4, "cost": 130, "build_ms": 30000, "hp": 210,
         "upkeep": 3, "attack": 54, "cooldown_ms": 2600, "range": 18000, "min_range": 5000
+      },
+      "fort": {"buildable": true, "terrain": "plain", "size": 4, "cost": 45, "build_ms": 8000, "hp": 240, "upkeep": 0},
+      "supply_station": {
+        "buildable": true, "terrain": "plain", "size": 4, "cost": 70, "build_ms": 12000, "hp": 200,
+        "upkeep": 0
       }
     },
     "units": {
@@ -271,8 +281,7 @@
         "rations": 150, "upkeep": 1, "vision": 30000
       },
       "sapper": {
-        "cost": 65, "train_ms": 18000, "pop": 2, "hp": 85, "armor": 1, "attack": 12, "cooldown_ms": 1200,
-        "range": 3500, "min_range": 0, "structure_damage_pct": 450, "speed": 4800, "radius": 480,
+        "cost": 65, "train_ms": 18000, "pop": 2, "hp": 85, "armor": 1, "speed": 4800, "radius": 480,
         "rations": 80, "upkeep": 2, "vision": 15000
       }
     },
@@ -530,6 +539,7 @@
 | `progress` | 友方工地 | 施工进度 `done`/`total`（毫秒） |
 | `attack_cd`、`target` | 友方有武器的建筑 | 武器冷却还剩多少毫秒，0 表示现在就能开火；用 `attack` 指定的目标，没有时为 `null` |
 | `charge`、`max_charge` | 友方储能站和野战节点 | 电量和容量 |
+| `stock` | 已建成的友方补给站 | 口粮库存，上限见 `engineering.station_capacity` |
 | `timers` | 友方建筑 | 正在走的倒计时，可能有 `reboot`、`overdrive`、`overheat`、`paralysis`、`immunity`，数值是还剩多少毫秒，当前这个 tick 也算在内。没有倒计时在走时不带这个字段 |
 | `training` | 友方能训练的建筑 | 训练中的单位 `type`、进度 `done`/`total`（毫秒）和是否在等空位 `waiting`；空闲时为 `null` |
 
@@ -641,7 +651,8 @@
 | `patrol` | `ids`、`x`、`y`、`queue` | 在开始执行时的位置和 (x, y) 之间巡逻 | 6.1 |
 | `attack` | `ids`、`target`、`queue` | 攻击 `target`。`ids` 里也可以有你的有武器的建筑，这时目标必须此刻就在它的射程内，`queue` 对建筑不起作用 | 6.1、第 7 节 |
 | `follow` | `ids`、`target`、`queue` | 跟随单位 `target` | 6.1 |
-| `garrison` | `ids`、`target`、`queue` | 步兵进入可见民居 | 民居驻守 |
+| `garrison` | `ids`、`target`、`queue` | 步兵进入可见民居或友方工事 | 驻守 |
+| `clear` | `ids`、`target`、`queue` | 工兵清理可见的中立树木或空民居 | 清障 |
 | `hold` | `ids`、`queue` | 原地驻守 | 6.1 |
 | `stop` | `ids` | 清空指令，进入待命。`ids` 里也可以有你的有武器的建筑，这时清除它用 `attack` 指定的目标 | 6.1 |
 | `stance` | `ids`、`mode` | 设置姿态，`mode` 是 `auto` 或 `passive` | 6.1 |
@@ -656,12 +667,13 @@
 | `give` | `to`、`amount` | 转给队友 `to` 共 `amount` 点能量（扣你 `amount`，对方到账按规则 15.4 打折） | 15.4 |
 
 - **识别障碍物** 在 `state.structures` 中按 `type` 识别。中立树木和空屋的 `owner` 与 `team` 均为 0。只对可见目标下达指令。按 `{"op":"attack","ids":[10],"target":23}` 指定清障。
-- **驻守与撤离** 使用 `{"op":"garrison","ids":[10,11],"target":23}`。途中为 `garrison`，进入后己方可读取 `{"op":"sheltered","target":23}`。驻守期间 `target` 指向房屋，敌方只能看到房屋归属。对单位下达 `stop` 或新的非排队移动指令可离开。敌占屋拒绝进入，容量不足返回 `limit`，危房返回 `not_ready`。到达时重新检查归属、容量、耐久和口粮。
+- **野外施工** 使用 `build` 指定 `type` 为 `fort` 或 `supply_station`。系统按距离和编号选择己方待命或原地驻守的工兵。附近缺少可用工兵时返回 `no_anchor`。
+- **驻守与撤离** 使用 `{"op":"garrison","ids":[10,11],"target":23}`。途中为 `garrison`，进入后己方可读取 `{"op":"sheltered","target":23}`。驻守期间 `target` 指向民居或工事，敌方看不到驻守人数。对单位下达 `stop` 或新的非排队移动指令可离开。敌占屋拒绝进入，容量不足返回 `limit`，危房返回 `not_ready`。到达时重新检查归属、容量、耐久和口粮。
 - **修筑墙体** 使用 `{"op":"build","type":"wall","x":24000,"y":16000}` 建造一段。坐标需满足普通建造条件。墙体完工后 `built=true`、`power="none"`、`status="dark"`，仍然阻挡移动。地形中的 `wall` 指不可摧毁的岩壁。
 - **一次下令，持续执行：** 单位按指令自己寻路、避让、开火，直到指令完成（规则 6.1）。建造、训练、研究、铺暗线下单一次即可，之后自动推进。脚本不需要每个决策 tick 重复同样的指令；重复下同一个移动指令会让单位重新算路线，并扣寻路额度（规则 6.2）。
 - **编组：** 一条指令可以带一组单位。组里任何一个单位不合法，整条指令被拒绝，原因按 5.3 的表取第一个符合的。
 - **替换和排队：** 不带 `queue` 或 `queue` 为 `false` 的指令替换单位的当前指令并清空它的列表；`queue` 为 `true` 时追加到列表末尾，列表最长 16 条，超出时整条指令被拒绝，原因是 `limit`。
-- **一个单位一个决策 tick 的指令：** 一个单位在同一条 `commands` 里最多有一条不排队的指令（`move`、`attack_move`、`patrol`、`attack`、`follow`、`hold`、`stop`、`capture`、`garrison`、`hack`、`deploy`），并且它必须排在这个单位的所有排队指令之前；违反时后面那条被拒绝，原因是 `duplicate`。排队的指令可以有多条，按列表顺序追加。`stance` 不占名额。
+- **一个单位一个决策 tick 的指令：** 一个单位在同一条 `commands` 里最多有一条不排队的指令（`move`、`attack_move`、`patrol`、`attack`、`follow`、`hold`、`stop`、`capture`、`garrison`、`clear`、`hack`、`deploy`），并且它必须排在这个单位的所有排队指令之前；违反时后面那条被拒绝，原因是 `duplicate`。排队的指令可以有多条，按列表顺序追加。`stance` 不占名额。
 - **攻击可以不下指令：** 姿态为 `auto` 的单位在待命、驻守、攻击移动和巡逻时，以及所有有武器的建筑，会按规则 7.6 自己选目标开火。
 - **打不到的目标：** `attack` 指定的目标之后跑出视野，这条指令就完成了（规则 6.1）。给建筑指定的目标离开射程或看不见后，建筑回到自己选目标。
 
@@ -671,7 +683,7 @@
 
 - **按 tick 开始时的局面判断的：** 位置、占用、地形、依托、射程、供电和工作状态。你这个 tick 的其他指令不会改变这些判断，比如这个 tick 下单的工地不能当作下一条 `build` 的依托。
 - **受你排在前面、已被接受的指令影响的：** 能量余额，训练建筑和研究的占用，人口和暗线的名额，同一个单位这个 tick 已经下过的指令，已经下过建造单的占地。
-- **移动类指令不检查路线：** `move`、`attack_move`、`patrol` 的目标点只要在地图内就接受；目标点在岩壁里或者走不到时，单位走到离它最近的能到的地方。`attack`、`follow`、`capture`、`garrison`、`hack` 不检查距离，单位会自己走过去。
+- **移动类指令不检查路线：** `move`、`attack_move`、`patrol` 的目标点只要在地图内就接受；目标点在岩壁里或者走不到时，单位走到离它最近的能到的地方。`attack`、`follow`、`capture`、`garrison`、`clear`、`hack` 不检查距离，单位会自己走过去。
 - **通过校验不等于成功：** 两个选手同一 tick 的建造占地重叠时都会失败并退款（出现在下一条 `state` 的 `rejected` 里，原因是 `blocked`）；夺取和骇入的目标在单位走到之前恢复供电时，指令直接完成，不开始引导。
 - **一条指令有多处不合法时：** 只报一个原因，按 5.3 表里从上到下的顺序取第一个符合的。`blocked` 排在最后，所以用下建造单的办法试探一块占地上有没有看不见的东西，要先满足其他所有条件，包括付得起造价。
 
@@ -698,7 +710,7 @@
 | `not_ready` | 现在还不能做。例如建筑不在工作、建筑正在超载或过热、单位断粮时下夺取或骇入、夺取的目标还有电、骇入的目标没有电或在瘫痪和免疫期、暗线的一端不在网 |
 | `out_of_range` | 距离不对。例如目标点或坐标在地图外、给建筑指定的目标不在射程内或在最小射程内、暗线太长 |
 | `bad_terrain` | 地形不对。例如占地伸出地图、占地里有没探明的格子、建筑和地形不匹配、占地里既有低地又有高地、采集站或枢纽站没有正好盖住一整块矿脉或枢纽、展开前进车的占地不全是平地 |
-| `no_anchor` | 附近没有可依托的建筑（建造），或者和对方没有连在同一张电网上（转账） |
+| `no_anchor` | 附近没有可依托的建筑或可施工的工兵（建造），或者和对方没有连在同一张电网上（转账） |
 | `no_energy` | 能量不够 |
 | `blocked` | 只用于 `build` 和 `deploy`：占地在 tick 开始时和建筑、工地或敌方单位重叠（包括看不见的潜行游骑），或者和别的选手同一 tick 的建造占地重叠 |
 

@@ -53,6 +53,7 @@ impl<'a> Situation<'a> {
             .filter(|structure| {
                 structure.team == memory.team
                     && structure.built
+                    && !structure.kind.is_fieldwork()
                     && matches!(structure.status, Status::Online | Status::Overdrive | Status::Island)
             })
             .map(site_of)
@@ -138,7 +139,7 @@ impl<'a> Situation<'a> {
 
     pub fn can_build(&self, kind: StructureKind, center: Point) -> bool {
         let rect = Rect::around(center, self.memory.half(kind));
-        self.site_free(kind, center, &self.obstacles(rect)) && self.reaches_grid(center)
+        self.site_free(kind, center, &self.obstacles(rect)) && self.can_start(kind, center)
     }
 
     // Why: 找位置时先挑出和搜索范围有交集的占地和敌方单位，每个候选位置只和它们比，结果不变。
@@ -164,6 +165,15 @@ impl<'a> Situation<'a> {
             && memory.fits_terrain(kind, center)
             && !obstacles.footprints.iter().any(|other| other.overlaps(rect))
             && !obstacles.enemies.iter().any(|(at, radius)| rect.touches_circle(*at, *radius))
+    }
+
+    fn can_start(&self, kind: StructureKind, center: Point) -> bool {
+        if !kind.is_fieldwork() {
+            return self.reaches_grid(center);
+        }
+        let Some(e) = self.memory.rules.engineering else { return false };
+        self.my_units_of(UnitKind::Sapper)
+            .any(|u| !u.starved && idle(u) && within(position(u), center, e.build_range as i32))
     }
 
     fn reaches_grid(&self, center: Point) -> bool {
@@ -194,7 +204,7 @@ impl<'a> Situation<'a> {
                     let skip = best.is_some_and(|best| key >= best)
                         || !self.site_free(kind, center, &obstacles)
                         || !accept(center)
-                        || !self.reaches_grid(center);
+                        || !self.can_start(kind, center);
                     if skip {
                         continue;
                     }

@@ -178,15 +178,36 @@ fn damage(world: &World, shooter: Option<&Structure>, owner: u32, weapon: Weapon
     attack.saturating_sub(target.armor).max(world.rules.combat.min_damage)
 }
 
+fn clear_obstacle(world: &World, index: usize, target: u32) -> Option<Shot> {
+    let e = world.rules.engineering?;
+    let u = &world.units[index];
+    let s = world.structure(target)?;
+    if u.kind != snw_protocol::UnitKind::Sapper
+        || world.is_starved(u)
+        || u.attack_cd != 0
+        || !crate::mechanisms::engineering::clearable(s)
+        || !world.sees_structure(u.team, s)
+        || !edge_within(u.body(), s.body(), e.clear_range)
+    {
+        return None;
+    }
+    Some(Shot { shooter: Shooter::Unit(index), target, damage: e.clear_damage, cooldown_ms: e.clear_cooldown_ms })
+}
+
 fn aim_unit(world: &World, index: usize) -> (Option<u32>, Option<Shot>) {
     let unit = &world.units[index];
+    if let Some(Order::Clear { target }) = unit.order {
+        return (None, clear_obstacle(world, index, target));
+    }
     let Some(mut weapon) = world.rules.units[unit.kind].weapon() else {
         return (None, None);
     };
     if world.is_starved(unit) {
         return (None, None);
     }
-    if unit.is_sheltered() {
+    if let Some(Order::Sheltered { target }) = unit.order
+        && world.structure(target).is_some_and(|s| s.kind == StructureKind::House)
+    {
         weapon.range += world.rules.map.garrison_range_bonus;
     }
     let ready = unit.attack_cd == 0;
@@ -215,7 +236,13 @@ fn aim_unit(world: &World, index: usize) -> (Option<u32>, Option<Shot>) {
                 .map(fire);
             return (None, shot);
         }
-        Some(Order::Move { .. } | Order::Follow { .. } | Order::Capture { .. } | Order::Garrison { .. }) => {
+        Some(
+            Order::Move { .. }
+            | Order::Follow { .. }
+            | Order::Capture { .. }
+            | Order::Garrison { .. }
+            | Order::Clear { .. },
+        ) => {
             return (None, None);
         }
         None | Some(Order::Hold | Order::Sheltered { .. }) => weapon.range,
@@ -309,6 +336,16 @@ fn aim_structures(world: &mut World, shots: &mut Vec<Shot>) {
     }
 }
 
+fn hit_fort_occupant(world: &mut World, target: u32, damage: u32) {
+    let Some(e) = world.rules.engineering else { return };
+    let Some(u) = world.units.iter_mut().find(|u| u.hp > 0 && u.order == Some(Order::Sheltered { target })) else {
+        return;
+    };
+    let amount = (u64::from(damage) * u64::from(e.fort_damage_pct)).div_ceil(100) as u32;
+    u.hp = u.hp.saturating_sub(amount);
+    world.scratch.notices.push(Notice::Damaged { player: u.owner, id: u.id, amount });
+}
+
 fn resolve(world: &mut World, shots: &[Shot]) {
     let exposure = world.rules.vision.high_ground_reveal_ms;
     for shot in shots {
@@ -332,6 +369,9 @@ fn resolve(world: &mut World, shots: &[Shot]) {
             (unit.owner, shot.damage)
         } else if let Some(index) = world.structure_index(shot.target) {
             let amount = overdrive::damage_taken(world, &world.structures[index], shot.damage);
+            if world.structures[index].kind == StructureKind::Fort {
+                hit_fort_occupant(world, shot.target, amount);
+            }
             let structure = &mut world.structures[index];
             structure.hp = structure.hp.saturating_sub(amount);
             if !structure.built {

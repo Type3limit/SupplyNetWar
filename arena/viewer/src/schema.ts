@@ -61,7 +61,7 @@ export const CODES = {
     unit_state: { moving: 1, fired: 2, starved: 4, passive: 8, hold: 16, queued: 32 },
     structure_state: { built: 1, fired: 2, working: 4, rebooting: 8, waiting: 16, aiming: 32, alert: 64 },
     player_state: { brownout: 1, core_alive: 2, eliminated: 4 },
-    order: { none: 0, move: 1, attack_move: 2, patrol: 3, attack: 4, follow: 5, hold: 6, capture: 7, garrison: 8, sheltered: 9 },
+    order: { none: 0, move: 1, attack_move: 2, patrol: 3, attack: 4, follow: 5, hold: 6, capture: 7, garrison: 8, sheltered: 9, clear: 10 },
 } as const;
 
 export const FORMAT = 1;

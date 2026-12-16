@@ -124,7 +124,7 @@ impl Rush {
         let infantry = 100u32.saturating_sub(raider + heavy);
         let pop = self.wave.pop(situation);
         if pop < self.wave_size() {
-            let sapper = if situation.memory.rules.units[UnitKind::Sapper].hp > 0 && heavy + raider > 0 {
+            let sapper = if situation.memory.rules.units[UnitKind::Sapper].weapon().is_some() && heavy + raider > 0 {
                 infantry.min(12)
             } else {
                 0

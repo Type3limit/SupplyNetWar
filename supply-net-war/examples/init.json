@@ -106,7 +106,7 @@
   ],
   "vp_goal": 1250, "max_time_ms": 1200000,
   "rules": {
-    "rules_version": "2.0.0-draft.8", "protocol_version": "2.0", "ruleset": "full",
+    "rules_version": "2.0.0-draft.9", "protocol_version": "2.0", "ruleset": "full",
     "note": "时长以毫秒计，长度以 1/1000 格计，建筑占地和地图边长以格计。",
     "features": {
       "capture": true, "storm": true, "overdrive": true, "cable": true, "doctrine": true, "flank": true,
@@ -137,6 +137,11 @@
     "network": {
       "link_range": 16000, "high_relay_link_range": 20000, "build_range": 16000, "reboot_ms": 8000,
       "site_hp_pct": 25, "island_drain": 1
+    },
+    "engineering": {
+      "build_range": 5000, "clear_range": 2000, "clear_damage": 48, "clear_cooldown_ms": 1000,
+      "fort_capacity": 3, "fort_damage_pct": 40, "station_capacity": 600, "station_range": 16000,
+      "unload_rate": 60
     },
     "supply": {
       "range": 12000, "regen": 5, "decay": 1, "starved_speed_pct": 50, "truck_range": 6000, "truck_give": 5,
@@ -193,6 +198,11 @@
       "lance": {
         "buildable": true, "terrain": "plain", "size": 4, "cost": 130, "build_ms": 30000, "hp": 210,
         "upkeep": 3, "attack": 54, "cooldown_ms": 2600, "range": 18000, "min_range": 5000
+      },
+      "fort": {"buildable": true, "terrain": "plain", "size": 4, "cost": 45, "build_ms": 8000, "hp": 240, "upkeep": 0},
+      "supply_station": {
+        "buildable": true, "terrain": "plain", "size": 4, "cost": 70, "build_ms": 12000, "hp": 200,
+        "upkeep": 0
       }
     },
     "units": {
@@ -229,8 +239,7 @@
         "rations": 150, "upkeep": 1, "vision": 30000
       },
       "sapper": {
-        "cost": 65, "train_ms": 18000, "pop": 2, "hp": 85, "armor": 1, "attack": 12, "cooldown_ms": 1200,
-        "range": 3500, "min_range": 0, "structure_damage_pct": 450, "speed": 4800, "radius": 480,
+        "cost": 65, "train_ms": 18000, "pop": 2, "hp": 85, "armor": 1, "speed": 4800, "radius": 480,
         "rations": 80, "upkeep": 2, "vision": 15000
       }
     },

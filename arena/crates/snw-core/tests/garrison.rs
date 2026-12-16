@@ -44,9 +44,9 @@ fn rivals_entering_together_do_not_share_a_house_and_the_last_exit_releases_it()
 #[test]
 fn reaching_the_threshold_ejects_everyone_and_prevents_reentry() {
     let mut s = village();
-    s.structures[2].hp = Some(166);
+    s.structures[2].hp = Some(149);
     s.units.push(place_unit(11, 1, U::Infantry, 29000, 33500));
-    s.units.push(place_unit(12, 2, U::Sapper, 36000, 32000));
+    s.units.push(place_unit(12, 2, U::Heavy, 36000, 32000));
     s.units[2].stance = Some(Stance::Passive);
     let mut world = start(&s);
     decide(&mut world, vec![(1, vec![enter(&[10, 11])])]);
@@ -64,7 +64,7 @@ fn reaching_the_threshold_ejects_everyone_and_prevents_reentry() {
     to_decision(&mut world);
     decide(&mut world, vec![(1, vec![enter(&[10])])]);
     assert_eq!(reasons(&world, 1), vec![(0, Reason::NotReady)]);
-    run_until(&mut world, 100, |w| w.structure(3).is_none());
+    run_until(&mut world, 180, |w| w.structure(3).is_none());
     assert!(!world.passability().is_blocked(32, 32));
 }
 
@@ -81,7 +81,7 @@ fn tree_blocks_a_choke_until_explicitly_cleared() {
     ticks(&mut world, 79);
     assert!(unit(&world, 10).pos.x < 31000);
     assert_eq!(structure(&world, 3).hp, 48);
-    decide(&mut world, vec![(1, vec![Command::Attack { ids: vec![10], target: 3, queue: false }])]);
+    decide(&mut world, vec![(1, vec![Command::Clear { ids: vec![10], target: 3, queue: false }])]);
     assert!(world.structure(3).is_none());
     to_decision(&mut world);
     decide(&mut world, vec![(1, vec![go])]);
@@ -151,11 +151,11 @@ fn capacity_is_enforced_when_separate_groups_arrive_and_a_direct_hit_can_destroy
     for (id, x, y) in [(11, 35000, 32000), (12, 32000, 29000), (13, 32000, 35000), (14, 35000, 33500)] {
         s.units.push(place_unit(id, 1, U::Infantry, x, y));
     }
-    s.structures[2].hp = Some(113);
-    for i in 0..3 {
-        let mut sapper = place_unit(20 + i, 2, U::Sapper, 37000, 30000 + 1500 * i as i32);
-        sapper.stance = Some(Stance::Passive);
-        s.units.push(sapper);
+    s.structures[2].hp = Some(120);
+    for i in 0..4 {
+        let mut heavy = place_unit(20 + i, 2, U::Heavy, 37000, 29000 + 2000 * i as i32);
+        heavy.stance = Some(Stance::Passive);
+        s.units.push(heavy);
     }
     let mut w = start(&s);
     decide(&mut w, vec![(1, vec![enter(&[10, 11, 12]), enter(&[13, 14])])]);
@@ -163,7 +163,10 @@ fn capacity_is_enforced_when_separate_groups_arrive_and_a_direct_hit_can_destroy
     to_decision(&mut w);
     decide(
         &mut w,
-        vec![(1, vec![enter(&[14])]), (2, vec![Command::Attack { ids: vec![20, 21, 22], target: 3, queue: false }])],
+        vec![
+            (1, vec![enter(&[14])]),
+            (2, vec![Command::Attack { ids: vec![20, 21, 22, 23], target: 3, queue: false }]),
+        ],
     );
     assert_eq!(reasons(&w, 1), vec![(0, Reason::Limit)]);
     assert!(w.structure(3).is_none());

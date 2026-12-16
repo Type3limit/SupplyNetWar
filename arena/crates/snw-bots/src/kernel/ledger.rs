@@ -15,6 +15,8 @@ impl Spend {
             StructureKind::Turret
             | StructureKind::Bunker
             | StructureKind::Lance
+            | StructureKind::Fort
+            | StructureKind::SupplyStation
             | StructureKind::Battery
             | StructureKind::Depot
             | StructureKind::Wall => Spend::Defense,

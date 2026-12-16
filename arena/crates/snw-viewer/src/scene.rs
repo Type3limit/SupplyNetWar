@@ -100,6 +100,7 @@ fn codes() -> serde_json::Value {
             "capture": order_code::CAPTURE,
             "garrison": order_code::GARRISON,
             "sheltered": order_code::SHELTERED,
+            "clear": order_code::CLEAR,
         },
     })
 }

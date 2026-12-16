@@ -9,7 +9,10 @@ use crate::world::{Channel, Notice, Order, Structure, World, team_bit};
 pub fn capturable(structure: &Structure, team: u32) -> bool {
     structure.built
         && !structure.kind.is_landmark()
-        && !matches!(structure.kind, StructureKind::Core | StructureKind::Wall)
+        && !matches!(
+            structure.kind,
+            StructureKind::Core | StructureKind::Wall | StructureKind::Fort | StructureKind::SupplyStation
+        )
         && structure.team != team
         && structure.power == Power::Unpowered
 }

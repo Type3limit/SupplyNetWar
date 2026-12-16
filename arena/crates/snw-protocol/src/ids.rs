@@ -59,6 +59,8 @@ named_enum!(StructureKind {
     House => "house",
     Bunker => "bunker",
     Lance => "lance",
+    Fort => "fort",
+    SupplyStation => "supply_station",
 });
 
 named_enum!(UnitKind {
@@ -187,9 +189,14 @@ named_enum!(Op {
     Radar => "radar",
     Repair => "repair",
     Garrison => "garrison",
+    Clear => "clear",
 });
 
 impl StructureKind {
+    pub fn is_fieldwork(self) -> bool {
+        matches!(self, Self::Fort | Self::SupplyStation)
+    }
+
     pub fn is_landmark(self) -> bool {
         matches!(self, Self::House | Self::Tree)
     }

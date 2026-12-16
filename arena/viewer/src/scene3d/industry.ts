@@ -467,6 +467,18 @@ export function siteModel(kind: string): Model {
         case "relay": relay(body, team, glow); break;
         case "extractor": extractor(body, team, glow); break;
         case "hubstation": station(body, team, glow); break;
+        case "fort":
+            for (const side of SIGNS) {
+                coat(body, P.crate).slab(side * 0.76, 0.16, -0.83, 0.61, 0.48, 0.56, 0.06);
+                coat(body, P.steel).block(side * 0.76, 0.16, -0.83, 0.1, 0.5, 0.58);
+            }
+            break;
+        case "supply_station":
+            for (const side of SIGNS) {
+                coat(body, P.steel).beam([side * 1.42, 1.35, 1.32], [side * 0.78, 2.04, 1.32], 0.06, 6);
+                coat(body, P.hazard).block(side * 1.42, 0.52, 1.32, 0.16, 0.24, 0.16);
+            }
+            break;
         case "wall":
             for (const side of SIGNS) {
                 coat(body, P.dark).block(0, 1.78, side * 0.41, 1.22, 0.018, 0.19);

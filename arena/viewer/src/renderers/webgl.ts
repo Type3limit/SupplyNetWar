@@ -3,7 +3,7 @@ import { findIndex } from "../frame.js";
 import { css, playerColor, type Rgb } from "../palette.js";
 import { aimAngle, isLit, OUTAGE, powerOf, type Power } from "../power.js";
 import { Pulses, SETTLE_TICKS } from "../pulses.js";
-import { eachRecent, pickAt, pointVisible, unitRadius, visibleTo, type Pick, type Renderer, type View } from "../renderer.js";
+import { eachRecent, pickAt, pointVisible, unitRadius, visibleTo, supplyRadius, type Pick, type Renderer, type View } from "../renderer.js";
 import type { Scene } from "../scene.js";
 import { CODES } from "../schema.js";
 
@@ -544,9 +544,9 @@ class WebglRenderer implements Renderer {
 
     private supply(view: View, scene: Scene, pixel: number): void {
         const s = view.next.structures;
-        const range = scene.rules.supply.range;
         for (let index = 0; index < s.rows; index += 1) {
-            if ((s.state[index]! & CODES.structure_state.working) === 0 || !visibleTo(s.seen[index]!, s.owner[index]!, scene, view.perspective)) {
+            const range = supplyRadius(view, index);
+            if (range === 0) {
                 continue;
             }
             const color = playerColor(scene, s.owner[index]!);
@@ -639,6 +639,16 @@ class WebglRenderer implements Renderer {
             case "tree":
                 under.push(x, y, Math.min(s.half[index]!, size), 0, 0, SHAPE.disc, [0.24, 0.45, 0.24], 1, 0, 1, 0, 0);
                 return;
+            case "fort":
+                under.push(x, y, size, size, 0, SHAPE.box, body, 1, size * 0.1, 1, 0, 0);
+                under.push(x, y, size * 0.68, size * 0.68, 0, SHAPE.box, INK, 0.85, 0, 1, 0, 0);
+                return;
+            case "supply_station":
+                under.push(x, y, size, size, 0, SHAPE.box, body, 1, size * 0.1, 1, 0, 0);
+                for (const side of [-1, 1]) {
+                    under.push(x + side * 0.38 * size, y, size * 0.28, size * 0.64, 0, SHAPE.box, [0.62, 0.45, 0.23], 1, 0, 1, 0, 0);
+                }
+                return;
             case "house":
                 under.push(x, y, size, size, 0, SHAPE.box, body, 1, size * 0.1, 1, 0, 0);
                 under.push(x, y, size * 0.8, size * 0.63, 0, SHAPE.box, [0.52, 0.28, 0.16], 1, 0, 1, 0, 0);
@@ -711,7 +721,7 @@ class WebglRenderer implements Renderer {
             this.glow.push(x, y, size * 1.3, 0, 0, SHAPE.disc, color, 0.07, 0, 1, 0, 0);
         }
         const kind = scene.structure_kinds[s.kind[index]!] ?? "";
-        this.silhouette(view, index, scene, size, lit || kind === "wall" || kind === "house" ? color : dim(color), outline, detail);
+        this.silhouette(view, index, scene, size, lit || kind === "wall" || kind === "house" || kind === "fort" || kind === "supply_station" ? color : dim(color), outline, detail);
         if (s.training[index] !== CODES.no_training && detail) {
             const trained = scene.unit_kinds[s.training[index]!] ?? "";
             this.glyph(this.over, trained, x, y, size * 0.3, -Math.PI / 2, INK, 0.95, size * 0.06);
