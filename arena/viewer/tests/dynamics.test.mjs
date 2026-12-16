@@ -260,7 +260,7 @@ test("原地换步有支点，俯身撑地时手掌触地，停步后动作由�
     };
     let supported = 0;
     let planted = 0;
-    let released = false;
+    const supporting = new Map();
     const first = events.get("infantry").tick;
     for (const view of views(Math.max(40, first - 1300), scene.last_tick, 0)) {
         const u = view.next.units;
@@ -286,10 +286,11 @@ test("原地换步有支点，俯身撑地时手掌触地，停步后动作由�
                 const height = q.y - groundAt(heights, q.x, q.z);
                 assert.ok(height >= 0.024 && height < 0.09, String(height));
                 assert.ok(q.distanceTo(g.target) < 0.058);
-                record("hand", view, id, transforms);
+                if (!supporting.has(id)) supporting.set(id, { tick: view.tick, id, transforms });
                 supported++;
             }
-            if (g.palmDown === 0 && id === seen.get("hand")?.id) released = true;
+            // 首个撑地的单位可能阵亡，用同一名步兵的完整撑地、起身过程验证回放。
+            if (g.palmDown === 0 && supporting.has(id) && !seen.has("hand")) seen.set("hand", supporting.get(id));
             if (at.gait || g.prone || Math.max(g.leftLift, g.rightLift) < 0.09 || g.obstacle) continue;
             const transforms = matrices(model, at);
             const contact = feet.flatMap(([index, side]) => [-0.054, 0.123].map(x => point(transforms[index], [x, 0, side])));
@@ -302,10 +303,10 @@ test("原地换步有支点，俯身撑地时手掌触地，停步后动作由�
             last.set(id, { tick: view.tick, x: at.x, z: at.z, contact });
             record("pivot", view, id, transforms);
         }
-        if (seen.size === 4 && supported >= 4 && planted >= 3 && released) break;
+        if (seen.size === 4 && supported >= 4 && planted >= 3) break;
     }
     assert.deepEqual([...seen.keys()].sort(), ["hand", "pivot", "rest", "strap"]);
-    assert.ok(supported >= 4 && planted >= 3 && released);
+    assert.ok(supported >= 4 && planted >= 3 && seen.has("hand"));
     for (const { tick, id, transforms } of [...seen.values()].reverse()) {
         const [v] = views(tick, tick, 0);
         const i = v.next.units.id.indexOf(id);

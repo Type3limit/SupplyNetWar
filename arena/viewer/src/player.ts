@@ -12,7 +12,7 @@ import { emptyTimeline, mergeTimeline, type TimelineState } from "./timeline.js"
 
 const HISTORY_TICKS = 160;
 const MIN_LOOKAHEAD_TICKS = 40;
-const LOOKAHEAD_SECONDS = 1;
+const LOOKAHEAD_SECONDS = 2;
 const WANT_STEP_TICKS = 8;
 const FIT_STEPS = 40;
 const FIT_GROWTH = 1.05;

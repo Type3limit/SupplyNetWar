@@ -377,6 +377,17 @@ class ThreeRenderer implements Renderer {
         this.environment = skyEnvironment(renderer, sky);
         this.world.environment = this.environment.texture;
         this.applyTier();
+        if (!this.governor.settings.bloom) return;
+        // 预编译暂不可见的烟火等材质，使用与播放时一致的线性离屏目标，避免首次出现时阻塞绘制。
+        const prior = renderer.getRenderTarget();
+        try {
+            renderer.setRenderTarget(this.post.air.buffer);
+            renderer.compile(this.post.air, this.camera);
+            renderer.compile(this.world, this.camera);
+        } finally {
+            renderer.setRenderTarget(prior);
+        }
+        renderer.compile(this.overlay3d, this.camera);
     }
 
     private applyTier(): void {
