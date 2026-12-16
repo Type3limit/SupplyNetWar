@@ -1,5 +1,5 @@
 {
-  "rules_version": "2.0.0-draft.6",
+  "rules_version": "2.0.0-draft.7",
   "protocol_version": "2.0",
   "ruleset": "full",
   "note": "时长以毫秒计，长度以 1/1000 格计，建筑占地和地图边长以格计。",
@@ -20,7 +20,7 @@
     "max_time_ms_by_players": {"2": 1200000, "3": 1200000, "4": 1200000, "5": 1800000, "6": 1800000, "7": 1800000, "8": 1800000},
     "start_energy": 300,
     "upkeep_period_ms": 10000,
-    "vp_goal_factor_by_teams": {"2": 600, "3": 600, "4": 600, "5": 600, "6": 600, "7": 600, "8": 600},
+    "vp_goal_factor_by_teams": {"2": 500, "3": 600, "4": 600, "5": 600, "6": 600, "7": 600, "8": 600},
     "pop_cap": 200
   },
   "map": {
@@ -53,7 +53,7 @@
     "ramp_width": 4
   },
   "economy": {
-    "core_income": 3,
+    "core_income": 4,
     "extractor_income": 2,
     "hub_vp": 1,
     "give_efficiency_pct": 90,
@@ -100,7 +100,7 @@
     "high_ground_range_bonus": 2000
   },
   "structures": {
-    "core": {"buildable": false, "terrain": "plain", "size": 8, "hp": 1500, "upkeep": 0, "attack": 12, "cooldown_ms": 500, "range": 13000, "min_range": 0, "trains": ["infantry", "truck"]},
+    "core": {"buildable": false, "terrain": "plain", "size": 8, "hp": 1500, "upkeep": 0, "attack": 14, "cooldown_ms": 450, "range": 13000, "min_range": 0, "trains": ["infantry", "truck"]},
     "relay": {"buildable": true, "terrain": "plain", "size": 4, "cost": 30, "build_ms": 8000, "hp": 80, "upkeep": 1},
     "extractor": {"buildable": true, "terrain": "ore", "size": 4, "cost": 50, "build_ms": 15000, "hp": 120, "upkeep": 0},
     "hubstation": {"buildable": true, "terrain": "hub", "size": 6, "cost": 80, "build_ms": 25000, "hp": 200, "upkeep": 0},
@@ -113,9 +113,9 @@
   },
   "units": {
     "infantry": {"cost": 30, "train_ms": 14000, "pop": 1, "hp": 60, "armor": 0, "attack": 3, "cooldown_ms": 300, "range": 9000, "min_range": 0, "structure_damage_pct": 75, "speed": 5200, "radius": 500, "rations": 60, "upkeep": 1, "vision": 18000},
-    "raider": {"cost": 45, "train_ms": 14000, "pop": 1, "hp": 50, "armor": 0, "attack": 6, "cooldown_ms": 500, "range": 6000, "min_range": 0, "structure_damage_pct": 200, "speed": 10000, "radius": 700, "rations": 240, "upkeep": 1, "vision": 22000},
-    "heavy": {"cost": 90, "train_ms": 22000, "pop": 2, "hp": 300, "armor": 6, "attack": 42, "cooldown_ms": 2100, "range": 7000, "min_range": 0, "structure_damage_pct": 100, "speed": 4400, "radius": 1000, "rations": 50, "upkeep": 3, "vision": 18000},
-    "siege": {"cost": 110, "train_ms": 27000, "pop": 3, "hp": 90, "armor": 0, "attack": 56, "cooldown_ms": 3000, "range": 19000, "min_range": 7000, "structure_damage_pct": 165, "speed": 3800, "radius": 950, "rations": 55, "upkeep": 3, "vision": 18000},
+    "raider": {"cost": 45, "train_ms": 14000, "pop": 1, "hp": 50, "armor": 0, "attack": 7, "cooldown_ms": 500, "range": 6000, "min_range": 0, "structure_damage_pct": 175, "speed": 10000, "radius": 700, "rations": 240, "upkeep": 1, "vision": 22000},
+    "heavy": {"cost": 90, "train_ms": 22000, "pop": 2, "hp": 300, "armor": 5, "attack": 42, "cooldown_ms": 2100, "range": 7000, "min_range": 0, "structure_damage_pct": 90, "speed": 4400, "radius": 1000, "rations": 50, "upkeep": 3, "vision": 18000},
+    "siege": {"cost": 110, "train_ms": 27000, "pop": 3, "hp": 90, "armor": 0, "attack": 56, "cooldown_ms": 3000, "range": 19000, "min_range": 7000, "structure_damage_pct": 185, "speed": 3800, "radius": 950, "rations": 55, "upkeep": 3, "vision": 18000},
     "truck": {"cost": 60, "train_ms": 15000, "pop": 2, "hp": 100, "armor": 2, "speed": 6000, "radius": 800, "cargo": 600, "upkeep": 1, "vision": 18000},
     "pioneer": {"doctrine": "mobile", "cost": 100, "train_ms": 25000, "pop": 2, "hp": 150, "armor": 0, "speed": 6000, "radius": 900, "upkeep": 2, "vision": 18000}
   },

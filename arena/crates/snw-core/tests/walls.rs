@@ -85,8 +85,8 @@ fn breaching_a_finished_wall_depends_on_damage_and_cooldown() {
     for (kind, distance, damage, hits, elapsed_ms) in [
         (UnitKind::Infantry, 6_000, 2, 68, 20_100),
         (UnitKind::Raider, 6_000, 12, 12, 5_500),
-        (UnitKind::Heavy, 6_000, 42, 4, 6_300),
-        (UnitKind::Siege, 12_000, 92, 2, 3_000),
+        (UnitKind::Heavy, 6_000, 37, 4, 6_300),
+        (UnitKind::Siege, 12_000, 103, 2, 3_000),
     ] {
         let mut scenario = duel();
         scenario.structures.push(place_structure(3, 2, StructureKind::Wall, 32_000, 32_000));

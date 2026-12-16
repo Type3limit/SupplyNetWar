@@ -2,7 +2,7 @@
   "type": "state", "tick": 2401, "time_ms": 120000,
   "storm": {"active": false, "next_change_ms": 172500},
   "me": {
-    "id": 1, "team": 1, "energy": 212, "income": 7, "upkeep_due": 6, "next_upkeep_ms": 130000,
+    "id": 1, "team": 1, "energy": 212, "income": 8, "upkeep_due": 6, "next_upkeep_ms": 130000,
     "brownout": false, "doctrine": null, "research": null, "pop": 6, "pop_cap": 200, "cables": 0
   },
   "allies": [],

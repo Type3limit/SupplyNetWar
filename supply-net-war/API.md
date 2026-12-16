@@ -1,6 +1,6 @@
 # 补给网战争：接口手册
 
-规则版本 2.0.0-draft.6 · 协议版本 2.0
+规则版本 2.0.0-draft.7 · 协议版本 2.0
 
 本文说明参赛脚本怎样和比赛引擎通信：收到什么、该回什么、各字段的含义和时间限制。比赛规则本身见《规则书》，本文引用它的章节时写作“规则 4.2”这样的形式。
 
@@ -146,9 +146,9 @@
     {"start_ms": 1403000, "end_ms": 1433000},
     {"start_ms": 1570500, "end_ms": 1600500}
   ],
-  "vp_goal": 1500, "max_time_ms": 1200000,
+  "vp_goal": 1250, "max_time_ms": 1200000,
   "rules": {
-    "rules_version": "2.0.0-draft.6", "protocol_version": "2.0", "ruleset": "full",
+    "rules_version": "2.0.0-draft.7", "protocol_version": "2.0", "ruleset": "full",
     "note": "时长以毫秒计，长度以 1/1000 格计，建筑占地和地图边长以格计。",
     "features": {
       "capture": true, "storm": true, "overdrive": true, "cable": true, "doctrine": true, "flank": true,
@@ -158,7 +158,7 @@
       "min_players": 2, "max_players": 8, "tick_ms": 50, "decision_ticks": 4,
       "max_time_ms_by_players": {"2": 1200000, "3": 1200000, "4": 1200000, "5": 1800000, "6": 1800000, "7": 1800000, "8": 1800000},
       "start_energy": 300, "upkeep_period_ms": 10000,
-      "vp_goal_factor_by_teams": {"2": 600, "3": 600, "4": 600, "5": 600, "6": 600, "7": 600, "8": 600},
+      "vp_goal_factor_by_teams": {"2": 500, "3": 600, "4": 600, "5": 600, "6": 600, "7": 600, "8": 600},
       "pop_cap": 200
     },
     "map": {
@@ -172,7 +172,7 @@
       "ramp_count_max": 2, "ramp_width": 4
     },
     "economy": {
-      "core_income": 3, "extractor_income": 2, "hub_vp": 1, "give_efficiency_pct": 90,
+      "core_income": 4, "extractor_income": 2, "hub_vp": 1, "give_efficiency_pct": 90,
       "brownout_attack_pct": 50
     },
     "network": {
@@ -195,8 +195,8 @@
     "combat": {"min_damage": 1, "acquire_extra": 4000, "high_ground_range_bonus": 2000},
     "structures": {
       "core": {
-        "buildable": false, "terrain": "plain", "size": 8, "hp": 1500, "upkeep": 0, "attack": 12,
-        "cooldown_ms": 500, "range": 13000, "min_range": 0,
+        "buildable": false, "terrain": "plain", "size": 8, "hp": 1500, "upkeep": 0, "attack": 14,
+        "cooldown_ms": 450, "range": 13000, "min_range": 0,
         "trains": ["infantry", "truck"]
       },
       "relay": {"buildable": true, "terrain": "plain", "size": 4, "cost": 30, "build_ms": 8000, "hp": 80, "upkeep": 1},
@@ -233,18 +233,18 @@
         "rations": 60, "upkeep": 1, "vision": 18000
       },
       "raider": {
-        "cost": 45, "train_ms": 14000, "pop": 1, "hp": 50, "armor": 0, "attack": 6, "cooldown_ms": 500,
-        "range": 6000, "min_range": 0, "structure_damage_pct": 200, "speed": 10000, "radius": 700,
+        "cost": 45, "train_ms": 14000, "pop": 1, "hp": 50, "armor": 0, "attack": 7, "cooldown_ms": 500,
+        "range": 6000, "min_range": 0, "structure_damage_pct": 175, "speed": 10000, "radius": 700,
         "rations": 240, "upkeep": 1, "vision": 22000
       },
       "heavy": {
-        "cost": 90, "train_ms": 22000, "pop": 2, "hp": 300, "armor": 6, "attack": 42, "cooldown_ms": 2100,
-        "range": 7000, "min_range": 0, "structure_damage_pct": 100, "speed": 4400, "radius": 1000,
+        "cost": 90, "train_ms": 22000, "pop": 2, "hp": 300, "armor": 5, "attack": 42, "cooldown_ms": 2100,
+        "range": 7000, "min_range": 0, "structure_damage_pct": 90, "speed": 4400, "radius": 1000,
         "rations": 50, "upkeep": 3, "vision": 18000
       },
       "siege": {
         "cost": 110, "train_ms": 27000, "pop": 3, "hp": 90, "armor": 0, "attack": 56, "cooldown_ms": 3000,
-        "range": 19000, "min_range": 7000, "structure_damage_pct": 165, "speed": 3800, "radius": 950,
+        "range": 19000, "min_range": 7000, "structure_damage_pct": 185, "speed": 3800, "radius": 950,
         "rations": 55, "upkeep": 3, "vision": 18000
       },
       "truck": {
@@ -345,7 +345,7 @@
   "type": "state", "tick": 2401, "time_ms": 120000,
   "storm": {"active": false, "next_change_ms": 172500},
   "me": {
-    "id": 1, "team": 1, "energy": 212, "income": 7, "upkeep_due": 6, "next_upkeep_ms": 130000,
+    "id": 1, "team": 1, "energy": 212, "income": 8, "upkeep_due": 6, "next_upkeep_ms": 130000,
     "brownout": false, "doctrine": null, "research": null, "pop": 6, "pop_cap": 200, "cables": 0
   },
   "allies": [],
@@ -724,8 +724,8 @@
 {
   "type": "end", "reason": "vp", "tick": 16840, "time_ms": 841950, "winner_team": 2,
   "ranking": [
-    {"team": 2, "rank": 1, "vp": 1500, "net_worth": 6480, "eliminated_ms": null},
-    {"team": 1, "rank": 2, "vp": 1125, "net_worth": 4150, "eliminated_ms": null}
+    {"team": 2, "rank": 1, "vp": 1250, "net_worth": 6480, "eliminated_ms": null},
+    {"team": 1, "rank": 2, "vp": 937, "net_worth": 4150, "eliminated_ms": null}
   ],
   "seed": "9f3c6a1be07d2254", "map_generator_version": "2.0"
 }

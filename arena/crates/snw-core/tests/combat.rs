@@ -101,8 +101,8 @@ fn damage_subtracts_armor_with_a_floor_and_scales_against_structures() {
         )],
     );
     assert_eq!(unit(&world, 11).hp, heavy.hp - (weapon(UnitKind::Heavy).attack - heavy.armor));
-    assert_eq!(unit(&world, 13).hp, heavy.hp - rules.combat.min_damage);
     let raid = weapon(UnitKind::Raider);
+    assert_eq!(unit(&world, 13).hp, heavy.hp - raid.attack.saturating_sub(heavy.armor).max(rules.combat.min_damage));
     let against_structures = raid.attack * raid.structure_damage_pct / 100;
     assert_eq!(structure(&world, 20).hp, rules.structures[StructureKind::Relay].hp - against_structures);
     assert_eq!(structure(&world, 21).hp, site_hp - against_structures);
@@ -130,7 +130,7 @@ fn sustained_fire_uses_each_units_cooldown_and_applies_armor_per_hit() {
     assert_eq!(shots[0], [0, 300, 600, 900, 1200, 1500, 1800, 2100]);
     assert_eq!(shots[1], [0, 2100]);
     assert_eq!(unit(&world, 11).hp, 300 - 8);
-    assert_eq!(unit(&world, 13).hp, 300 - 2 * (42 - 6));
+    assert_eq!(unit(&world, 13).hp, 300 - 2 * (42 - 5));
 }
 
 #[test]

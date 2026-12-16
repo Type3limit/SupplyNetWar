@@ -28,9 +28,7 @@ const RAIDER_SHARE_PCT: u32 = 60;
 const PARAMS: &[ParamSpec] = &[
     ParamSpec { name: "squad", default: 4, min: 2, max: 8, help: "每支游骑小队的人数" },
     ParamSpec { name: "squads", default: 3, min: 1, max: 4, help: "同时在外的游骑小队数" },
-    ParamSpec {
-        name: "first_raid_s", default: 150, min: 60, max: 600, help: "最早在第几秒派出第一支小队"
-    },
+    ParamSpec { name: "first_raid_s", default: 90, min: 60, max: 600, help: "最早在第几秒派出第一支小队" },
     ParamSpec { name: "extractors", default: 6, min: 2, max: 12, help: "采集站的目标数" },
     ParamSpec { name: "turrets", default: 4, min: 0, max: 4, help: "核心旁的炮塔数" },
     ParamSpec {

@@ -45,8 +45,8 @@ const PARAMS: &[ParamSpec] = &[
     ParamSpec { name: "heavy_pct", default: 20, min: 0, max: 60, help: "重甲占部队人口的百分比" },
     ParamSpec { name: "siege_pct", default: 14, min: 0, max: 40, help: "攻城炮占部队人口的百分比" },
     ParamSpec { name: "raider_pct", default: 12, min: 0, max: 40, help: "游骑占部队人口的百分比" },
-    ParamSpec { name: "attack_pop", default: 27, min: 8, max: 120, help: "主力的人口达到这个数才出击" },
-    ParamSpec { name: "guard_pop", default: 6, min: 0, max: 30, help: "留在家里守的人口" },
+    ParamSpec { name: "attack_pop", default: 22, min: 8, max: 120, help: "主力的人口达到这个数才出击" },
+    ParamSpec { name: "guard_pop", default: 4, min: 0, max: 30, help: "留在家里守的人口" },
     ParamSpec {
         name: "spacing_pct", default: 80, min: 50, max: 100, help: "中继塔间距占连线上限的百分比"
     },

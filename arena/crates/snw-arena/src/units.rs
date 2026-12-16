@@ -268,6 +268,40 @@ mod tests {
             .with_ruleset(snw_protocol::Ruleset::Basic)
     }
 
+    #[test]
+    fn hungry_infantry_and_empty_truck_refill_then_rejoin_the_push() {
+        let skirmish = Skirmish {
+            left: vec![(UnitKind::Infantry, 1), (UnitKind::Truck, 1)],
+            right: vec![],
+            left_level: Level::Full,
+            right_level: Level::Full,
+        };
+        let mut setup = scenario(&skirmish, 1);
+        setup.units[0].rations = Some(5);
+        setup.units[0].x = 24 * CELL;
+        setup.units[1].x = 36 * CELL;
+        let mut world = World::from_scenario(rules(), &setup).expect("补给场景");
+        let mut bot = snw_bots::drill(Level::Full);
+        bot.on_init(&world.init_view(1, "resupply"));
+        let mut restocked = false;
+        let mut refed = false;
+        while !world.is_over() && world.tick * world.rules.game.tick_ms < 45_000 {
+            let delivery = world.take_delivery(1);
+            let state = world.state_view(1, delivery, TimeInfo::default());
+            let bounds = ReplyLimits { limits: &world.rules.limits, extent: world.grid.extent() };
+            let reply = Reply::from_message(bot.on_state(&state), world.tick, bounds);
+            world.run_decision(&[reply.submission, Submission::Silent]);
+            for unit in &world.units {
+                refed |= unit.kind == UnitKind::Infantry && unit.rations >= 20;
+                restocked |= unit.kind == UnitKind::Truck && unit.cargo >= 100;
+            }
+            if refed && restocked && world.units.iter().all(|unit| unit.pos.x >= 42 * CELL) {
+                return;
+            }
+        }
+        panic!("补给后未能继续推进，步兵补粮 {refed}，补给车装货 {restocked}");
+    }
+
     // Why: 《陪练脚本规格》第 3 节：完整内核比简化内核多集火、残血后撤和边打边退，同样的兵力对打应当明显占优。
     #[test]
     fn the_full_kernel_beats_the_simple_kernel_with_the_same_army() {

@@ -7,6 +7,7 @@ use crate::orders::Orders;
 use crate::situation::{Situation, position};
 
 const HUNGRY_PCT: u32 = 25;
+const REFILLED_PCT: u32 = 75;
 const SETTLED_CELLS: i32 = 6;
 const TRUCK_BEHIND_CELLS: i32 = 4;
 const TRUCK_SLACK_CELLS: i32 = 3;
@@ -194,6 +195,13 @@ impl Squad {
         if unit.starved {
             return false;
         }
+        // 刚进补给圈就折返会在边界反复换向，撤回的部队补足口粮再出发。
+        if matches!(self.task, Task::Attack { .. })
+            && moving_to(unit, self.home, cells(1))
+            && rations * 100 < max * REFILLED_PCT
+        {
+            return false;
+        }
         rations * 100 > max * HUNGRY_PCT
             || situation.in_supply(position(unit))
             || trucks.iter().any(|truck| {
@@ -251,6 +259,12 @@ impl Squad {
     fn escort(&self, trucks: &[&UnitView], center: Point, orders: &mut Orders) {
         let spot = toward(center, self.home, cells(TRUCK_BEHIND_CELLS));
         for truck in trucks {
+            if let (Some(stock), Some(capacity)) = (truck.cargo, truck.max_cargo)
+                && (stock == 0 || moving_to(truck, self.home, cells(1)) && stock * 100 < capacity * REFILLED_PCT)
+            {
+                send(orders, truck, self.home);
+                continue;
+            }
             if !within(position(truck), spot, cells(TRUCK_SLACK_CELLS))
                 && !moving_to(truck, spot, cells(TRUCK_SLACK_CELLS))
             {

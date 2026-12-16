@@ -97,6 +97,14 @@ pub fn claim_hubs(
         match occupied(situation, hub) {
             Some(structure) if structure.owner == me => {
                 claimed += 1;
+                if structure.built && structure.power != Power::Grid && !situation.danger_near(hub, cells(DANGER_CELLS))
+                {
+                    let pending = Network::pending(situation);
+                    let step = network.extend(situation, orders, hub, spacing, &pending);
+                    if !matches!(step, Step::Arrived | Step::Stuck) {
+                        return step;
+                    }
+                }
                 continue;
             }
             Some(_) => continue,
