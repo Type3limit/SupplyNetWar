@@ -529,7 +529,7 @@ class WebglRenderer implements Renderer {
         }
         const units = next.units;
         for (let index = 0; index < units.rows; index += 1) {
-            if (visibleTo(units.seen[index]!, units.owner[index]!, scene, view.perspective)) {
+            if (units.order[index] !== CODES.order.sheltered && visibleTo(units.seen[index]!, units.owner[index]!, scene, view.perspective)) {
                 this.unit(view, index, scene, pixel);
             }
         }
@@ -636,9 +636,18 @@ class WebglRenderer implements Renderer {
                     under.push(x + size * 0.52, y, size * 0.17, size * 0.62, 0, SHAPE.box, INK, 0.8, size * 0.05, 1, 0, 0);
                 }
                 return;
+            case "tree":
+                under.push(x, y, Math.min(s.half[index]!, size), 0, 0, SHAPE.disc, [0.24, 0.45, 0.24], 1, 0, 1, 0, 0);
+                return;
+            case "house":
+                under.push(x, y, size, size, 0, SHAPE.box, body, 1, size * 0.1, 1, 0, 0);
+                under.push(x, y, size * 0.8, size * 0.63, 0, SHAPE.box, [0.52, 0.28, 0.16], 1, 0, 1, 0, 0);
+                return;
+            case "bunker":
+            case "lance":
             case "turret":
             case "battery": {
-                const heavy = kind === "battery";
+                const heavy = kind === "battery" || kind === "lance";
                 const r = size * (heavy ? 0.95 : 0.9);
                 under.push(x, y, r + outline, 0, 0, SHAPE.disc, INK, 0.95, 0, 1, 0, 0);
                 under.push(x, y, r, 0, 0, SHAPE.disc, body, 1, size * 0.12, 1, 0, 0);
@@ -702,7 +711,7 @@ class WebglRenderer implements Renderer {
             this.glow.push(x, y, size * 1.3, 0, 0, SHAPE.disc, color, 0.07, 0, 1, 0, 0);
         }
         const kind = scene.structure_kinds[s.kind[index]!] ?? "";
-        this.silhouette(view, index, scene, size, lit || kind === "wall" ? color : dim(color), outline, detail);
+        this.silhouette(view, index, scene, size, lit || kind === "wall" || kind === "house" ? color : dim(color), outline, detail);
         if (s.training[index] !== CODES.no_training && detail) {
             const trained = scene.unit_kinds[s.training[index]!] ?? "";
             this.glyph(this.over, trained, x, y, size * 0.3, -Math.PI / 2, INK, 0.95, size * 0.06);
@@ -727,6 +736,12 @@ class WebglRenderer implements Renderer {
 
     private glyph(batch: Batch, kind: string, x: number, y: number, r: number, angle: number, color: Rgb, alpha: number, shade: number): void {
         switch (kind) {
+            case "scout":
+                batch.push(x, y, r, r, angle, SHAPE.ring, color, alpha, r * 0.35, 1, 0, 0);
+                return;
+            case "sapper":
+                batch.push(x, y, r, r, Math.PI / 4, SHAPE.box, color, alpha, shade, 1, 0, 0);
+                return;
             case "raider":
                 batch.push(x, y, r * 1.35, r * 0.9, angle, SHAPE.pointer, color, alpha, 0, 1, 0, 0);
                 return;
@@ -872,7 +887,7 @@ class WebglRenderer implements Renderer {
             return;
         }
         const order = units.order[index];
-        if (order === CODES.order.none || order === CODES.order.hold) {
+        if (order === CODES.order.none || order === CODES.order.hold || order === CODES.order.sheltered) {
             return;
         }
         const hostile = order === CODES.order.attack || order === CODES.order.attack_move;

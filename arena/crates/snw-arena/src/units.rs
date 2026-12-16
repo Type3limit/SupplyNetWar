@@ -18,7 +18,8 @@ const EDGE_PCT: u32 = 60;
 const CELL: i32 = 1000;
 const JITTER: i32 = 500;
 
-pub const ARMED: [UnitKind; 4] = [UnitKind::Infantry, UnitKind::Raider, UnitKind::Heavy, UnitKind::Siege];
+pub const ARMED: [UnitKind; 5] =
+    [UnitKind::Infantry, UnitKind::Raider, UnitKind::Heavy, UnitKind::Siege, UnitKind::Sapper];
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Skirmish {
@@ -234,8 +235,9 @@ pub fn edge(matchup: &Matchup) -> Option<bool> {
 pub fn u1(rules: &Rules, per_side: u32, seed: u64, jobs: usize) -> Result<U1Report, String> {
     let mut matchups = Vec::new();
     let mut edges = Vec::new();
-    for (index, first) in ARMED.iter().enumerate() {
-        for second in &ARMED[index + 1..] {
+    let armed: Vec<_> = ARMED.into_iter().filter(|kind| rules.units[*kind].weapon().is_some()).collect();
+    for (index, first) in armed.iter().enumerate() {
+        for second in &armed[index + 1..] {
             let a = [(*first, count_for(rules, *first))];
             let b = [(*second, count_for(rules, *second))];
             let result = matchup(rules, (&a, Level::Full), (&b, Level::Full), per_side, seed, jobs)?;
@@ -250,8 +252,8 @@ pub fn u1(rules: &Rules, per_side: u32, seed: u64, jobs: usize) -> Result<U1Repo
     let beats = |kind: UnitKind| edges.iter().filter(|(winner, _)| *winner == kind).count();
     let loses = |kind: UnitKind| edges.iter().filter(|(_, loser)| *loser == kind).count();
     Ok(U1Report {
-        every_unit_has_both: ARMED.iter().all(|kind| beats(*kind) > 0 && loses(*kind) > 0),
-        none_dominates: ARMED.iter().all(|kind| beats(*kind) < ARMED.len() - 1),
+        every_unit_has_both: armed.iter().all(|kind| beats(*kind) > 0 && loses(*kind) > 0),
+        none_dominates: armed.iter().all(|kind| beats(*kind) < armed.len().saturating_sub(1)),
         matchups,
         edges,
     })

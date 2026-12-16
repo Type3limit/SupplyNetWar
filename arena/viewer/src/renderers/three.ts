@@ -464,7 +464,7 @@ class ThreeRenderer implements Renderer {
     }
 
     private structurePool(actors: Actors, scene: Scene, kind: string): Pool {
-        return actors.pool(`s:${kind}`, () => structureModel(kind, scene.rules.structures[kind]?.size ?? 4), STRUCTURE_CAPACITY);
+        return actors.pool(`s:${kind}`, () => structureModel(kind, scene.rules.structures[kind]?.size ?? 4), kind === "tree" ? 1024 : STRUCTURE_CAPACITY);
     }
 
     private unitPool(actors: Actors, scene: Scene, kind: string): Pool {
@@ -584,7 +584,8 @@ class ThreeRenderer implements Renderer {
             where.rise = built ? 1 : 0.08 + 0.92 * (s.progress[index]! / 1000);
             where.aim = -aimAngle(s, power, index);
             const active = (state & CODES.structure_state.working) !== 0;
-            const site = built && this.governor.settings.detail && this.pixelsAt(x, y, z, size) > 83
+            const landmark = kind === "tree" || kind === "house";
+            const site = !landmark && built && this.governor.settings.detail && this.pixelsAt(x, y, z, size) > 83
                 && inFrame(this.camera, x, y, z, 3.5 * size);
             if (site || (built && (kind === "extractor" || kind === "hubstation"))) {
                 this.machinery.update(view, index, kind, lit);
@@ -599,10 +600,10 @@ class ThreeRenderer implements Renderer {
             where.suspension = 0;
             where.fill = spec?.charge_max === undefined ? 1 : Math.min(s.charge[index]! / Math.max(spec.charge_max, 1), 1);
             tints.body = WHITE;
-            tints.team = built && !lit && kind !== "wall" ? palette.grey : palette.team;
+            tints.team = built && !lit && !landmark && kind !== "wall" ? palette.grey : palette.team;
             tints.light = lit ? this.lampAt(palette.lamp, kind, s.id[index]!, seconds) : DARK_LAMP;
             pool.add(where, tints);
-            this.foundations?.support(actors, heights, where, tints, kind, size);
+            if (!landmark) this.foundations?.support(actors, heights, where, tints, kind, size);
             if (site) {
                 actors.pool("site:" + kind, () => siteModel(kind), 32).add(where, tints);
                 this.siteEffects(s.id[index]!, kind, x, y, z, seconds, active && lit);
@@ -631,7 +632,8 @@ class ThreeRenderer implements Renderer {
                     this.sparks(s.id[index]!, x, y, z, size, top, view.time);
                 }
             }
-            this.decals.foot(x, z, size * 0.82, true);
+            if (kind === "tree" && s.hp[index] === s.hp_max[index] && s.id[index] !== view.selected) continue;
+            if (!landmark) this.decals.foot(x, z, size * 0.82, true);
             if (!this.optics.cinematic) this.overhead(view, scene, index, x, y, z, size, top, palette);
         }
     }
@@ -777,7 +779,7 @@ class ThreeRenderer implements Renderer {
             where.suspension = 0;
             where.fill = 1;
             pool.add(where, GHOST);
-            this.foundations?.support(actors, heights, where, GHOST, kind, scene.rules.structures[kind]?.size ?? 4);
+            if (kind !== "tree" && kind !== "house") this.foundations?.support(actors, heights, where, GHOST, kind, scene.rules.structures[kind]?.size ?? 4);
             if (!built) {
                 where.width = (scene.rules.structures[kind]?.size ?? 4) * 1;
                 where.rise = pool.model.height * 1.04;
@@ -849,7 +851,7 @@ class ThreeRenderer implements Renderer {
         const tints = this.tints;
         const badges = this.badges;
         for (let index = 0; index < u.rows; index += 1) {
-            if (!visibleTo(u.seen[index]!, u.owner[index]!, scene, view.perspective)) {
+            if (u.order[index] === CODES.order.sheltered || !visibleTo(u.seen[index]!, u.owner[index]!, scene, view.perspective)) {
                 continue;
             }
             const x = view.units.x[index]! / cell;
@@ -865,7 +867,7 @@ class ThreeRenderer implements Renderer {
             const state = u.state[index]!;
             const id = u.id[index]!;
             const soldier = kind === "infantry";
-            const wheeled = kind === "truck" || kind === "raider";
+            const wheeled = kind === "truck" || kind === "raider" || kind === "scout";
             const speed = scene.rules.units[kind]?.speed ?? 0;
             const drive = !soldier && close ? this.drive : null;
             drive?.sample(view, index, speed, wheeled);
@@ -893,7 +895,7 @@ class ThreeRenderer implements Renderer {
             where.width = width;
             where.rise = soldier ? stature(id) : 1;
             where.aim = TURRETED.has(kind) ? this.turretAim(id, view.units.x[index]!, view.units.y[index]!, angle) : 0;
-            where.spin = 0;
+            where.spin = kind === "scout" ? seconds * SPIN_PER_SECOND : 0;
             where.kick = this.kick(id, kind);
             where.stride = stride;
             where.gait = gait;
@@ -1041,7 +1043,7 @@ class ThreeRenderer implements Renderer {
             return;
         }
         const order = units.order[index];
-        if (order === CODES.order.none || order === CODES.order.hold) {
+        if (order === CODES.order.none || order === CODES.order.hold || order === CODES.order.sheltered) {
             return;
         }
         const cell = scene.map.cell;
@@ -1933,7 +1935,7 @@ class ThreeRenderer implements Renderer {
         const units = view.next.units;
         let best = Infinity;
         for (let index = 0; index < units.rows; index += 1) {
-            if (!visibleTo(units.seen[index]!, units.owner[index]!, scene, view.perspective)) {
+            if (units.order[index] === CODES.order.sheltered || !visibleTo(units.seen[index]!, units.owner[index]!, scene, view.perspective)) {
                 continue;
             }
             const kind = scene.unit_kinds[units.kind[index]!] ?? "";

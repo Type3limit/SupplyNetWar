@@ -35,7 +35,7 @@ EVENTS = ["completed", "trained", "destroyed", "captured", "power_changed", "hac
 END_REASONS = ["core_kill", "vp", "time", "eliminated"]
 STANCES = ["auto", "passive"]
 CHANNEL_OPS = ["capture", "hack"]
-ORDER_OPS = ["move", "attack_move", "patrol", "attack", "follow", "hold", "capture", "hack"]
+ORDER_OPS = ["move", "attack_move", "patrol", "attack", "follow", "hold", "capture", "hack", "garrison", "sheltered"]
 TIMERS = ["reboot", "overdrive", "overheat", "paralysis", "immunity"]
 TERRAIN_PATTERN = "^[.#~oH]+$"
 
@@ -131,7 +131,7 @@ def structure_schema(v: Vocabulary) -> dict:
     timers = obj({}, {name: POS for name in TIMERS})
     training = nullable(obj({"type": enum(v.unit_types), "done": NAT, "total": POS, "waiting": BOOL}))
     return obj(
-        {"id": ENTITY_ID, "type": enum(v.structure_types), "owner": POS, "team": POS,
+        {"id": ENTITY_ID, "type": enum(v.structure_types), "owner": NAT, "team": NAT,
          "x": v.grid_coord, "y": v.grid_coord, "hp": POS, "max_hp": POS, "built": BOOL, "power": enum(POWER),
          "status": enum(STATUS), "heat": enum(HEAT), "visible": BOOL, "seen_ms": NAT},
         {"comp": NAT, "progress": PROGRESS, "attack_cd": NAT, "target": nullable(ENTITY_ID), "charge": NAT,
@@ -164,7 +164,7 @@ def cable_schema(v: Vocabulary) -> dict:
 def event_schema(v: Vocabulary) -> dict:
     return obj({"type": enum(EVENTS), "tick": POS},
                {"id": ENTITY_ID, "at": ENTITY_ID, "kind": enum(["unit", "structure", "site", "cable"]),
-                "entity_type": TEXT, "owner": POS, "x": v.coord, "y": v.coord, "from": POS, "to": POS,
+                "entity_type": TEXT, "owner": NAT, "x": v.coord, "y": v.coord, "from": POS, "to": POS,
                 "power": enum(POWER), "by_player": POS, "op": enum(CHANNEL_OPS), "player": POS,
                 "team": POS, "doctrine": enum(v.doctrines), "active": BOOL, "amount": POS})
 
@@ -229,6 +229,7 @@ def command_variants(v: Vocabulary) -> list[dict]:
         "hold": ({"ids": v.ids}, queued),
         "stop": ({"ids": v.ids}, {}),
         "stance": ({"ids": v.ids, "mode": enum(STANCES)}, {}),
+        "garrison": ({"ids": v.ids, "target": ENTITY_ID}, queued),
         "capture": ({"ids": v.ids, "target": ENTITY_ID}, queued),
         "hack": ({"ids": v.ids, "target": ENTITY_ID}, queued),
         "deploy": ({"id": ENTITY_ID}, {}),

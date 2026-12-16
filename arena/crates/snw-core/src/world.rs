@@ -79,6 +79,8 @@ pub enum Order {
     Follow { target: u32 },
     Hold,
     Capture { target: u32 },
+    Garrison { target: u32 },
+    Sheltered { target: u32 },
 }
 
 impl Order {
@@ -96,6 +98,8 @@ impl Order {
             Order::Follow { target } => OrderView::Follow { target },
             Order::Hold => OrderView::Hold,
             Order::Capture { target } => OrderView::Capture { target },
+            Order::Garrison { target } => OrderView::Garrison { target },
+            Order::Sheltered { target } => OrderView::Sheltered { target },
         }
     }
 
@@ -184,9 +188,12 @@ impl Unit {
         Body::circle(self.pos, self.radius)
     }
 
-    // Why: 规则 6.5：驻守和引导中的单位不被推动。
+    pub fn is_sheltered(&self) -> bool {
+        matches!(self.order, Some(Order::Sheltered { .. }))
+    }
+
     pub fn is_anchor(&self) -> bool {
-        matches!(self.order, Some(Order::Hold)) || self.channel.is_some()
+        matches!(self.order, Some(Order::Hold | Order::Sheltered { .. })) || self.channel.is_some()
     }
 
     pub fn begin_order(&mut self) {
@@ -254,7 +261,7 @@ pub struct Team {
 }
 
 pub const fn team_bit(team: u32) -> u64 {
-    1 << (team - 1)
+    if team == 0 { 0 } else { 1 << (team - 1) }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -502,7 +509,7 @@ impl World {
     }
 
     pub(crate) fn new_structure(&self, id: u32, kind: StructureKind, owner: u32, pos: Point) -> Structure {
-        let team = self.player(owner).team;
+        let team = if kind.is_landmark() { 0 } else { self.player(owner).team };
         Structure {
             id,
             kind,
@@ -595,6 +602,9 @@ impl World {
     }
 
     pub fn structure_max_hp(&self, kind: StructureKind, owner: u32) -> u32 {
+        if kind.is_landmark() {
+            return self.rules.structures[kind].hp;
+        }
         let base = self.rules.structures[kind].hp;
         match self.player(owner).doctrine {
             Some(Doctrine::Fortress) => base * self.rules.doctrine.fortress.structure_hp_pct / 100,
@@ -659,6 +669,9 @@ impl World {
     }
 
     pub fn vision_of_structure(&self, structure: &Structure, storm: bool) -> u32 {
+        if structure.kind == StructureKind::House && structure.owner != 0 {
+            return self.storm_vision(self.rules.units[UnitKind::Infantry].vision, storm);
+        }
         let vision = if !structure.built {
             self.rules.vision.site
         } else if structure.power == Power::Unpowered {
@@ -768,12 +781,9 @@ impl World {
 
     pub(crate) fn refresh_unit_index(&mut self) {
         self.index.entries.clear();
-        self.index.entries.extend(self.units.iter().enumerate().map(|(index, unit)| Entry {
-            index: index as u32,
-            extent: unit.radius,
-            pos: unit.pos,
-            tag: team_bit(unit.team),
-        }));
+        self.index.entries.extend(self.units.iter().enumerate().filter(|(_, u)| !u.is_sheltered()).map(
+            |(index, unit)| Entry { index: index as u32, extent: unit.radius, pos: unit.pos, tag: team_bit(unit.team) },
+        ));
         self.index.units.rebuild(&self.index.entries);
     }
 

@@ -92,6 +92,18 @@ fn run_trucks(world: &mut World) {
         }
         let (center, team) = (world.units[truck].pos, world.units[truck].team);
         world.units_near(center, reach as i32, &mut found);
+        let outside = found.len();
+        found.extend(
+            world
+                .units
+                .iter()
+                .enumerate()
+                .filter(|(_, u)| u.is_sheltered() && u.team == team && u.pos.d2(center) <= reach2)
+                .map(|(i, _)| i as u32),
+        );
+        if found.len() != outside {
+            found.sort_unstable()
+        }
         for index in found.iter().map(|index| *index as usize) {
             let unit = &world.units[index];
             let Some(max) = world.max_rations(unit.kind, unit.owner) else {

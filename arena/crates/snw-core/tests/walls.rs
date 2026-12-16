@@ -130,7 +130,7 @@ fn units_route_around_a_standing_wall() {
 }
 
 #[test]
-fn infantry_alone_can_pass_a_one_cell_gap() {
+fn only_infantry_and_sappers_can_pass_a_one_cell_gap() {
     let rules = rules();
     assert_eq!(rules.unit_radii().len(), UnitKind::ALL.len());
     for &kind in UnitKind::ALL {
@@ -142,6 +142,6 @@ fn infantry_alone_can_pass_a_one_cell_gap() {
         assert_eq!(unit(&world, 10).radius, rules.units[kind].radius as i32);
         decide(&mut world, vec![(1, vec![Command::Move { ids: vec![10], x: 40_500, y: 31_500, queue: false }])]);
         ticks(&mut world, 200);
-        assert_eq!(unit(&world, 10).pos.x > 40_000, kind == UnitKind::Infantry, "{kind:?}");
+        assert_eq!(unit(&world, 10).pos.x > 40_000, matches!(kind, UnitKind::Infantry | UnitKind::Sapper), "{kind:?}");
     }
 }

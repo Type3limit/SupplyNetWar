@@ -225,6 +225,7 @@ fn check(context: &Context, ledger: &Ledger, command: &Command) -> Result<Direct
         Command::Stop { ids } => check_stop(context, ledger, ids),
         Command::Stance { ids, mode } => check_stance(context, ledger, ids, *mode),
         Command::Give { to, amount } => check_give(context, ledger, *to, *amount),
+        Command::Garrison { ids, target, queue } => check_garrison(context, ledger, ids, *target, *queue),
         Command::Capture { ids, target, queue } => check_capture(context, ledger, ids, *target, *queue),
         Command::Overdrive { id } => check_overdrive(context, ledger, *id),
         Command::Radar { x, y, decoy } => check_radar(context, ledger, *x, *y, *decoy),
@@ -236,7 +237,45 @@ fn check(context: &Context, ledger: &Ledger, command: &Command) -> Result<Direct
     }
 }
 
-// Why: 规则 9.1、9.2 和《接口手册》错误表：只有步兵能夺取，断粮的不能；目标是看得见的敌方建筑，不是核心和工地，并且已经熄灭。
+fn check_garrison(
+    context: &Context,
+    ledger: &Ledger,
+    ids: &[i64],
+    target: i64,
+    queued: bool,
+) -> Result<Directive, Reason> {
+    let world = context.world;
+    if world.rules.map.garrison_capacity == 0 {
+        return Err(Reason::FeatureOff);
+    }
+    let Some(Entity::Structure(house)) = visible_entity(context, target) else { return Err(Reason::NoSuchEntity) };
+    if house.kind != StructureKind::House || (house.team != 0 && house.team != context.team) {
+        return Err(Reason::NotAllowed);
+    }
+    if !crate::mechanisms::garrison::habitable(world, house) {
+        return Err(Reason::NotReady);
+    }
+    let mut verdict = Verdict::default();
+    let group = check_members(context, ledger, ids, Some(queued), &mut verdict, |entity, verdict| match entity {
+        Entity::Unit(u) if u.kind == UnitKind::Infantry => {
+            if world.is_starved(u) || u.is_sheltered() {
+                verdict.note(Reason::NotReady)
+            }
+        }
+        _ => verdict.note(Reason::NotAllowed),
+    });
+    let inside = world.units.iter().filter(|u| u.order == Some(Order::Sheltered { target: house.id })).count();
+    if inside + group.units.len() > world.rules.map.garrison_capacity as usize {
+        verdict.note(Reason::Limit)
+    }
+    verdict.finish(|| Directive::Command {
+        units: group.units,
+        structures: Vec::new(),
+        order: Some(Order::Garrison { target: house.id }),
+        queued,
+    })
+}
+
 fn check_capture(
     context: &Context,
     ledger: &Ledger,
@@ -260,6 +299,7 @@ fn check_capture(
     let goal = match visible_entity(context, target) {
         Some(Entity::Structure(structure)) => {
             if structure.team == context.team
+                || structure.kind.is_landmark()
                 || matches!(structure.kind, StructureKind::Core | StructureKind::Wall)
                 || !structure.built
             {
@@ -333,7 +373,7 @@ fn check_repair(context: &Context, ledger: &Ledger, at: i64, target: i64) -> Res
     };
     let damaged = match recipient {
         Entity::Unit(u) => u.hp < world.rules.units[u.kind].hp,
-        Entity::Structure(s) => s.built && s.hp < world.structure_max_hp(s.kind, s.owner),
+        Entity::Structure(s) => !s.kind.is_landmark() && s.built && s.hp < world.structure_max_hp(s.kind, s.owner),
     };
     if !stocked || !damaged || player.brownout || player.repair_ready_ms > world.time_ms() {
         return Err(Reason::NotReady);
@@ -695,7 +735,7 @@ fn check_scrap(context: &Context, ledger: &Ledger, id: i64) -> Result<Directive,
     let Entity::Structure(structure) = entity else {
         return Err(Reason::NotAllowed);
     };
-    if structure.kind == StructureKind::Core {
+    if structure.kind == StructureKind::Core || structure.kind.is_landmark() {
         return Err(Reason::NotAllowed);
     }
     if ledger.scrapped.contains(&structure.id) {

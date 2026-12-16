@@ -36,6 +36,8 @@ fn order_code(order: Option<Order>) -> u32 {
         Some(Order::Follow { .. }) => 5,
         Some(Order::Hold) => 6,
         Some(Order::Capture { .. }) => 7,
+        Some(Order::Garrison { .. }) => 8,
+        Some(Order::Sheltered { .. }) => 9,
     }
 }
 
@@ -117,6 +119,9 @@ impl World {
                 unit.expose_ms,
             ] {
                 hash.number(value);
+            }
+            if let Some(Order::Garrison { target } | Order::Sheltered { target }) = unit.order {
+                hash.number(target);
             }
             for value in [unit.pos.x, unit.pos.y, unit.rest.x, unit.rest.y] {
                 hash.signed(value);

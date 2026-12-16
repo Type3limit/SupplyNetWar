@@ -29,8 +29,8 @@ const dir = tempDir("landscape");
 after(() => removeDir(dir));
 const wasm = readFileSync(join(distDir, "snw_viewer.wasm"));
 
-async function game(seed) {
-    const filename = recordMatch(dir, { players: ["t00_dummy", "t00_dummy"], seed, maxMinutes: 1 });
+async function game(seed, legacyMap) {
+    const filename = recordMatch(dir, { players: ["t00_dummy", "t00_dummy"], seed, maxMinutes: 1, legacyMap });
     const engine = await Engine.load(wasm);
     const result = engine.open(new Uint8Array(readFileSync(filename)));
     assert.ok(result.ok, result.error);
@@ -40,7 +40,7 @@ async function game(seed) {
     return { scene, engine, base, surface };
 }
 
-const { scene, engine, base, surface } = await game(2);
+const { scene, engine, base, surface } = await game(2, true);
 const { heights } = surface;
 const foundations = new Foundations(base.side);
 const uniforms = groundUniforms(base.side, surface, foundations.map);
@@ -51,8 +51,40 @@ after(() => {
     uniforms.fowMap.value.dispose();
 });
 
+test("可破坏的树木和民居仅使用回放实体，房屋位置和地表道路使用同一份坐标", async () => {
+    const current = await game(2, false);
+    const { engine, scene, surface } = current;
+    try {
+        let state = "running";
+        while (state === "running") state = engine.scout(1000);
+        assert.equal(state, "done");
+        assert.ok(engine.seek(0, 0));
+        const [frame] = decode(engine.produce(1).buffer, scene.layout);
+        const s = frame.structures;
+        const houses = [];
+        let trees = 0;
+        for (let i = 0; i < s.rows; ++i) {
+            const kind = scene.structure_kinds[s.kind[i]];
+            if (kind !== "tree" && kind !== "house") continue;
+            assert.equal(s.owner[i], 0);
+            assert.equal(s.hp[i], scene.rules.structures[kind].hp);
+            assert.equal(s.half[i] * 2, scene.rules.structures[kind].size * scene.map.cell);
+            if (kind === "tree") trees++;
+            else houses.push({ x: s.x[i], y: s.y[i] });
+        }
+        assert.equal(trees, scene.players.length * scene.rules.map.trees_per_player);
+        assert.equal(houses.length, scene.players.length * scene.rules.map.houses_per_player);
+        assert.deepEqual(scene.map.houses, houses);
+        assert.equal(surface.trees.length, 0);
+        assert.equal(surface.rural.lots.length, 0);
+        for (const point of houses) assert.ok(surface.distanceToRoad(point.x / scene.map.cell, point.y / scene.map.cell) < 1);
+    } finally {
+        surface.dispose();
+    }
+});
+
 test("秋冬场景由完整地图种子选择，加载相同回放时季节一致", async () => {
-    const other = await game(3);
+    const other = await game(3, true);
     try {
         assert.equal(scene.setup.seed, "0000000000000002");
         assert.equal(other.scene.setup.seed, "0000000000000003");
@@ -66,8 +98,8 @@ test("秋冬场景由完整地图种子选择，加载相同回放时季节一�
     }
 });
 
-test("有河和无河地图按公开地形生成村落与林地，重复构建保留相同布局、道路和地表", async () => {
-    const dry = await game(1);
+test("旧版有河和无河地图按公开地形生成村落与林地，重复构建保留相同布局、道路和地表", async () => {
+    const dry = await game(1, true);
     const copy = new Surface(scene, base);
     try {
         assert.equal(dry.scene.map.ford_cells.length, 0);

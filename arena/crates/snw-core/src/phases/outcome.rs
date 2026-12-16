@@ -54,6 +54,11 @@ fn eliminate(world: &mut World) {
     removed.sort_by_key(|(id, _)| *id);
     world.scratch.notices.extend(removed.into_iter().map(|(_, notice)| notice));
     for structure in world.structures.iter_mut().filter(|structure| fallen.contains(&structure.team)) {
+        if structure.kind.is_landmark() {
+            structure.owner = 0;
+            structure.team = 0;
+            world.index.structures_dirty = true;
+        }
         structure.training = None;
         structure.power = Power::Unpowered;
         structure.reboot_ms = 0;

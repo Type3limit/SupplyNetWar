@@ -168,9 +168,10 @@ class CanvasRenderer implements Renderer {
             const half = structures.half[index]!;
             const built = (structures.state[index]! & CODES.structure_state.built) !== 0;
             const powered = structures.power[index]! !== scene.power_names.indexOf("none");
-            const wall = scene.structure_kinds[structures.kind[index]!] === "wall";
+            const kind = scene.structure_kinds[structures.kind[index]!];
+            const passive = kind === "wall" || kind === "tree" || kind === "house";
             const color = playerColor(scene, structures.owner[index]!);
-            context.fillStyle = css(color, built ? (powered || wall ? 0.9 : 0.35) : 0.25);
+            context.fillStyle = css(color, built ? (powered || passive ? 0.9 : 0.35) : 0.25);
             context.fillRect(structures.x[index]! - half, structures.y[index]! - half, half * 2, half * 2);
             context.strokeStyle = css(color, 1);
             context.lineWidth = 2 * line;
@@ -185,7 +186,7 @@ class CanvasRenderer implements Renderer {
         }
         const units = next.units;
         for (let index = 0; index < units.rows; index += 1) {
-            if (!visibleTo(units.seen[index]!, units.owner[index]!, scene, view.perspective)) {
+            if (units.order[index] === CODES.order.sheltered || !visibleTo(units.seen[index]!, units.owner[index]!, scene, view.perspective)) {
                 continue;
             }
             const radius = unitRadius(scene, units.kind[index]!);

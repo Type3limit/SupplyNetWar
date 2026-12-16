@@ -324,6 +324,7 @@ export class Player {
 
     // Why: 从显示时刻之前 HISTORY_TICKS 个 tick 开始取，换视角或跳转后第一帧就有插值的两端，也有弹道、烟、残骸和扬尘要回看的最近画面，画面和连续播放到这一时刻时相同（《引擎实现说明》8.5）。
     private restart(): void {
+        this.waiting = true;
         this.request += 1;
         this.store.clear();
         this.wanted = -1;

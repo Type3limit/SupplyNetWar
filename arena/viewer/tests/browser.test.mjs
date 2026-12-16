@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { changedPixels, decodePng, launchBrowser, openPage, regionStats } from "./cdp.mjs";
-import { annotate, recordMatch, removeDir, replayFacts, requireDist, startView, tempDir } from "./support.mjs";
+import { annotate, distDir, recordMatch, removeDir, replayFacts, requireDist, startView, tempDir } from "./support.mjs";
 
 const WIDTH = 1280;
 const HEIGHT = 800;
@@ -265,12 +265,22 @@ test("切到队伍 1 的视野，显示时刻不变，迷雾压暗未探明的�
 test("小地图移动镜头，点画面上单位所在的位置选中它，侧栏显示详情和脚本 memo", async () => {
     const timeline = await rect("#timeline");
     let unit;
+    const { engine, scene, decode, CODES } = await openMatch();
     for (const fraction of [0.25, 0.2, 0.4, 0.5, 0.6]) {
         await page.click(timeline.left + timeline.width * fraction, timeline.top + timeline.height - 10);
         await page.waitFor("!window.snwPlayer.state().waiting", 10000, "跳转后的画面");
         await nextFrames();
         const units = await page.evaluate("window.snwPlayer.units()");
-        unit = units.find((candidate) => units.every((other) => other === candidate || Math.hypot(other.x - candidate.x, other.y - candidate.y) > LONE_UNIT_GAP));
+        const { time, perspective } = await state();
+        assert.ok(engine.seek(Math.floor(time), perspective));
+        const eligible = new Set(units.map(u => u.id));
+        for (const { units: rows } of decode(engine.produce(60).buffer, scene.layout)) {
+            for (const id of eligible) {
+                const i = rows.id.indexOf(id);
+                if (i < 0 || scene.teamOf.get(rows.owner[i]) !== perspective || rows.order[i] === CODES.order.sheltered) eligible.delete(id);
+            }
+        }
+        unit = units.find((candidate) => eligible.has(candidate.id) && units.every((other) => other === candidate || Math.hypot(other.x - candidate.x, other.y - candidate.y) > LONE_UNIT_GAP));
         if (unit) break;
     }
     assert.ok(unit !== undefined, "画面里有附近没有别的单位的单位");
@@ -702,14 +712,51 @@ test("镜头链接按格数、方位角和俯角构图，退出后恢复全图",
     }
 });
 
+async function openMatch() {
+    const { Engine } = await import("../dist/wasm.js");
+    const { parseScene } = await import("../dist/scene.js");
+    const { decode } = await import("../dist/frame.js");
+    const { CODES } = await import("../dist/schema.js");
+    const engine = await Engine.load(readFileSync(join(distDir, "snw_viewer.wasm")));
+    const result = engine.open(readFileSync(replay));
+    assert.ok(result.ok, result.error);
+    const scene = parseScene(result.scene);
+    let state = "running";
+    while (state === "running") state = engine.scout(1000);
+    assert.equal(state, "done");
+    return { engine, scene, decode, CODES };
+}
+
+async function vehicleInBattle() {
+    const { engine, scene, decode, CODES } = await openMatch();
+    assert.ok(engine.seek(0, 0));
+    for (;;) {
+        const batch = engine.produce(64);
+        if (!batch.count) break;
+        for (const { tick, units, shots } of decode(batch.buffer, scene.layout)) {
+            if (shots.rows < 3 || tick + 5 * scene.ticksPerSecond >= scene.last_tick) continue;
+            for (let i = 0; i < units.rows; i++) {
+                if (scene.unit_kinds[units.kind[i]] === "infantry" || !(units.state[i] & CODES.unit_state.moving)) continue;
+                const near = (x, y) => Math.hypot(x - units.x[i], y - units.y[i]) < 6 * scene.map.cell;
+                let count = 0;
+                for (let j = 0; j < shots.rows; j++) {
+                    if (near(shots.from_x[j], shots.from_y[j]) || near(shots.to_x[j], shots.to_y[j])) count++;
+                }
+                if (count >= 6) return { tick, x: units.x[i] / scene.map.cell, y: units.y[i] / scene.map.cell };
+            }
+        }
+    }
+    assert.fail("缺少车辆在交战中移动的画面");
+}
+
 test("近景烟火与车辆随回放变化，各档画质跳回同一时刻后重现", async () => {
-    const tick = 3884;
+    const { tick, x, y } = await vehicleInBattle();
     const region = { left: 160, right: WIDTH - 160, top: 100, bottom: HEIGHT - 100 };
     for (const quality of ["high", "medium", "low"]) {
-        const url = `${server.url}?renderer=three&quality=${quality}&tick=${tick}&paused=1&cinema=1&shot=127.7,72.13,14,67.55,8`;
+        const url = `${server.url}?renderer=three&quality=${quality}&tick=${tick}&paused=1&cinema=1&shot=${x},${y},14,67.55,26`;
         const tab = await openPage(browser, url, { width: WIDTH, height: HEIGHT });
         const captureAt = async condition => {
-            await tab.waitFor(`window.snwPlayer && !snwPlayer.state().waiting && snwPlayer.state().paused && snwPlayer.state().scout === 'done' && ${condition} && !document.querySelector('#app').classList.contains('awake')`, 30000, "近景回放定位");
+            await tab.waitFor(`window.snwPlayer && !snwPlayer.state().waiting && snwPlayer.state().renderedTick === snwPlayer.state().time && snwPlayer.state().paused && snwPlayer.state().scout === 'done' && ${condition} && !document.querySelector('#app').classList.contains('awake')`, 30000, "近景回放定位");
             await tab.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
             const canvas = await tab.evaluate(`(() => {
                 const c = document.querySelector('#stage canvas.renderer');
@@ -726,7 +773,8 @@ test("近景烟火与车辆随回放变化，各档画质跳回同一时刻后�
             assert.ok(regionStats(first, region).colors > 40);
             await jump("ArrowRight");
             const later = await captureAt(`snwPlayer.state().time > ${tick}`);
-            assert.ok(changedPixels(first, later, region) > 1000);
+            const changes = changedPixels(first, later, region);
+            assert.ok(changes > 1000, `${quality} 画质下，车辆周围变化 ${changes} 像素，起始 tick ${tick}`);
             await jump("ArrowLeft");
             const back = await captureAt(`snwPlayer.state().time === ${tick}`);
             assert.equal(changedPixels(first, back, region), 0, quality);

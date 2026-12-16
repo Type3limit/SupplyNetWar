@@ -74,6 +74,7 @@ export class Foundations {
         for (let i = 0; i < rows.rows; i++) {
             if (!visibleTo(rows.seen[i]!, rows.owner[i]!, scene, perspective)) continue;
             const kind = scene.structure_kinds[rows.kind[i]!];
+            if (kind === "tree" || kind === "house") continue;
             this.stamp(rows.x[i]! * unit, rows.y[i]! * unit, rows.half[i]! * unit, kind === "factory", kind === "relay");
         }
         this.map.needsUpdate = true;

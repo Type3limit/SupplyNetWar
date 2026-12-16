@@ -109,7 +109,10 @@ pub fn support(situation: &Situation, orders: &mut Orders) {
         .map(|s| (s.id, site_of(s)));
     for (id, at) in depots.chain(trucks) {
         let units = situation.my_units().map(|u| (u.id, position(u), u.hp, u.max_hp));
-        let buildings = situation.my_structures().filter(|s| s.built).map(|s| (s.id, site_of(s), s.hp, s.max_hp));
+        let buildings = situation
+            .my_structures()
+            .filter(|s| s.built && !s.kind.is_landmark())
+            .map(|s| (s.id, site_of(s), s.hp, s.max_hp));
         let target = units
             .chain(buildings)
             .filter(|(other, p, hp, max)| {

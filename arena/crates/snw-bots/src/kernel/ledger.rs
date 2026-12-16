@@ -12,9 +12,12 @@ impl Spend {
 
     pub const fn of_structure(kind: StructureKind) -> Spend {
         match kind {
-            StructureKind::Turret | StructureKind::Battery | StructureKind::Depot | StructureKind::Wall => {
-                Spend::Defense
-            }
+            StructureKind::Turret
+            | StructureKind::Bunker
+            | StructureKind::Lance
+            | StructureKind::Battery
+            | StructureKind::Depot
+            | StructureKind::Wall => Spend::Defense,
             StructureKind::Factory => Spend::Army,
             _ => Spend::Economy,
         }

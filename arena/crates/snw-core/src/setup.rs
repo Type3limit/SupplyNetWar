@@ -206,6 +206,7 @@ impl World {
             let core = world.new_structure(id, StructureKind::Core, seat.player, seat.spawn);
             world.insert_structure(core);
         }
+        crate::mechanisms::garrison::populate(&mut world);
         world.finish_setup();
         Ok(world)
     }

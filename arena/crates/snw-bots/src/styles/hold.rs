@@ -1,4 +1,4 @@
-use snw_protocol::{Point, StructureKind, UnitKind};
+use snw_protocol::{OrderView, Point, StructureKind, UnitKind};
 
 use crate::catalog::{BotInfo, Role};
 use crate::geometry::{cells, centroid, d2, toward, within};
@@ -9,7 +9,7 @@ use crate::kernel::{Kernel, Level, armed};
 use crate::memory::MapMemory;
 use crate::orders::Orders;
 use crate::params::{ParamSpec, Params};
-use crate::situation::{Situation, site_of};
+use crate::situation::{Situation, position, site_of};
 use crate::styles::{Strategy, Styled, count_kind, guard_spot, taken, threat_at_home};
 use crate::{Bot, Conduct, driver::Driver};
 
@@ -55,9 +55,9 @@ pub const INFO: BotInfo = BotInfo {
     role: Role::Benchmark {
         code: "B3", constraint: "不主动进攻敌方核心；占的枢纽不超过自己应得的份额加一"
     },
-    style: "占住近处的枢纽，用炮塔、储能站和墙体守到胜利点达标",
+    style: "占住近处的枢纽，利用民居、重击塔和墙体防守",
     purpose: "流派基准组：调数值时代表固守拿分，也是龟缩陪练的底子",
-    behavior: "按参数占离家最近的几个枢纽，每个枢纽旁放炮塔和储能站，在枢纽前方按地形修筑墙体，中继塔按参数的间距加密；核心旁也放炮塔。中期起兵工厂，出攻城炮配步兵，清掉离自己枢纽太近的敌方建筑，不去打对方的核心；步兵守在枢纽之间。",
+    behavior: "按参数占离家最近的几个枢纽，每个枢纽旁放重击塔和储能站，步兵进驻补给范围内的民居。枢纽前方按地形修筑墙体，中继塔按参数的间距加密，核心旁放速射堡。中期起兵工厂，出攻城炮配步兵，清掉离自己枢纽太近的敌方建筑，不去打对方的核心；步兵守在枢纽之间。",
     weakness: "放弃了地图的大部分，枢纽以外的矿脉和枢纽都让给对手。",
     counter: "占住其余的枢纽拿分，用攻城炮在炮塔射程外拆它的枢纽站。",
     params: &PARAMS,
@@ -156,6 +156,59 @@ impl Hold {
         }
     }
 
+    fn occupy(&self, situation: &Situation, orders: &mut Orders) {
+        let rules = &situation.memory.rules.map;
+        if rules.garrison_capacity == 0 {
+            return;
+        }
+        let held = self.held(situation);
+        for u in situation.my_units() {
+            if matches!(u.order, Some(Some(OrderView::Garrison { .. } | OrderView::Sheltered { .. }))) {
+                if u.starved || u.rations == Some(0) {
+                    orders.move_to(&[u.id], situation.memory.home);
+                } else {
+                    orders.retain_order(u.id);
+                }
+            }
+        }
+        for s in situation.state.structures.iter().filter(|s| {
+            s.kind == StructureKind::House
+                && s.visible
+                && (s.team == 0 || s.team == situation.memory.team)
+                && s.hp * 100 > s.max_hp * rules.evacuate_hp_pct
+                && held.iter().any(|h| within(site_of(s), *h, situation.memory.rules.supply.range as i32))
+        }) {
+            let taken = situation
+                .state
+                .units
+                .iter()
+                .filter(|u| {
+                    matches!(
+                        u.order,
+                        Some(Some(OrderView::Garrison { target } | OrderView::Sheltered { target })) if target == s.id
+                    )
+                })
+                .count();
+            if taken >= rules.garrison_capacity.min(2) as usize {
+                continue;
+            }
+            if let Some(soldier) = situation
+                .my_units()
+                .filter(|u| {
+                    u.kind == UnitKind::Infantry
+                        && !orders.steered(u.id)
+                        && !u.starved
+                        && u.rations.unwrap_or(0) > 15
+                        && within(position(u), site_of(s), cells(2 * u.rations.unwrap_or(0) as i32))
+                })
+                .min_by_key(|u| (d2(position(u), site_of(s)), u.id))
+            {
+                orders.garrison(&[soldier.id], s.id);
+                orders.mark(site_of(s), "驻守民居");
+            }
+        }
+    }
+
     fn build_up(&self, kernel: &Kernel, situation: &mut Situation, orders: &mut Orders) {
         let memory = situation.memory;
         let network = &kernel.network;
@@ -166,7 +219,11 @@ impl Hold {
             network,
             situation,
             orders,
-            StructureKind::Turret,
+            if memory.rules.structures[StructureKind::Bunker].buildable {
+                StructureKind::Bunker
+            } else {
+                StructureKind::Turret
+            },
             core_spot,
             core_turrets,
             cells(CORE_TURRET_CELLS),
@@ -185,7 +242,11 @@ impl Hold {
                 network,
                 situation,
                 orders,
-                StructureKind::Turret,
+                if memory.rules.structures[StructureKind::Lance].buildable {
+                    StructureKind::Lance
+                } else {
+                    StructureKind::Turret
+                },
                 spot,
                 turrets,
                 cells(HUB_GUARD_CELLS),
@@ -288,6 +349,7 @@ impl Strategy for Hold {
         self.command(kernel, situation);
         self.build_up(kernel, situation, orders);
         self.train(situation, orders);
+        self.occupy(situation, orders);
         kernel.lead(&self.defense, situation, orders);
         kernel.lead(&self.clear, situation, orders);
         let held = self.held(situation).len() as u32;

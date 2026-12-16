@@ -1,7 +1,7 @@
 use serde_json::json;
 use snw_core::World;
 use snw_geometry::grid::{BitGrid, CELL};
-use snw_protocol::{Power, StructureKind, Terrain, UnitKind};
+use snw_protocol::{Power, Terrain};
 
 use crate::frame::{NO_TRAINING, STRUCTURE, UNIT, flag, order_code, player_state, structure_state, unit_state, what};
 use crate::layout::{HEADER, sections};
@@ -30,6 +30,7 @@ pub fn scene(replay: &Replay, world: &World, last_tick: u32) -> String {
             "ford_cells": world.map.ford_cells,
             "terrain_names": names(&Terrain::ALL.iter().map(|kind| kind.name()).collect::<Vec<_>>()),
             "ores": world.ores.iter().map(|ore| json!({ "x": ore.center.x, "y": ore.center.y, "half": ore.half, "reserve": ore.reserve })).collect::<Vec<_>>(),
+            "houses": world.structures.iter().filter(|s| s.kind == snw_protocol::StructureKind::House).map(|s| json!({ "x": s.pos.x, "y": s.pos.y })).collect::<Vec<_>>(),
             "hubs": world.hubs.iter().map(|hub| json!({ "x": hub.x, "y": hub.y })).collect::<Vec<_>>(),
         },
         "players": world.players.iter().map(|player| json!({
@@ -39,8 +40,8 @@ pub fn scene(replay: &Replay, world: &World, last_tick: u32) -> String {
             "name": replay.header.entrants.get(player.entrant),
         })).collect::<Vec<_>>(),
         "teams": world.teams.iter().map(|team| json!({ "id": team.id, "members": team.members })).collect::<Vec<_>>(),
-        "unit_kinds": UnitKind::ALL.iter().map(|kind| kind.name()).collect::<Vec<_>>(),
-        "structure_kinds": StructureKind::ALL.iter().map(|kind| kind.name()).collect::<Vec<_>>(),
+        "unit_kinds": world.rules.units.kinds().map(|kind| kind.name()).collect::<Vec<_>>(),
+        "structure_kinds": world.rules.structures.kinds().map(|kind| kind.name()).collect::<Vec<_>>(),
         "power_names": Power::ALL.iter().map(|kind| kind.name()).collect::<Vec<_>>(),
         "tick_ms": world.rules.game.tick_ms,
         "decision_ticks": world.rules.game.decision_ticks,
@@ -97,6 +98,8 @@ fn codes() -> serde_json::Value {
             "follow": order_code::FOLLOW,
             "hold": order_code::HOLD,
             "capture": order_code::CAPTURE,
+            "garrison": order_code::GARRISON,
+            "sheltered": order_code::SHELTERED,
         },
     })
 }

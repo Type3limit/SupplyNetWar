@@ -34,8 +34,12 @@ export function removeDir(dir) {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-export function recordMatch(dir, { players, teams, seed, maxMinutes }) {
+export function recordMatch(dir, { players, teams, seed, maxMinutes, legacyMap, strategy }) {
     const rules = JSON.parse(readFileSync(join(packDir, "rules.json"), "utf8"));
+    if (legacyMap) {
+        for (const key of ["trees_per_player", "houses_per_player", "garrison_capacity", "garrison_range_bonus", "evacuate_hp_pct"]) delete rules.map[key];
+        for (const kind of ["tree", "house", "bunker", "lance"]) delete rules.structures[kind];
+    }
     for (const count of Object.keys(rules.match.max_time_ms_by_players)) {
         rules.match.max_time_ms_by_players[count] = maxMinutes * 60 * 1000;
     }
@@ -43,6 +47,7 @@ export function recordMatch(dir, { players, teams, seed, maxMinutes }) {
     writeFileSync(rulesPath, JSON.stringify(rules));
     const replay = join(dir, `seed-${seed}.jsonl`);
     const args = ["run", "--rules", rulesPath, "--seed", String(seed), "--no-time-limit", "--replay", replay];
+    if (strategy) args.push("--feature", "strategy");
     for (const player of players) {
         args.push("--player", player);
     }

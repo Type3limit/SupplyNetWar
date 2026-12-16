@@ -4,7 +4,16 @@ use crate::world::{Structure, World};
 
 // Why: 规则 11.1：核心、墙体、储能站和野战节点不能超载。
 pub fn allowed(kind: StructureKind) -> bool {
-    !matches!(kind, StructureKind::Core | StructureKind::Depot | StructureKind::Outpost | StructureKind::Wall)
+    !kind.is_landmark()
+        && !matches!(
+            kind,
+            StructureKind::Bunker
+                | StructureKind::Lance
+                | StructureKind::Core
+                | StructureKind::Depot
+                | StructureKind::Outpost
+                | StructureKind::Wall
+        )
 }
 
 // Why: 规则 11.2：超载期间按建筑分列的倍率放大产出；不在超载期的建筑倍率是 100%。

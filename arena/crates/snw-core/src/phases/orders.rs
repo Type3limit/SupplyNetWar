@@ -118,8 +118,11 @@ fn command(world: &mut World, units: &[u32], structures: &[u32], order: Option<O
         let Some(index) = world.unit_index(*id) else {
             continue;
         };
-        let unit = &mut world.units[index];
         let replaced = order.is_none() || !queued;
+        if replaced && world.units[index].is_sheltered() {
+            crate::mechanisms::garrison::exit(world, index);
+        }
+        let unit = &mut world.units[index];
         let interrupted = replaced && unit.channel.take().is_some();
         assign(unit, order, queued);
         if interrupted {

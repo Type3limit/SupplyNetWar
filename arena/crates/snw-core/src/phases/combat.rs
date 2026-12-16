@@ -24,6 +24,9 @@ impl Target {
 
 pub(crate) fn target_of(world: &World, id: u32) -> Option<Target> {
     if let Some(unit) = world.unit(id) {
+        if unit.is_sheltered() {
+            return None;
+        }
         return Some(Target {
             id,
             team: unit.team,
@@ -134,7 +137,7 @@ fn select_structure(world: &World, aim: &Aim) -> Option<u32> {
     world.each_structure_near(aim.body.center, around, |entry| {
         let target = Body::square(entry.pos, entry.extent);
         let structure = &world.structures[entry.index as usize];
-        if entry.tag == bit || !aim.within_reach(target, structure.high) {
+        if structure.team == 0 || entry.tag == bit || !aim.within_reach(target, structure.high) {
             return;
         }
         if structure.seen_by & bit != 0 && aim.allows(structure.id, target, structure.high) {
@@ -157,7 +160,12 @@ fn choose(world: &World, aim: &Aim, kept: Option<Target>, ready: bool) -> Option
 // Why: 规则 7.4 和 11.2：炮塔和重炮台的攻击力在限电时按限电倍率下降，超载时按超载倍率放大，两者相乘。
 fn damage(world: &World, shooter: Option<&Structure>, owner: u32, weapon: Weapon, target: &Target) -> u32 {
     let mut attack = weapon.attack;
-    let gun = shooter.filter(|structure| matches!(structure.kind, StructureKind::Turret | StructureKind::Battery));
+    let gun = shooter.filter(|structure| {
+        matches!(
+            structure.kind,
+            StructureKind::Turret | StructureKind::Battery | StructureKind::Bunker | StructureKind::Lance
+        )
+    });
     if gun.is_some() && world.player(owner).brownout {
         attack = attack * world.rules.economy.brownout_attack_pct / 100;
     }
@@ -172,11 +180,14 @@ fn damage(world: &World, shooter: Option<&Structure>, owner: u32, weapon: Weapon
 
 fn aim_unit(world: &World, index: usize) -> (Option<u32>, Option<Shot>) {
     let unit = &world.units[index];
-    let Some(weapon) = world.rules.units[unit.kind].weapon() else {
+    let Some(mut weapon) = world.rules.units[unit.kind].weapon() else {
         return (None, None);
     };
     if world.is_starved(unit) {
         return (None, None);
+    }
+    if unit.is_sheltered() {
+        weapon.range += world.rules.map.garrison_range_bonus;
     }
     let ready = unit.attack_cd == 0;
     let body = unit.body();
@@ -204,8 +215,10 @@ fn aim_unit(world: &World, index: usize) -> (Option<u32>, Option<Shot>) {
                 .map(fire);
             return (None, shot);
         }
-        Some(Order::Move { .. } | Order::Follow { .. } | Order::Capture { .. }) => return (None, None),
-        None | Some(Order::Hold) => weapon.range,
+        Some(Order::Move { .. } | Order::Follow { .. } | Order::Capture { .. } | Order::Garrison { .. }) => {
+            return (None, None);
+        }
+        None | Some(Order::Hold | Order::Sheltered { .. }) => weapon.range,
         Some(Order::AttackMove { .. } | Order::Patrol { .. }) => weapon.range + world.rules.combat.acquire_extra,
     };
     if unit.stance == Stance::Passive {
@@ -221,7 +234,8 @@ fn aim_unit(world: &World, index: usize) -> (Option<u32>, Option<Shot>) {
         abandoned: &unit.abandoned,
     };
     let kept = unit.engaged.and_then(|id| target_of(world, id)).filter(|target| {
-        target.hostile_to(unit.team)
+        target.team != 0
+            && target.hostile_to(unit.team)
             && aim.within_reach(target.body, target.high)
             && aim.allows(target.id, target.body, target.high)
     });
@@ -277,7 +291,7 @@ fn aim_structure(world: &World, index: usize, shots: &mut Vec<Shot>) -> (Option<
         shots.push(fire(target));
         return (assigned, None);
     }
-    let kept = structure.engaged.and_then(|id| target_of(world, id)).filter(usable);
+    let kept = structure.engaged.and_then(|id| target_of(world, id)).filter(|v| v.team != 0 && usable(v));
     let engaged = choose(world, &aim, kept, true);
     shots.extend(engaged.and_then(|id| target_of(world, id)).map(fire));
     (assigned, engaged)
@@ -327,8 +341,12 @@ fn resolve(world: &mut World, shots: &[Shot]) {
         } else {
             continue;
         };
+        if victim.0 == 0 {
+            continue;
+        }
         world.scratch.notices.push(Notice::Damaged { player: victim.0, id: shot.target, amount: victim.1 });
     }
+    crate::mechanisms::garrison::evacuate(world);
     remove_dead(world);
 }
 

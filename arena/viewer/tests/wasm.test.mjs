@@ -21,12 +21,14 @@ const { siteModel } = await load("scene3d/industry.js");
 const { MeshBasicMaterial, Object3D } = await import("three");
 const { RADII, wheelTravel } = await load("scene3d/vehicles.js");
 const { parseScene } = await load("scene.js");
+const { describeObject } = await load("roles.js");
 const { FrameStore } = await load("store.js");
 const { CODES } = await load("schema.js");
+const { visibleTo } = await load("renderer.js");
 
 const dir = tempDir("wasm");
 after(() => removeDir(dir));
-const replayPath = recordMatch(dir, { players: ["b3_hold", "b1_rush"], seed: 41007, maxMinutes: 20 });
+const replayPath = recordMatch(dir, { players: ["b3_hold", "b1_rush"], seed: 381001, maxMinutes: 20, strategy: true });
 annotate(replayPath, 25);
 const replay = new Uint8Array(readFileSync(replayPath));
 const facts = replayFacts(replayPath);
@@ -47,6 +49,47 @@ function scoutAll(engine) {
     }
     return state;
 }
+
+test("固守脚本派步兵入屋，首次从屋内开火时只有己方和全图视角能看到人数", async () => {
+    const { engine, scene } = await open();
+    assert.equal(scoutAll(engine), "done");
+    assert.ok(engine.seek(0, 0));
+    const seen = new Set();
+    let shot;
+    for (const { frame } of produceAll(engine, scene, Infinity)) {
+        const { units: u, structures: s, shots } = frame;
+        for (let i = 0; i < s.rows; i++) {
+            if (s.state[i] & CODES.structure_state.built) seen.add(scene.structure_kinds[s.kind[i]]);
+        }
+        for (let i = 0; i < u.rows; i++) seen.add(scene.unit_kinds[u.kind[i]]);
+        for (const shooter of shots.shooter) {
+            const i = findIndex(u.id, u.rows, shooter);
+            if (i < 0 || u.order[i] !== CODES.order.sheltered) continue;
+            const id = u.order_x[i];
+            const j = findIndex(s.id, s.rows, id);
+            assert.ok(j >= 0);
+            assert.equal(scene.structure_kinds[s.kind[j]], "house");
+            assert.equal(scene.unit_kinds[u.kind[i]], "infantry");
+            assert.equal(u.owner[i], s.owner[j]);
+            assert.equal(u.x[i], s.x[j]);
+            assert.equal(u.y[i], s.y[j]);
+            const team = scene.teamOf.get(s.owner[j]);
+            const enemy = scene.teams.find(t => t.id !== team).id;
+            assert.ok(!visibleTo(u.seen[i], u.owner[i], scene, enemy));
+            const own = describeObject(scene, frame, id, team);
+            assert.deepEqual(own, describeObject(scene, frame, id, 0));
+            assert.ok(own.lines.some(line => /^驻守 [1-4] \/ 4$/.test(line)));
+            const other = describeObject(scene, frame, id, enemy);
+            assert.ok(other.lines.includes("敌方驻守"));
+            assert.ok(!other.lines.some(line => line.startsWith("驻守 ")));
+            shot = frame.tick;
+            break;
+        }
+        if (shot) break;
+    }
+    assert.ok(shot > 0);
+    for (const kind of ["bunker", "lance", "sapper"]) assert.ok(seen.has(kind), kind);
+});
 
 test("按回放实际位移插值轮位，转向和重新定位不引起跳动", async () => {
     const { engine, scene } = await open();

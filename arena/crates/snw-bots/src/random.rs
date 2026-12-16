@@ -57,13 +57,15 @@ pub const INFO: BotInfo = BotInfo {
     params: PARAMS,
 };
 
-const BUILDABLE: [StructureKind; 6] = [
+const BUILDABLE: [StructureKind; 8] = [
     StructureKind::Relay,
     StructureKind::Extractor,
     StructureKind::Hubstation,
     StructureKind::Factory,
     StructureKind::Turret,
     StructureKind::Depot,
+    StructureKind::Bunker,
+    StructureKind::Lance,
 ];
 
 #[derive(Clone, Copy)]

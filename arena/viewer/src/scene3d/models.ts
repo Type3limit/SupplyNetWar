@@ -2,6 +2,8 @@ import type { Scene } from "../scene.js";
 import { TIRE, aerial, axle, bed, cab, chassisScale, fitChassis, luggage, scout, tread } from "./vehicles.js";
 import { type Builder } from "./kit.js";
 import { Maker, P, coat, armed, type Model } from "./parts.js";
+import { homestead } from "./homestead.js";
+import { linear } from "./kit.js";
 import { infantry } from "./infantry.js";
 
 export { infantry };
@@ -369,15 +371,32 @@ function factory(size: number): Model {
     return m.done(3.8, 2.6);
 }
 
-function gun(kind: "turret" | "battery"): Model {
+function gun(kind: "turret" | "battery" | "bunker" | "lance"): Model {
     const m = new Maker();
-    const heavy = kind === "battery";
+    const heavy = kind === "battery" || kind === "lance";
     const body = m.part("body", "body", "fixed");
     const team = m.part("team", "team", "fixed");
     const turret = m.part("turret", "body", "aim");
     const turretTeam = m.part("turretTeam", "team", "aim");
     const sensor = m.part("sensor", "light", "aim");
     const barrel = m.part("barrel", "body", "recoil");
+    if (kind === "bunker") {
+        coat(body, P.concrete).slab(0, 0, 0, 3.65, 1.32, 3.65, 0.4);
+        coat(body, P.dark).slab(0, 1.3, 0, 3.36, 0.38, 3.36, 0.35);
+        team.slab(0, 1.68, 0, 3.72, 0.26, 3.72, 0.4);
+        coat(body, P.slab).slab(0, 1.94, 0, 3.55, 0.16, 3.55, 0.36);
+        for (const sign of [-1, 1]) {
+            coat(barrel, P.dark).beam([1.42, 1.48, sign * 0.19], [2.13, 1.48, sign * 0.19], 0.12, 8);
+        }
+        return armed(m.done(2.1, 1.3), 2.13, 1.48);
+    }
+    if (kind === "lance") {
+        team.slab(0, 0.69, 0, 2.9, 0.24, 2.9, 0.28);
+        for (const sign of [-1, 1]) {
+            coat(turret, P.copper).slab(0.05, 1.48, sign * 0.86, 1.3, 0.36, 0.18, 0.05);
+            sensor.block(0.72, 1.53, sign * 0.86, 0.07, 0.16, 0.14);
+        }
+    }
     const base = heavy ? 0.7 : 0.55;
     coat(body, P.slab).prism(0, 0, 0, heavy ? 2.0 : 1.95, heavy ? 1.85 : 1.75, base, 8, Math.PI / 8);
     ring(8, heavy ? 1.75 : 1.65, 0, (x, z, angle) => {
@@ -788,6 +807,63 @@ function pioneer(detail: boolean): Model {
 }
 
 // Why: 造型按类型名登记（《引擎实现说明》8.9），以后换成 glTF 模型只改这两张表。
+function house(): Model {
+    const m = new Maker();
+    const pole = m.part("mast", "body", "fixed");
+    coat(pole, P.steel).beam([0.72, 2.32, 0], [0.72, 4.18, 0], 0.045, 6);
+    m.part("flag", "team", "fixed").block(1.16, 3.56, 0, 0.89, 0.57, 0.06);
+    const model = m.done(4.18, 1.75);
+    const geometry = homestead("cottage", true);
+    geometry.scale(0.92, 1, 0.92);
+    model.pieces.push({ geometry, motion: "fixed", tint: "body", pivot: [0, 0, 0], rate: 0 });
+    return model;
+}
+
+function tree(): Model {
+    const m = new Maker();
+    const body = m.part("tree", "body", "fixed");
+    coat(body, P.crate).prism(0, -0.16, 0, 0.24, 0.082, 2.58, 8, 0);
+    for (let layer = 0; layer < 5; layer++) {
+        const y = 0.62 + layer * 0.43;
+        const width = 1.1 - layer * 0.147;
+        body.paint(linear([0x293f26, 0x36522e, 0x486537, 0x517443, 0x63834a][layer]!)).finish(0, 1, 0);
+        body.prism(0, y, 0, width, 0.02, 1.24, 9, layer * 0.73);
+        for (let i = 0; i < 7; i++) {
+            const a = i * 2.4 + layer;
+            body.prism(Math.cos(a) * width * 0.7, y - 0.13, Math.sin(a) * width * 0.7, width * 0.32, 0.01, 0.61, 5, a);
+        }
+    }
+    return m.done(3.58, 1.75);
+}
+
+function recon(detail: boolean): Model {
+    const m = new Maker();
+    const body = m.part("body", "body", "fixed");
+    axle(m, "front", 0.36, 0.32, TIRE.scout, 0.11, detail);
+    axle(m, "back", -0.36, 0.32, TIRE.scout, 0.11, detail);
+    m.part("team", "team", "fixed").slab(0, 0.17, 0, 1.08, 0.28, 0.61, 0.06);
+    coat(body, P.glass).slab(0.18, 0.45, 0, 0.48, 0.17, 0.52, 0.04);
+    coat(body, P.steel).beam([-0.27, 0.45, 0], [-0.27, 0.91, 0], 0.035, 6);
+    coat(m.part("array", "body", "spin"), P.ceramic).slab(0, 0.93, 0, 0.56, 0.13, 0.11, 0.03);
+    if (detail) aerial(m, -0.33, 0.45, 0.23);
+    return m.done(1.06, 0.49);
+}
+
+function sapper(detail: boolean): Model {
+    const m = new Maker();
+    const body = m.part("body", "body", "fixed");
+    const team = m.part("team", "team", "fixed");
+    tracks(m.part("track", "body", "track"), 0.86, 0.29, 0.2, 0.23);
+    team.slab(-0.045, 0.21, 0, 0.71, 0.31, 0.49, 0.05);
+    coat(body, P.glass).slab(-0.06, 0.52, 0, 0.32, 0.16, 0.37, 0.03);
+    coat(m.part("blade", "body", "recoil"), P.hazard).slab(0.43, 0.04, 0, 0.12, 0.31, 0.84, 0.025);
+    if (detail) {
+        tread(m, body, 0.86, 0.29, 0.2, 0.23);
+        coat(body, P.dark).block(-0.33, 0.52, 0, 0.09, 0.29, 0.08);
+    }
+    return armed(m.done(0.8, 0.4), 0.5, 0.31);
+}
+
 const STRUCTURES: Record<string, (size: number) => Model> = {
     core,
     relay,
@@ -799,9 +875,13 @@ const STRUCTURES: Record<string, (size: number) => Model> = {
     depot,
     outpost,
     wall,
+    tree,
+    house,
+    bunker: () => gun("bunker"),
+    lance: () => gun("lance"),
 };
 
-const UNITS: Record<string, (detail: boolean) => Model> = { infantry, raider, heavy, siege, truck, pioneer };
+const UNITS: Record<string, (detail: boolean) => Model> = { infantry, raider, heavy, siege, truck, pioneer, scout: recon, sapper };
 
 function fallback(size: number): Model {
     const m = new Maker();

@@ -173,6 +173,9 @@ pub struct Timeline {
 }
 
 fn team_of(world: &World, player: u8) -> u32 {
+    if player == 0 {
+        return 0;
+    }
     world.player(u32::from(player)).team
 }
 
@@ -419,7 +422,7 @@ fn sample(tick: u32, world: &World) -> Sample {
         .teams
         .iter()
         .map(|team| {
-            let ours = |owner: u32| world.player(owner).team == team.id;
+            let ours = |owner: u32| owner != 0 && world.player(owner).team == team.id;
             TeamSample {
                 vp: team.vp,
                 worth: world.net_worth(team.id),

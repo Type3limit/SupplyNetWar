@@ -109,10 +109,9 @@ impl Scout {
             }
             None => {
                 let first = route.first().copied().unwrap_or(home);
-                let pick = candidates
-                    .iter()
-                    .filter(|unit| unit.rations == unit.max_rations)
-                    .min_by_key(|unit| (unit.kind != UnitKind::Raider, d2(position(unit), first), unit.id));
+                let pick = candidates.iter().filter(|unit| unit.rations == unit.max_rations).min_by_key(|unit| {
+                    (unit.kind != UnitKind::Scout, unit.kind != UnitKind::Raider, d2(position(unit), first), unit.id)
+                });
                 if let Some(scout) = pick {
                     orders.route(scout.id, &route, max_queue);
                     self.unit = Some(scout.id);

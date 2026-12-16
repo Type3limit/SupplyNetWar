@@ -281,7 +281,13 @@ impl World {
     }
 
     fn place_scenario_structure(&mut self, entry: &ScenarioStructure) -> Result<(), SetupError> {
-        check_owner(self, entry.owner)?;
+        if entry.kind.is_landmark() {
+            if entry.owner != 0 || !entry.built || self.rules.structures[entry.kind].size == 0 {
+                return Err(invalid("地图障碍物必须为中立成品".into()));
+            }
+        } else {
+            check_owner(self, entry.owner)?;
+        }
         let center = Point::new(entry.x, entry.y);
         let spec = &self.rules.structures[entry.kind];
         let rect = footprint(center, spec.half_extent());

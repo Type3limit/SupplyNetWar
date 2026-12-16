@@ -200,7 +200,7 @@ export class Minimap {
         const structures = frame.structures;
         const core = this.scene.structure_kinds.indexOf("core");
         for (let index = 0; index < structures.rows; index += 1) {
-            if (!visibleTo(structures.seen[index]!, structures.owner[index]!, this.scene, perspective)) {
+            if (this.scene.structure_kinds[structures.kind[index]!] === "tree" || !visibleTo(structures.seen[index]!, structures.owner[index]!, this.scene, perspective)) {
                 continue;
             }
             const half = Math.max(structures.half[index]! * scale, 1.5);
@@ -217,7 +217,7 @@ export class Minimap {
         }
         const units = frame.units;
         for (let index = 0; index < units.rows; index += 1) {
-            if (!visibleTo(units.seen[index]!, units.owner[index]!, this.scene, perspective)) {
+            if (units.order[index] === CODES.order.sheltered || !visibleTo(units.seen[index]!, units.owner[index]!, this.scene, perspective)) {
                 continue;
             }
             context.fillStyle = ink(playerColor(this.scene, units.owner[index]!));
@@ -355,12 +355,12 @@ function describeNodes(scene: Scene, description: Description): HTMLElement[] {
     return [element("div", description.title, "title"), owner, element("div", description.role, "role"), ...description.lines.map((line) => element("div", line, "player"))];
 }
 
-export function renderSelection(target: HTMLElement, scene: Scene, frame: Frame, selected: number): void {
+export function renderSelection(target: HTMLElement, scene: Scene, frame: Frame, selected: number, perspective: number): void {
     if (selected === 0) {
         if (!target.hidden) target.hidden = true;
         return;
     }
-    const description = describeObject(scene, frame, selected);
+    const description = describeObject(scene, frame, selected, perspective);
     const body = description === undefined ? [element("div", `#${selected} 已不在场上`, "player")] : describeNodes(scene, description);
     target.hidden = false;
     target.replaceChildren(...body);
@@ -374,8 +374,8 @@ export class Tooltip {
         private readonly scene: Scene,
     ) {}
 
-    show(frame: Frame, id: number, x: number, y: number, width: number, height: number): void {
-        const description = id === 0 ? undefined : describeObject(this.scene, frame, id);
+    show(frame: Frame, perspective: number, id: number, x: number, y: number, width: number, height: number): void {
+        const description = id === 0 ? undefined : describeObject(this.scene, frame, id, perspective);
         if (description === undefined) {
             this.hide();
             return;

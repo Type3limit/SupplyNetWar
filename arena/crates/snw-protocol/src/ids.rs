@@ -55,6 +55,10 @@ named_enum!(StructureKind {
     Battery => "battery",
     Outpost => "outpost",
     Wall => "wall",
+    Tree => "tree",
+    House => "house",
+    Bunker => "bunker",
+    Lance => "lance",
 });
 
 named_enum!(UnitKind {
@@ -64,6 +68,8 @@ named_enum!(UnitKind {
     Siege => "siege",
     Truck => "truck",
     Pioneer => "pioneer",
+    Scout => "scout",
+    Sapper => "sapper",
 });
 
 named_enum!(Doctrine {
@@ -180,7 +186,14 @@ named_enum!(Op {
     Give => "give",
     Radar => "radar",
     Repair => "repair",
+    Garrison => "garrison",
 });
+
+impl StructureKind {
+    pub fn is_landmark(self) -> bool {
+        matches!(self, Self::House | Self::Tree)
+    }
+}
 
 impl Terrain {
     pub const fn symbol(self) -> char {

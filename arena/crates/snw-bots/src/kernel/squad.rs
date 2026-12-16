@@ -75,7 +75,11 @@ impl Battle {
                 structure: false,
             });
         }
-        for structure in state.structures.iter().filter(|structure| structure.team != team && structure.visible) {
+        for structure in state
+            .structures
+            .iter()
+            .filter(|structure| structure.team != 0 && structure.team != team && structure.visible)
+        {
             let spec = &rules.structures[structure.kind];
             let working =
                 structure.built && matches!(structure.status, Status::Online | Status::Overdrive | Status::Island);

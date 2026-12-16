@@ -130,6 +130,16 @@ pub struct MapRules {
     pub ramp_count_min: u32,
     pub ramp_count_max: u32,
     pub ramp_width: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub trees_per_player: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub houses_per_player: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub garrison_capacity: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub evacuate_hp_pct: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub garrison_range_bonus: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -421,17 +431,23 @@ impl UnitSpec {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StructureTable {
     entries: [StructureSpec; StructureKind::ALL.len()],
-    has_wall: bool,
+    present: [bool; StructureKind::ALL.len()],
 }
 
 impl StructureTable {
-    fn kinds(&self) -> impl Iterator<Item = StructureKind> {
-        StructureKind::ALL.iter().copied().filter(|kind| self.has_wall || *kind != StructureKind::Wall)
+    pub fn kinds(&self) -> impl Iterator<Item = StructureKind> + '_ {
+        StructureKind::ALL.iter().copied().filter(|kind| self.present[kind.index()])
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnitTable([UnitSpec; UnitKind::ALL.len()]);
+pub struct UnitTable([UnitSpec; UnitKind::ALL.len()], [bool; UnitKind::ALL.len()]);
+
+impl UnitTable {
+    pub fn kinds(&self) -> impl Iterator<Item = UnitKind> + '_ {
+        UnitKind::ALL.iter().copied().filter(|kind| self.1[kind.index()])
+    }
+}
 
 impl std::ops::Index<StructureKind> for StructureTable {
     type Output = StructureSpec;
@@ -473,9 +489,9 @@ impl Serialize for StructureTable {
 
 impl Serialize for UnitTable {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.0.len()))?;
-        for kind in UnitKind::ALL {
-            map.serialize_entry(kind, &self[*kind])?;
+        let mut map = serializer.serialize_map(Some(self.kinds().count()))?;
+        for kind in self.kinds() {
+            map.serialize_entry(&kind, &self[kind])?;
         }
         map.end()
     }
@@ -485,9 +501,9 @@ impl<'de> Deserialize<'de> for StructureTable {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut entries = BTreeMap::<StructureKind, StructureSpec>::deserialize(deserializer)?;
         // 旧回放的规则表没有墙体，重放时保留原表和原有类型编号。
-        let has_wall = entries.contains_key(&StructureKind::Wall);
-        if !has_wall {
-            entries.insert(StructureKind::Wall, placeholder_structure());
+        let present = std::array::from_fn(|i| entries.contains_key(&StructureKind::ALL[i]));
+        for &kind in &StructureKind::ALL[StructureKind::Wall.index()..] {
+            entries.entry(kind).or_insert_with(placeholder_structure);
         }
         let mut missing = None;
         let table = std::array::from_fn(|index| {
@@ -499,7 +515,7 @@ impl<'de> Deserialize<'de> for StructureTable {
         });
         match missing {
             Some(kind) => Err(de::Error::custom(format!("structures 缺少 {}", kind.name()))),
-            None => Ok(StructureTable { entries: table, has_wall }),
+            None => Ok(StructureTable { entries: table, present }),
         }
     }
 }
@@ -507,6 +523,10 @@ impl<'de> Deserialize<'de> for StructureTable {
 impl<'de> Deserialize<'de> for UnitTable {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut entries = BTreeMap::<UnitKind, UnitSpec>::deserialize(deserializer)?;
+        let present = std::array::from_fn(|i| entries.contains_key(&UnitKind::ALL[i]));
+        for &kind in &[UnitKind::Scout, UnitKind::Sapper] {
+            entries.entry(kind).or_insert_with(placeholder_unit);
+        }
         let mut missing = None;
         let table = std::array::from_fn(|index| {
             let kind = UnitKind::ALL[index];
@@ -517,7 +537,7 @@ impl<'de> Deserialize<'de> for UnitTable {
         });
         match missing {
             Some(kind) => Err(de::Error::custom(format!("units 缺少 {}", kind.name()))),
-            None => Ok(UnitTable(table)),
+            None => Ok(UnitTable(table, present)),
         }
     }
 }
@@ -634,7 +654,7 @@ impl Rules {
     }
 
     pub fn unit_radii(&self) -> Vec<u32> {
-        let mut radii: Vec<u32> = UnitKind::ALL.iter().map(|kind| self.units[*kind].radius).collect();
+        let mut radii: Vec<u32> = self.units.kinds().map(|kind| self.units[kind].radius).collect();
         radii.sort_unstable();
         radii.dedup();
         radii
@@ -658,6 +678,29 @@ impl Rules {
         self.check_structures(&mut problems);
         self.check_units(&mut problems);
         self.check_storm(&mut problems);
+        let map = &self.map;
+        if map.trees_per_player > 128
+            || map.houses_per_player > 24
+            || map.garrison_range_bonus > 20000
+            || (map.trees_per_player > 0 && self.structures[StructureKind::Tree].size != 2)
+            || ((map.houses_per_player > 0 || map.garrison_capacity > 0)
+                && (self.structures[StructureKind::House].size != 4
+                    || !(1..=8).contains(&map.garrison_capacity)
+                    || !(1..100).contains(&map.evacuate_hp_pct)))
+        {
+            problems.push("地图障碍物或驻守参数超出范围".into());
+        }
+        for kind in self.structures.kinds() {
+            let spec = &self.structures[kind];
+            if kind.is_landmark()
+                && (spec.buildable || spec.weapon().is_some() || spec.is_trainer() || spec.storage().is_some())
+            {
+                problems.push("中立障碍物不可建造、攻击、生产或储能".into());
+            }
+            if spec.trains.iter().flatten().any(|&unit| self.units[unit].hp == 0) {
+                problems.push("生产列表包含未定义单位".into());
+            }
+        }
         if self.features.strategy && self.strategy.is_none() {
             problems.push("缺少 strategy 参数".into());
         }
@@ -803,8 +846,8 @@ impl Rules {
                 }
             }
         }
-        for kind in UnitKind::ALL {
-            let spec = &self.units[*kind];
+        for kind in self.units.kinds() {
+            let spec = &self.units[kind];
             list.push((format!("units.{}.train_ms", kind.name()), spec.train_ms));
             if let Some(value) = spec.cooldown_ms {
                 list.push((format!("units.{}.cooldown_ms", kind.name()), value));
@@ -823,9 +866,10 @@ impl Rules {
                 problems.push(format!("{name} 必须是 match.tick_ms 的正整数倍"));
             }
         }
-        for (name, speed) in UnitKind::ALL
-            .iter()
-            .map(|kind| (format!("units.{}.speed", kind.name()), self.units[*kind].speed))
+        for (name, speed) in self
+            .units
+            .kinds()
+            .map(|kind| (format!("units.{}.speed", kind.name()), self.units[kind].speed))
             .chain([("doctrine.mobile.truck_speed".to_owned(), self.doctrine.mobile.truck_speed)])
         {
             if speed == 0 || !(u64::from(speed) * u64::from(tick)).is_multiple_of(1000) {
@@ -856,8 +900,8 @@ impl Rules {
     }
 
     fn check_units(&self, problems: &mut Vec<String>) {
-        for kind in UnitKind::ALL {
-            let spec = &self.units[*kind];
+        for kind in self.units.kinds() {
+            let spec = &self.units[kind];
             let name = kind.name();
             if spec.hp < 1 || spec.pop < 1 {
                 problems.push(format!("units.{name} 的 hp、pop 必须不小于 1"));

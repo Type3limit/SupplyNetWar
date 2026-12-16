@@ -250,16 +250,20 @@
               "depot",
               "battery",
               "outpost",
-              "wall"
+              "wall",
+              "tree",
+              "house",
+              "bunker",
+              "lance"
             ]
           },
           "owner": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 0
           },
           "team": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 0
           },
           "x": {
             "type": "integer",
@@ -400,7 +404,9 @@
                       "heavy",
                       "siege",
                       "truck",
-                      "pioneer"
+                      "pioneer",
+                      "scout",
+                      "sapper"
                     ]
                   },
                   "done": {
@@ -463,7 +469,9 @@
               "heavy",
               "siege",
               "truck",
-              "pioneer"
+              "pioneer",
+              "scout",
+              "sapper"
             ]
           },
           "owner": {
@@ -550,7 +558,9 @@
                       "follow",
                       "hold",
                       "capture",
-                      "hack"
+                      "hack",
+                      "garrison",
+                      "sheltered"
                     ]
                   },
                   "x": {
@@ -602,7 +612,9 @@
                     "follow",
                     "hold",
                     "capture",
-                    "hack"
+                    "hack",
+                    "garrison",
+                    "sheltered"
                   ]
                 },
                 "x": {
@@ -899,7 +911,7 @@
           },
           "owner": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 0
           },
           "x": {
             "type": "integer",

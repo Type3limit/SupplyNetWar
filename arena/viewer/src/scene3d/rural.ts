@@ -26,6 +26,9 @@ export interface Rural {
 
 export function villages(scene: Scene, heights: Heights, surface: Surface): Village[] {
     const { side, kinds } = heights;
+    if (scene.rules.structures.house && scene.map.houses) {
+        return scene.map.houses.map(({ x, y }) => ({ x: x / scene.map.cell, z: y / scene.map.cell, seed: (y * side + x) / scene.map.cell }));
+    }
     const points = [...scene.map.ores, ...scene.map.hubs];
     const list: Village[] = [];
     const seed = Math.floor((scene.map.ores[0]?.x ?? 0) / scene.map.cell) + scene.map.ford_cells.length * 11;
@@ -127,7 +130,7 @@ function yard(rural: Rural, heights: Heights, surface: Surface, home: Lot, key: 
     }
 }
 
-function build(rural: Rural, heights: Heights, surface: Surface, town: Village, index: number): void {
+function build(rural: Rural, heights: Heights, surface: Surface, town: Village, index: number, decorate: boolean): void {
     const { x, z, seed } = town;
     const angle = street(town, surface);
     const c = Math.cos(angle);
@@ -137,7 +140,7 @@ function build(rural: Rural, heights: Heights, surface: Surface, town: Village, 
     const length = main ? 8.6 : small ? 3.8 : 6.9;
     surface.lane(x - length * c, z - length * s, x + length * c, z + length * s);
     let count = 0;
-    for (const sign of [1, -1]) {
+    for (const sign of decorate ? [1, -1] : []) {
         let last: Site | undefined;
         const line = main ? 3 : 2;
         for (let slot = 0; slot < line; slot++) {
@@ -198,6 +201,6 @@ export function parcels(scene: Scene, heights: Heights, surface: Surface, towns:
     for (const b of surface.bridges) {
         for (let u = -b.half; u <= b.half; u++) reserve(rural, side, b.x + u * b.dx, b.z + u * b.dz, b.width + 1.7);
     }
-    towns.forEach((v, index) => build(rural, heights, surface, v, index));
+    towns.forEach((v, index) => build(rural, heights, surface, v, index, !scene.rules.structures.house));
     return rural;
 }

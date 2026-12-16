@@ -124,7 +124,17 @@ impl Rush {
         let infantry = 100u32.saturating_sub(raider + heavy);
         let pop = self.wave.pop(situation);
         if pop < self.wave_size() {
-            let mix = [(UnitKind::Infantry, infantry), (UnitKind::Raider, raider), (UnitKind::Heavy, heavy)];
+            let sapper = if situation.memory.rules.units[UnitKind::Sapper].hp > 0 && heavy + raider > 0 {
+                infantry.min(12)
+            } else {
+                0
+            };
+            let mix = [
+                (UnitKind::Infantry, infantry - sapper),
+                (UnitKind::Raider, raider),
+                (UnitKind::Heavy, heavy),
+                (UnitKind::Sapper, sapper),
+            ];
             if train_mix(situation, orders, &mix) == Step::Short || !orders.is_empty() {
                 return;
             }

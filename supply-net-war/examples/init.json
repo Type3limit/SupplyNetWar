@@ -106,7 +106,7 @@
   ],
   "vp_goal": 1250, "max_time_ms": 1200000,
   "rules": {
-    "rules_version": "2.0.0-draft.7", "protocol_version": "2.0", "ruleset": "full",
+    "rules_version": "2.0.0-draft.8", "protocol_version": "2.0", "ruleset": "full",
     "note": "时长以毫秒计，长度以 1/1000 格计，建筑占地和地图边长以格计。",
     "features": {
       "capture": true, "storm": true, "overdrive": true, "cable": true, "doctrine": true, "flank": true,
@@ -127,7 +127,8 @@
       "wall_pct_max": 14, "river_count_min": 0, "river_count_max": 2, "ford_count_min": 2,
       "ford_count_max": 3, "hub_spread_pct_min": 40, "hub_spread_pct_max": 90, "high_hubs_per_player": 1,
       "plateau_radius_min": 9, "plateau_radius_max": 12, "cliff_width": 2, "ramp_count_min": 1,
-      "ramp_count_max": 2, "ramp_width": 4
+      "ramp_count_max": 2, "ramp_width": 4, "trees_per_player": 48, "houses_per_player": 6,
+      "garrison_capacity": 4, "evacuate_hp_pct": 35, "garrison_range_bonus": 3000
     },
     "economy": {
       "core_income": 4, "extractor_income": 2, "hub_vp": 1, "give_efficiency_pct": 90,
@@ -163,7 +164,7 @@
       "factory": {
         "buildable": true, "terrain": "plain", "size": 6, "cost": 105, "build_ms": 25000, "hp": 300,
         "upkeep": 2,
-        "trains": ["infantry", "raider", "heavy", "siege", "truck", "pioneer"]
+        "trains": ["infantry", "raider", "heavy", "siege", "truck", "pioneer", "scout", "sapper"]
       },
       "turret": {
         "buildable": true, "terrain": "plain", "size": 4, "cost": 70, "build_ms": 20000, "hp": 300,
@@ -182,7 +183,17 @@
         "buildable": false, "terrain": "plain", "doctrine": "mobile", "size": 4, "hp": 150, "upkeep": 2,
         "charge_max": 200, "charge_rate": 2
       },
-      "wall": {"buildable": true, "terrain": "plain", "size": 2, "cost": 15, "build_ms": 5000, "hp": 135, "upkeep": 0}
+      "wall": {"buildable": true, "terrain": "plain", "size": 2, "cost": 15, "build_ms": 5000, "hp": 135, "upkeep": 0},
+      "tree": {"buildable": false, "terrain": "plain", "size": 2, "hp": 48, "upkeep": 0},
+      "house": {"buildable": false, "terrain": "plain", "size": 4, "hp": 320, "upkeep": 0},
+      "bunker": {
+        "buildable": true, "terrain": "plain", "size": 4, "cost": 85, "build_ms": 18000, "hp": 360,
+        "upkeep": 2, "attack": 6, "cooldown_ms": 200, "range": 9000, "min_range": 0
+      },
+      "lance": {
+        "buildable": true, "terrain": "plain", "size": 4, "cost": 130, "build_ms": 30000, "hp": 210,
+        "upkeep": 3, "attack": 54, "cooldown_ms": 2600, "range": 18000, "min_range": 5000
+      }
     },
     "units": {
       "infantry": {
@@ -212,6 +223,15 @@
       "pioneer": {
         "doctrine": "mobile", "cost": 100, "train_ms": 25000, "pop": 2, "hp": 150, "armor": 0, "speed": 6000,
         "radius": 900, "upkeep": 2, "vision": 18000
+      },
+      "scout": {
+        "cost": 40, "train_ms": 10000, "pop": 1, "hp": 40, "armor": 0, "speed": 11400, "radius": 600,
+        "rations": 150, "upkeep": 1, "vision": 30000
+      },
+      "sapper": {
+        "cost": 65, "train_ms": 18000, "pop": 2, "hp": 85, "armor": 1, "attack": 12, "cooldown_ms": 1200,
+        "range": 3500, "min_range": 0, "structure_damage_pct": 450, "speed": 4800, "radius": 480,
+        "rations": 80, "upkeep": 2, "vision": 15000
       }
     },
     "capture": {"channel_ms": 6000, "range": 2000},

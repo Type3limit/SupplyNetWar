@@ -320,7 +320,7 @@ export class Surface {
         }
         this.rural = parcels(scene, heights, this, towns);
         this.heights = uplands(scene, heights, this);
-        this.trees = woodland(this.heights, this);
+        this.trees = scene.rules.structures.tree ? [] : woodland(this.heights, this);
         this.cover = filtered(new DataTexture(this.rural.mask, side * 2, side * 2, RGBAFormat));
     }
 

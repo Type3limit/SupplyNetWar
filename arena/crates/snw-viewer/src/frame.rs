@@ -59,6 +59,8 @@ pub mod order_code {
     pub const FOLLOW: u8 = 5;
     pub const HOLD: u8 = 6;
     pub const CAPTURE: u8 = 7;
+    pub const GARRISON: u8 = 8;
+    pub const SHELTERED: u8 = 9;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -147,6 +149,11 @@ fn order_of(world: &World, order: Option<Order>) -> (u8, i32, i32) {
             (order_code::FOLLOW, x, y)
         }
         Some(Order::Hold) => (order_code::HOLD, 0, 0),
+        Some(Order::Sheltered { target }) => (order_code::SHELTERED, target as i32, 0),
+        Some(Order::Garrison { target }) => {
+            let (x, y) = at(target);
+            (order_code::GARRISON, x, y)
+        }
         Some(Order::Capture { target }) => {
             let (x, y) = at(target);
             (order_code::CAPTURE, x, y)

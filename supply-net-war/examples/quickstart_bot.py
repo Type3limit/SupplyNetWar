@@ -173,7 +173,7 @@ class Bot:
         idle = [u for u in state["units"]
                 if u["owner"] == self.me and "stance" in u and u["order"] is None and u["channel"] is None]
         enemies = [e for e in state["structures"] + state["units"]
-                   if e["team"] != self.team and e.get("visible", True)]
+                   if e["team"] not in (0, self.team) and e.get("visible", True)]
         if not idle or not enemies:
             return []
         target = min(enemies, key=lambda e: d2(self.core["x"], self.core["y"], e["x"], e["y"]))

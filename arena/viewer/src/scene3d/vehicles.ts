@@ -8,8 +8,8 @@ import { Maker, P, coat, type Model } from "./parts.js";
 const SIDES = [-1, 1];
 const SPOKES = 10;
 const CHASSIS = { raider: 0.8, truck: 0.91 } as const;
-export const TIRE = { raider: 0.2, truck: 0.21 } as const;
-export const RADII = { raider: TIRE.raider * CHASSIS.raider, truck: TIRE.truck * CHASSIS.truck } as const;
+export const TIRE = { raider: 0.2, truck: 0.21, scout: 0.16 } as const;
+export const RADII = { raider: TIRE.raider * CHASSIS.raider, truck: TIRE.truck * CHASSIS.truck, scout: TIRE.scout } as const;
 
 export function chassisScale(scene: Scene | undefined, kind: string): number {
     if (kind !== "raider" && kind !== "truck") return 1;
@@ -33,7 +33,7 @@ export function fitChassis(model: Model, scale: number): Model {
     return model;
 }
 
-export const TRACKS: Readonly<Record<string, number>> = { heavy: 2, siege: 1.75, pioneer: 1.7 };
+export const TRACKS: Readonly<Record<string, number>> = { heavy: 2, siege: 1.75, pioneer: 1.7, sapper: 0.86 };
 export const stepLength = (span: number): number => span * 0.94 / 17;
 
 function phase(rows: Frame["units"], i: number, cell: number): number {

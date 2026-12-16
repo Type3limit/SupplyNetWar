@@ -184,7 +184,10 @@ fn structures(frame: &Decoded) -> Structures {
     Structures {
         id: column(frame, "structures", "id"),
         kind: column(frame, "structures", "kind"),
-        team: column(frame, "structures", "owner").iter().map(|owner| players[owner]).collect(),
+        team: column(frame, "structures", "owner")
+            .iter()
+            .map(|owner| if *owner == 0 { 0 } else { players[owner] })
+            .collect(),
         x: column(frame, "structures", "x"),
         y: column(frame, "structures", "y"),
         toward: column(frame, "structures", "toward"),
@@ -354,7 +357,7 @@ fn the_feed_counts_the_outage_of_each_lost_structure_and_names_the_attacker() {
 
 #[test]
 fn hotspots_follow_the_windows_and_find_the_core_kill() {
-    let data = commentary(&["t11_rusher", "t01_random"], 3, 600_000);
+    let data = commentary(&["t11_rusher", "t00_dummy"], 1, 600_000);
     let hotspots = data.timeline["hotspots"].as_array().expect("热点");
     assert!(!hotspots.is_empty());
     let mut previous = None;

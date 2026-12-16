@@ -359,6 +359,12 @@ pub enum OrderView {
         target: u32,
     },
     Hold,
+    Garrison {
+        target: u32,
+    },
+    Sheltered {
+        target: u32,
+    },
     Capture {
         target: u32,
     },
@@ -714,6 +720,12 @@ pub enum Command {
         ids: Vec<i64>,
         mode: Stance,
     },
+    Garrison {
+        ids: Vec<i64>,
+        target: i64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        queue: bool,
+    },
     Capture {
         ids: Vec<i64>,
         target: i64,
@@ -768,6 +780,7 @@ impl Command {
             Command::Hold { .. } => Op::Hold,
             Command::Stop { .. } => Op::Stop,
             Command::Stance { .. } => Op::Stance,
+            Command::Garrison { .. } => Op::Garrison,
             Command::Capture { .. } => Op::Capture,
             Command::Hack { .. } => Op::Hack,
             Command::Deploy { .. } => Op::Deploy,
@@ -790,6 +803,7 @@ impl Command {
             | Command::Hold { ids, .. }
             | Command::Stop { ids }
             | Command::Stance { ids, .. }
+            | Command::Garrison { ids, .. }
             | Command::Capture { ids, .. }
             | Command::Hack { ids, .. } => Some(ids),
             _ => None,
@@ -804,6 +818,7 @@ impl Command {
             | Command::Attack { queue, .. }
             | Command::Follow { queue, .. }
             | Command::Hold { queue, .. }
+            | Command::Garrison { queue, .. }
             | Command::Capture { queue, .. }
             | Command::Hack { queue, .. } => *queue,
             _ => false,

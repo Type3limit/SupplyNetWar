@@ -121,7 +121,12 @@ impl Kernel {
             .state
             .structures
             .iter()
-            .filter(|structure| structure.team != team && structure.built && structure.kind != StructureKind::Wall)
+            .filter(|structure| {
+                structure.team != team
+                    && !structure.kind.is_landmark()
+                    && structure.built
+                    && structure.kind != StructureKind::Wall
+            })
             .collect();
         let enemy_key: Vec<u32> = enemy.iter().map(|structure| structure.id).collect();
         if enemy_key != self.enemy_key {

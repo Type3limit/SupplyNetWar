@@ -393,6 +393,7 @@ function expose(player: Player, meter: Meter, current: () => View | undefined): 
     const state = () => ({
         at: meter.at,
         time: player.time,
+        renderedTick: current()?.tick,
         lastTick: scene.last_tick,
         extent: scene.extent,
         ticksPerSecond: scene.ticksPerSecond,
@@ -426,7 +427,7 @@ function expose(player: Player, meter: Meter, current: () => View | undefined): 
         const rows = view.next.units;
         const list: { id: number; kind: string; x: number; y: number }[] = [];
         for (let index = 0; index < rows.rows; index += 1) {
-            if (visibleTo(rows.seen[index]!, rows.owner[index]!, scene, player.perspective)) {
+            if (rows.order[index] !== CODES.order.sheltered && visibleTo(rows.seen[index]!, rows.owner[index]!, scene, player.perspective)) {
                 list.push({ id: rows.id[index]!, kind: scene.unit_kinds[rows.kind[index]!] ?? "", x: view.units.x[index]!, y: view.units.y[index]! });
             }
         }
@@ -508,7 +509,7 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
             tooltip.hide();
             return;
         }
-        tooltip.show(lastView.next, player.pick(hover.x, hover.y), hover.x, hover.y, stage.clientWidth, stage.clientHeight);
+        tooltip.show(lastView.next, player.perspective, player.pick(hover.x, hover.y), hover.x, hover.y, stage.clientWidth, stage.clientHeight);
     };
     const name = byId("map-name");
     name.textContent = scene.map.label;
@@ -643,7 +644,7 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
                 feed.render(player.timeline, player.time);
                 renderMemos(memos, scene, lastView.notes);
             }
-            renderSelection(selection, scene, lastView.next, player.selected);
+            renderSelection(selection, scene, lastView.next, player.selected, player.perspective);
             if (player.rendererName === "three" && player.selectedUnit(lastView.next.units) >= 0) {
                 const shortcut = document.createElement("kbd");
                 shortcut.textContent = "C";

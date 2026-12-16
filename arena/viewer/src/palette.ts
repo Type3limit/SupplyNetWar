@@ -19,6 +19,7 @@ export function teamColor(team: number): Rgb {
 }
 
 export function playerColor(scene: Scene, player: number): Rgb {
+    if (player === 0) return [0.71, 0.68, 0.55];
     const team = scene.teamOf.get(player) ?? 1;
     const base = teamColor(team);
     const members = scene.teams[team - 1]?.members ?? [player];

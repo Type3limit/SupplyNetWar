@@ -15,7 +15,10 @@ pub(crate) fn recompute(world: &mut World) {
 }
 
 fn conducts(world: &World, structure: &Structure) -> bool {
-    structure.built && structure.kind != StructureKind::Wall && world.team(structure.team).eliminated_tick.is_none()
+    structure.built
+        && !structure.kind.is_landmark()
+        && structure.kind != StructureKind::Wall
+        && world.team(structure.team).eliminated_tick.is_none()
 }
 
 fn find(parent: &mut [usize], mut node: usize) -> usize {
@@ -146,7 +149,7 @@ fn apply_power(world: &mut World) {
     let tick = world.tick;
     for index in 0..world.structures.len() {
         let structure = &world.structures[index];
-        if !structure.built {
+        if !structure.built || structure.kind.is_landmark() {
             continue;
         }
         let power =

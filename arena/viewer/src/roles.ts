@@ -13,6 +13,12 @@ const NAMES: Record<string, string> = {
     battery: "重炮台",
     outpost: "野战节点",
     wall: "墙体",
+    tree: "树木",
+    house: "民居",
+    bunker: "速射堡",
+    lance: "重击塔",
+    scout: "侦察车",
+    sapper: "工兵",
     infantry: "步兵",
     raider: "游骑",
     heavy: "重甲",
@@ -24,13 +30,14 @@ const NAMES: Record<string, string> = {
     none: "无电",
 };
 
-const ORDER_NAME = ["待命", "移动", "攻击移动", "巡逻", "攻击", "跟随", "驻守"];
+const ORDER_NAME = ["待命", "移动", "攻击移动", "巡逻", "攻击", "跟随", "原地驻守", "夺取", "进入民居", "屋内驻守"];
 
 export function named(identifier: string | undefined): string {
     return identifier === undefined ? "?" : (NAMES[identifier] ?? identifier);
 }
 
 export function playerName(scene: Scene, id: number): string {
+    if (id === 0) return "中立";
     return scene.players.find((player) => player.id === id)?.name ?? `选手 ${id}`;
 }
 
@@ -64,6 +71,18 @@ export function roleOf(scene: Scene, kind: string): string {
             return `在网工作时每秒充 ${spec?.charge_rate ?? 0} 点电，最多 ${spec?.charge_max ?? 0} 点；和核心断开后给所在的孤岛供电`;
         case "battery":
             return `远程炮台，射程 ${cells(spec?.min_range)}到 ${cells(spec?.range)}，${weapon}`;
+        case "tree":
+            return "阻挡双方通行和建造，指定攻击可清除";
+        case "house":
+            return `步兵驻守时射程增加 ${cells(rules.map.garrison_range_bonus)}，耐久降至 ${rules.map.evacuate_hp_pct}% 时撤离`;
+        case "scout":
+            return `无武装侦察车，视野 ${cells(spec?.vision)}，速度 ${cells(spec?.speed)}/秒`;
+        case "sapper":
+            return `短程清障，建筑伤害倍率 ${spec?.structure_damage_pct}%`;
+        case "bunker":
+            return `近距速射，射程 ${cells(spec?.range)}，${weapon}`;
+        case "lance":
+            return `远距重击，射程 ${cells(spec?.min_range)} 至 ${cells(spec?.range)}，${weapon}`;
         case "wall":
             return "阻挡双方移动，可绕行或摧毁。远程攻击可越墙。";
         case "outpost":
@@ -92,7 +111,7 @@ export interface Description {
     lines: string[];
 }
 
-export function describeObject(scene: Scene, frame: Frame, id: number): Description | undefined {
+export function describeObject(scene: Scene, frame: Frame, id: number, perspective: number): Description | undefined {
     const unit = findIndex(frame.units.id, frame.units.rows, id);
     if (unit >= 0) {
         const u = frame.units;
@@ -120,7 +139,17 @@ export function describeObject(scene: Scene, frame: Frame, id: number): Descript
     const lines = [`生命 ${s.hp[structure]} / ${s.hp_max[structure]}`];
     if (!built) {
         lines.push(`施工 ${Math.round(s.progress[structure]! / 10)}%`);
-    } else if (kind === "wall") {
+    } else if (kind === "house") {
+        let count = 0;
+        const u = frame.units;
+        for (let i = 0; i < u.rows; i++) {
+            if (u.order[i] === CODES.order.sheltered && u.order_x[i] === id) count++;
+        }
+        const closed = s.hp[structure]! * 100 <= s.hp_max[structure]! * (scene.rules.map.evacuate_hp_pct ?? 0);
+        const owner = s.owner[structure]!;
+        const enemy = perspective !== 0 && owner !== 0 && scene.teamOf.get(owner) !== perspective;
+        lines.push(closed ? "危房，禁止驻守" : enemy ? "敌方驻守" : `驻守 ${count} / ${scene.rules.map.garrison_capacity}`);
+    } else if (kind === "wall" || kind === "tree") {
         lines.push("无需供电");
     } else {
         const status = (state & CODES.structure_state.rebooting) !== 0 ? "，重启中" : (state & CODES.structure_state.working) !== 0 ? "，工作中" : "，不工作";

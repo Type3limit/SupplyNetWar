@@ -1,6 +1,6 @@
 # 补给网战争：接口手册
 
-规则版本 2.0.0-draft.7 · 协议版本 2.0
+规则版本 2.0.0-draft.8 · 协议版本 2.0
 
 本文说明参赛脚本怎样和比赛引擎通信：收到什么、该回什么、各字段的含义和时间限制。比赛规则本身见《规则书》，本文引用它的章节时写作“规则 4.2”这样的形式。
 
@@ -33,8 +33,8 @@
 - **选手和队伍：** 选手编号和队伍编号都是从 1 开始的整数，每局随机分配。对手是匿名的，引擎不提供对手的名字。
 - **地形字符：** `.` 平地，`#` 岩壁，`~` 河谷，`o` 矿脉，`H` 枢纽。
 - **高度：** 每个格子是低地或高地（规则 2.4）。高地的格子在地形之外另外列出，格式见 4.7。
-- **建筑标识：** `core` 核心，`relay` 中继塔，`extractor` 采集站，`hubstation` 枢纽站，`factory` 兵工厂，`turret` 炮塔，`depot` 储能站，`battery` 重炮台，`outpost` 野战节点，`wall` 墙体。
-- **单位标识：** `infantry` 步兵，`raider` 游骑，`heavy` 重甲，`siege` 攻城炮，`truck` 补给车，`pioneer` 前进车。
+- **建筑标识：** `core` 核心，`relay` 中继塔，`extractor` 采集站，`hubstation` 枢纽站，`factory` 兵工厂，`turret` 炮塔，`depot` 储能站，`battery` 重炮台，`outpost` 野战节点，`wall` 墙体，`tree` 树木，`house` 民居，`bunker` 速射堡，`lance` 重击塔。
+- **单位标识：** `infantry` 步兵，`raider` 游骑，`heavy` 重甲，`siege` 攻城炮，`truck` 补给车，`pioneer` 前进车，`scout` 侦察车，`sapper` 工兵。
 - **学说标识：** `mobile` 机动，`fortress` 筑垒，`infiltration` 渗透。
 
 ## 3. `init`：开局消息
@@ -148,7 +148,7 @@
   ],
   "vp_goal": 1250, "max_time_ms": 1200000,
   "rules": {
-    "rules_version": "2.0.0-draft.7", "protocol_version": "2.0", "ruleset": "full",
+    "rules_version": "2.0.0-draft.8", "protocol_version": "2.0", "ruleset": "full",
     "note": "时长以毫秒计，长度以 1/1000 格计，建筑占地和地图边长以格计。",
     "features": {
       "capture": true, "storm": true, "overdrive": true, "cable": true, "doctrine": true, "flank": true,
@@ -169,7 +169,8 @@
       "wall_pct_max": 14, "river_count_min": 0, "river_count_max": 2, "ford_count_min": 2,
       "ford_count_max": 3, "hub_spread_pct_min": 40, "hub_spread_pct_max": 90, "high_hubs_per_player": 1,
       "plateau_radius_min": 9, "plateau_radius_max": 12, "cliff_width": 2, "ramp_count_min": 1,
-      "ramp_count_max": 2, "ramp_width": 4
+      "ramp_count_max": 2, "ramp_width": 4, "trees_per_player": 48, "houses_per_player": 6,
+      "garrison_capacity": 4, "evacuate_hp_pct": 35, "garrison_range_bonus": 3000
     },
     "economy": {
       "core_income": 4, "extractor_income": 2, "hub_vp": 1, "give_efficiency_pct": 90,
@@ -205,7 +206,7 @@
       "factory": {
         "buildable": true, "terrain": "plain", "size": 6, "cost": 105, "build_ms": 25000, "hp": 300,
         "upkeep": 2,
-        "trains": ["infantry", "raider", "heavy", "siege", "truck", "pioneer"]
+        "trains": ["infantry", "raider", "heavy", "siege", "truck", "pioneer", "scout", "sapper"]
       },
       "turret": {
         "buildable": true, "terrain": "plain", "size": 4, "cost": 70, "build_ms": 20000, "hp": 300,
@@ -224,7 +225,17 @@
         "buildable": false, "terrain": "plain", "doctrine": "mobile", "size": 4, "hp": 150, "upkeep": 2,
         "charge_max": 200, "charge_rate": 2
       },
-      "wall": {"buildable": true, "terrain": "plain", "size": 2, "cost": 15, "build_ms": 5000, "hp": 135, "upkeep": 0}
+      "wall": {"buildable": true, "terrain": "plain", "size": 2, "cost": 15, "build_ms": 5000, "hp": 135, "upkeep": 0},
+      "tree": {"buildable": false, "terrain": "plain", "size": 2, "hp": 48, "upkeep": 0},
+      "house": {"buildable": false, "terrain": "plain", "size": 4, "hp": 320, "upkeep": 0},
+      "bunker": {
+        "buildable": true, "terrain": "plain", "size": 4, "cost": 85, "build_ms": 18000, "hp": 360,
+        "upkeep": 2, "attack": 6, "cooldown_ms": 200, "range": 9000, "min_range": 0
+      },
+      "lance": {
+        "buildable": true, "terrain": "plain", "size": 4, "cost": 130, "build_ms": 30000, "hp": 210,
+        "upkeep": 3, "attack": 54, "cooldown_ms": 2600, "range": 18000, "min_range": 5000
+      }
     },
     "units": {
       "infantry": {
@@ -254,6 +265,15 @@
       "pioneer": {
         "doctrine": "mobile", "cost": 100, "train_ms": 25000, "pop": 2, "hp": 150, "armor": 0, "speed": 6000,
         "radius": 900, "upkeep": 2, "vision": 18000
+      },
+      "scout": {
+        "cost": 40, "train_ms": 10000, "pop": 1, "hp": 40, "armor": 0, "speed": 11400, "radius": 600,
+        "rations": 150, "upkeep": 1, "vision": 30000
+      },
+      "sapper": {
+        "cost": 65, "train_ms": 18000, "pop": 2, "hp": 85, "armor": 1, "attack": 12, "cooldown_ms": 1200,
+        "range": 3500, "min_range": 0, "structure_damage_pct": 450, "speed": 4800, "radius": 480,
+        "rations": 80, "upkeep": 2, "vision": 15000
       }
     },
     "capture": {"channel_ms": 6000, "range": 2000},
@@ -621,6 +641,7 @@
 | `patrol` | `ids`、`x`、`y`、`queue` | 在开始执行时的位置和 (x, y) 之间巡逻 | 6.1 |
 | `attack` | `ids`、`target`、`queue` | 攻击 `target`。`ids` 里也可以有你的有武器的建筑，这时目标必须此刻就在它的射程内，`queue` 对建筑不起作用 | 6.1、第 7 节 |
 | `follow` | `ids`、`target`、`queue` | 跟随单位 `target` | 6.1 |
+| `garrison` | `ids`、`target`、`queue` | 步兵进入可见民居 | 民居驻守 |
 | `hold` | `ids`、`queue` | 原地驻守 | 6.1 |
 | `stop` | `ids` | 清空指令，进入待命。`ids` 里也可以有你的有武器的建筑，这时清除它用 `attack` 指定的目标 | 6.1 |
 | `stance` | `ids`、`mode` | 设置姿态，`mode` 是 `auto` 或 `passive` | 6.1 |
@@ -634,11 +655,13 @@
 | `research` | `doctrine` | 在核心研究一种学说 | 第 13 节 |
 | `give` | `to`、`amount` | 转给队友 `to` 共 `amount` 点能量（扣你 `amount`，对方到账按规则 15.4 打折） | 15.4 |
 
+- **识别障碍物** 在 `state.structures` 中按 `type` 识别。中立树木和空屋的 `owner` 与 `team` 均为 0。只对可见目标下达指令。按 `{"op":"attack","ids":[10],"target":23}` 指定清障。
+- **驻守与撤离** 使用 `{"op":"garrison","ids":[10,11],"target":23}`。途中为 `garrison`，进入后己方可读取 `{"op":"sheltered","target":23}`。驻守期间 `target` 指向房屋，敌方只能看到房屋归属。对单位下达 `stop` 或新的非排队移动指令可离开。敌占屋拒绝进入，容量不足返回 `limit`，危房返回 `not_ready`。到达时重新检查归属、容量、耐久和口粮。
 - **修筑墙体** 使用 `{"op":"build","type":"wall","x":24000,"y":16000}` 建造一段。坐标需满足普通建造条件。墙体完工后 `built=true`、`power="none"`、`status="dark"`，仍然阻挡移动。地形中的 `wall` 指不可摧毁的岩壁。
 - **一次下令，持续执行：** 单位按指令自己寻路、避让、开火，直到指令完成（规则 6.1）。建造、训练、研究、铺暗线下单一次即可，之后自动推进。脚本不需要每个决策 tick 重复同样的指令；重复下同一个移动指令会让单位重新算路线，并扣寻路额度（规则 6.2）。
 - **编组：** 一条指令可以带一组单位。组里任何一个单位不合法，整条指令被拒绝，原因按 5.3 的表取第一个符合的。
 - **替换和排队：** 不带 `queue` 或 `queue` 为 `false` 的指令替换单位的当前指令并清空它的列表；`queue` 为 `true` 时追加到列表末尾，列表最长 16 条，超出时整条指令被拒绝，原因是 `limit`。
-- **一个单位一个决策 tick 的指令：** 一个单位在同一条 `commands` 里最多有一条不排队的指令（`move`、`attack_move`、`patrol`、`attack`、`follow`、`hold`、`stop`、`capture`、`hack`、`deploy`），并且它必须排在这个单位的所有排队指令之前；违反时后面那条被拒绝，原因是 `duplicate`。排队的指令可以有多条，按列表顺序追加。`stance` 不占名额。
+- **一个单位一个决策 tick 的指令：** 一个单位在同一条 `commands` 里最多有一条不排队的指令（`move`、`attack_move`、`patrol`、`attack`、`follow`、`hold`、`stop`、`capture`、`garrison`、`hack`、`deploy`），并且它必须排在这个单位的所有排队指令之前；违反时后面那条被拒绝，原因是 `duplicate`。排队的指令可以有多条，按列表顺序追加。`stance` 不占名额。
 - **攻击可以不下指令：** 姿态为 `auto` 的单位在待命、驻守、攻击移动和巡逻时，以及所有有武器的建筑，会按规则 7.6 自己选目标开火。
 - **打不到的目标：** `attack` 指定的目标之后跑出视野，这条指令就完成了（规则 6.1）。给建筑指定的目标离开射程或看不见后，建筑回到自己选目标。
 
@@ -648,7 +671,7 @@
 
 - **按 tick 开始时的局面判断的：** 位置、占用、地形、依托、射程、供电和工作状态。你这个 tick 的其他指令不会改变这些判断，比如这个 tick 下单的工地不能当作下一条 `build` 的依托。
 - **受你排在前面、已被接受的指令影响的：** 能量余额，训练建筑和研究的占用，人口和暗线的名额，同一个单位这个 tick 已经下过的指令，已经下过建造单的占地。
-- **移动类指令不检查路线：** `move`、`attack_move`、`patrol` 的目标点只要在地图内就接受；目标点在岩壁里或者走不到时，单位走到离它最近的能到的地方。`attack`、`follow`、`capture`、`hack` 不检查距离，单位会自己走过去。
+- **移动类指令不检查路线：** `move`、`attack_move`、`patrol` 的目标点只要在地图内就接受；目标点在岩壁里或者走不到时，单位走到离它最近的能到的地方。`attack`、`follow`、`capture`、`garrison`、`hack` 不检查距离，单位会自己走过去。
 - **通过校验不等于成功：** 两个选手同一 tick 的建造占地重叠时都会失败并退款（出现在下一条 `state` 的 `rejected` 里，原因是 `blocked`）；夺取和骇入的目标在单位走到之前恢复供电时，指令直接完成，不开始引导。
 - **一条指令有多处不合法时：** 只报一个原因，按 5.3 表里从上到下的顺序取第一个符合的。`blocked` 排在最后，所以用下建造单的办法试探一块占地上有没有看不见的东西，要先满足其他所有条件，包括付得起造价。
 
@@ -934,7 +957,7 @@ class Bot:
         idle = [u for u in state["units"]
                 if u["owner"] == self.me and "stance" in u and u["order"] is None and u["channel"] is None]
         enemies = [e for e in state["structures"] + state["units"]
-                   if e["team"] != self.team and e.get("visible", True)]
+                   if e["team"] not in (0, self.team) and e.get("visible", True)]
         if not idle or not enemies:
             return []
         target = min(enemies, key=lambda e: d2(self.core["x"], self.core["y"], e["x"], e["y"]))

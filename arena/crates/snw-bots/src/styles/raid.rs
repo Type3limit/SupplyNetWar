@@ -284,6 +284,13 @@ impl Raid {
         let rules = &situation.memory.rules;
         let raiders = count_kind(situation, UnitKind::Raider);
         let wanted = self.params.count("squad") * (self.params.count("squads") + 1);
+        if !self.scout.done(situation.memory)
+            && self.scout.unit.is_none()
+            && count_kind(situation, UnitKind::Scout) == 0
+            && rules.units[UnitKind::Scout].hp > 0
+        {
+            train_one(situation, orders, UnitKind::Scout);
+        }
         if raiders < wanted {
             train_one(situation, orders, UnitKind::Raider);
         }
@@ -330,14 +337,19 @@ impl Strategy for Raid {
         self.assign(situation);
         let mut busy = taken(&[&self.guard], &[self.scout.unit]);
         busy.extend(self.bands.iter().flat_map(|band| band.members.iter().copied()));
-        let candidates: Vec<&UnitView> =
-            units_of(situation, &self.pool).into_iter().filter(|unit| !busy.contains(&unit.id)).collect();
+        let candidates: Vec<&UnitView> = units_of(situation, &self.pool)
+            .into_iter()
+            .chain(situation.my_units().filter(|unit| unit.kind == UnitKind::Scout))
+            .filter(|unit| !busy.contains(&unit.id))
+            .collect();
         let scouting = self.scout.unit;
         self.scout.step(situation, orders, situation.memory.home, &candidates);
         if let Some(id) = self.scout.unit.filter(|id| Some(*id) != scouting) {
             self.pool.remove(&id);
         }
-        if let Some(id) = scouting.filter(|id| self.scout.unit != Some(*id)) {
+        if let Some(id) = scouting.filter(|id| self.scout.unit != Some(*id))
+            && situation.my_units().any(|u| u.id == id && u.kind == UnitKind::Raider)
+        {
             self.pool.insert(id);
         }
         self.form(situation);

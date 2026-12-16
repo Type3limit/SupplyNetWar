@@ -77,7 +77,7 @@ fn tick_timers(world: &mut World) {
 
 fn observers(world: &World, state_tick: u32) -> Vec<Observer> {
     let storm = world.is_storm_tick(state_tick);
-    let active = |team: u32| world.team(team).eliminated_tick.is_none();
+    let active = |team: u32| team != 0 && world.team(team).eliminated_tick.is_none();
     let units = world.units.iter().filter(|unit| active(unit.team)).map(|unit| Observer {
         pos: unit.pos,
         vision: world.vision_of_unit(unit, storm),
@@ -159,7 +159,13 @@ pub(crate) fn refresh(world: &mut World, state_tick: u32) {
         .units
         .iter()
         .zip(&unit_sight.high)
-        .map(|(unit, high)| sighted(unit.body(), unit.team, *high && unit.expose_ms == 0))
+        .map(|(unit, high)| {
+            if unit.is_sheltered() {
+                team_bit(unit.team)
+            } else {
+                sighted(unit.body(), unit.team, *high && unit.expose_ms == 0)
+            }
+        })
         .collect();
     let structure_bits: Vec<u64> = world
         .structures

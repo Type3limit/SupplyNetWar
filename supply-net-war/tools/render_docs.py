@@ -29,10 +29,11 @@ STRUCTURE_NAMES = {
     "core": "核心", "relay": "中继塔", "extractor": "采集站", "hubstation": "枢纽站",
     "factory": "兵工厂", "turret": "炮塔", "depot": "储能站",
     "battery": "重炮台", "outpost": "野战节点", "wall": "墙体",
+    "tree": "树木", "house": "民居", "bunker": "速射堡", "lance": "重击塔",
 }
 UNIT_NAMES = {
     "infantry": "步兵", "raider": "游骑", "heavy": "重甲", "siege": "攻城炮",
-    "truck": "补给车", "pioneer": "前进车",
+    "truck": "补给车", "pioneer": "前进车", "scout": "侦察车", "sapper": "工兵",
 }
 TERRAIN_NAMES = {"plain": "平地", "ore": "矿脉", "hub": "枢纽"}
 DOCTRINE_NAMES = {"mobile": "机动", "fortress": "筑垒", "infiltration": "渗透"}

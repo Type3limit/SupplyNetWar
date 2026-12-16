@@ -8,6 +8,7 @@ use crate::world::{Channel, Notice, Order, Structure, World, team_bit};
 // Why: 规则 9.1：熄灭的敌方建筑可以夺取，核心、墙体和工地不能；是否熄灭按最近一次电网重算的结果判断。
 pub fn capturable(structure: &Structure, team: u32) -> bool {
     structure.built
+        && !structure.kind.is_landmark()
         && !matches!(structure.kind, StructureKind::Core | StructureKind::Wall)
         && structure.team != team
         && structure.power == Power::Unpowered

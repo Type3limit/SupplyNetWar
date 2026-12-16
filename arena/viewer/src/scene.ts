@@ -54,7 +54,7 @@ export interface RulesData {
     economy: { core_income: number; extractor_income: number; hub_vp: number };
     supply: { range: number; regen: number; decay: number; truck_range: number; truck_give: number; truck_load: number };
     combat: { acquire_extra: number };
-    map: { cliff_width: number };
+    map: { cliff_width: number; garrison_capacity?: number; evacuate_hp_pct?: number; garrison_range_bonus?: number };
 }
 
 export interface SceneData {
@@ -74,6 +74,7 @@ export interface SceneData {
         terrain_names: string[];
         ores: OreInfo[];
         hubs: Point[];
+        houses?: Point[];
     };
     players: PlayerInfo[];
     teams: TeamInfo[];

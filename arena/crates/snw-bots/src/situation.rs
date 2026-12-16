@@ -93,7 +93,7 @@ impl<'a> Situation<'a> {
 
     pub fn enemy_structures(&self) -> impl Iterator<Item = &'a StructureView> + '_ {
         let team = self.memory.team;
-        self.state.structures.iter().filter(move |structure| structure.team != team)
+        self.state.structures.iter().filter(move |structure| structure.team != 0 && structure.team != team)
     }
 
     pub fn my_core(&self) -> Option<&'a StructureView> {

@@ -36,6 +36,7 @@ pub fn run(world: &mut World) {
     }
     let queued = separate(world);
     finish(world, &intents, &planning, &queued);
+    crate::mechanisms::garrison::enter(world);
     world.pass.clear_newly_blocked();
 }
 
@@ -49,6 +50,7 @@ fn settle(world: &mut World, index: usize) {
             Some(Order::Follow { target }) => {
                 !world.unit(target).is_some_and(|target| target.team == unit.team || world.sees_unit(unit.team, target))
             }
+            Some(Order::Garrison { target }) => !crate::mechanisms::garrison::can_enter(world, unit, target),
             Some(Order::Capture { target }) => {
                 unit.channel.is_none()
                     && !world.structure(target).is_some_and(|target| capture::capturable(target, unit.team))
@@ -77,7 +79,13 @@ fn intent_of(world: &mut World, index: usize) -> Intent {
     let high = world.is_unit_high(unit);
     let reach = |target: &Target| range + world.range_bonus(high, target.high);
     match unit.order {
-        None | Some(Order::Hold) => Intent::Stay,
+        None | Some(Order::Hold | Order::Sheltered { .. }) => Intent::Stay,
+        Some(Order::Garrison { target }) => match target_of(world, target) {
+            Some(target) if !edge_within(unit.body(), target.body, world.rules.movement.arrive_radius) => {
+                chase(world, unit, target, false)
+            }
+            _ => Intent::Stay,
+        },
         Some(Order::Move { to }) => Intent::Route(to),
         Some(Order::AttackMove { to } | Order::Patrol { to, .. }) => {
             let Some(id) = unit.engaged else {

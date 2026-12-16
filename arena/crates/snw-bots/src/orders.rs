@@ -103,6 +103,10 @@ impl Orders {
         self.steer(units, |ids| Command::Attack { ids, target: i64::from(target), queue: false });
     }
 
+    pub fn garrison(&mut self, units: &[u32], target: u32) {
+        self.steer(units, |ids| Command::Garrison { ids, target: i64::from(target), queue: false });
+    }
+
     pub fn follow(&mut self, units: &[u32], target: u32) {
         let others: Vec<u32> = units.iter().copied().filter(|id| *id != target).collect();
         self.steer(&others, |ids| Command::Follow { ids, target: i64::from(target), queue: false });

@@ -2,7 +2,7 @@ import type { Camera, Lens } from "./camera.js";
 import { bit } from "./frame.js";
 import type { Motion } from "./interpolate.js";
 import type { Scene } from "./scene.js";
-import type { Frame } from "./schema.js";
+import { CODES, type Frame } from "./schema.js";
 import type { Notes } from "./store.js";
 
 export interface Layers {
@@ -114,7 +114,7 @@ export function pickAt(view: View, x: number, y: number, minimum: number): numbe
     let best = 0;
     let bestDistance = Infinity;
     for (let index = 0; index < units.rows; index += 1) {
-        if (!visibleTo(units.seen[index]!, units.owner[index]!, scene, view.perspective)) {
+        if (units.order[index] === CODES.order.sheltered || !visibleTo(units.seen[index]!, units.owner[index]!, scene, view.perspective)) {
             continue;
         }
         const distance = Math.hypot(view.units.x[index]! - x, view.units.y[index]! - y);
