@@ -1,0 +1,14 @@
+{
+  "type": "commands", "tick": 2401,
+  "commands": [
+    {"op": "build", "type": "turret", "x": 70000, "y": 184000},
+    {"op": "train", "at": 483920117, "type": "infantry"},
+    {"op": "attack", "ids": [1288405561, 310077642], "target": 829915003},
+    {"op": "move", "ids": [1544003217], "x": 74000, "y": 181000},
+    {"op": "attack_move", "ids": [1544003217], "x": 84000, "y": 170000, "queue": true},
+    {"op": "stance", "ids": [1902233410], "mode": "passive"}
+  ],
+  "say": {"signal": "help", "x": 76000, "y": 176000},
+  "memo": "前线工地被游骑骚扰，步兵回防",
+  "marks": [{"x": 76000, "y": 176000, "label": "回防"}]
+}

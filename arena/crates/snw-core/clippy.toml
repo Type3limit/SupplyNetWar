@@ -1,0 +1,8 @@
+disallowed-types = [
+    { path = "f32", reason = "规则数值和局面只用整数" },
+    { path = "f64", reason = "规则数值和局面只用整数" },
+    { path = "std::collections::HashMap", reason = "遍历顺序不确定" },
+    { path = "std::collections::HashSet", reason = "遍历顺序不确定" },
+    { path = "std::time::Instant", reason = "确定性代码不读时钟" },
+    { path = "std::time::SystemTime", reason = "确定性代码不读时钟" },
+]

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>补给网战争 · 回放</title>
+        <link rel="icon" href="data:," />
+        <link rel="stylesheet" href="style.css" />
+    </head>
+    <body>
+        <div id="app">
+            <header id="bar">
+                <div class="brand">
+                    <svg viewBox="0 0 32 36" aria-hidden="true" class="crest">
+                        <path fill="currentColor" stroke="none" d="M16 0 31 8.5v7L16 7 1 15.5v-7ZM1 19l6-3.4v8l9 5.2 9-5.2v-8l6 3.4v8L16 36 1 27Z"/>
+                        <path fill="currentColor" stroke="none" d="m16 11 6 3.5v7L16 25l-6-3.5v-7Z"/>
+                    </svg>
+                    <h1>补给网战争</h1>
+                    <span>回放</span>
+                </div>
+                <div class="views">
+                    <label title="切换观察视角">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>
+                        <select id="perspective" aria-label="观察视角"></select>
+                    </label>
+                    <label title="切换渲染器">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5m-9 5v10"/></svg>
+                        <select id="renderer" aria-label="渲染器"></select>
+                    </label>
+                </div>
+                <div id="toggles">
+                    <button id="layer-supply" type="button" title="补给范围（S）" aria-label="补给范围">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v14H3Zm-1 0V3h20v3M8 12h8m-4-4v8"/></svg><span>补给</span>
+                    </button>
+                    <button id="layer-network" type="button" title="电网（N）" aria-label="电网">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2 4 14h7L9 22l11-13h-8Z"/></svg><span>电网</span>
+                    </button>
+                    <button id="director" type="button" title="自动导播（D）" aria-label="自动导播">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-4v12l-6-4M6 9h5"/></svg><span>导播</span>
+                    </button>
+                </div>
+                <div class="modes">
+                    <button id="cinema" type="button" title="电影视角（C），选中单位后可跟拍" aria-label="电影视角">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h5M2 4v5M22 4h-5m5 0v5M2 20h5m-5 0v-5m20 5h-5m5 0v-5M5 9h14v6H5Z"/></svg><span>电影</span>
+                    </button>
+                    <button id="fit" type="button" title="全图（Home）" aria-label="全图">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3Zm7-3v15m6-12v15"/></svg><span>全图</span>
+                    </button>
+                    <button id="stats" type="button" title="显示或收起战况栏（B）" aria-label="战况栏" aria-controls="panel" aria-expanded="true">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V4h18v16Zm12-16v16M6 15h6m-6-4h6m-6-4h6"/></svg><span>战况</span>
+                    </button>
+                </div>
+                <div class="telemetry">
+                    <span id="fps" title="帧率与每帧 CPU 渲染提交耗时"></span>
+                    <div id="status"></div>
+                </div>
+            </header>
+            <main id="stage">
+                <div id="radar">
+                    <div class="map-heading">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 19-8-5-8 5ZM12 2v14"/></svg>
+                        <strong id="map-name"></strong><span id="map-size"></span>
+                    </div>
+                    <canvas id="minimap" aria-label="小地图"></canvas>
+                </div>
+                <button id="objective" type="button" hidden title="定位据点。仅一方有补给的作战单位在范围内时，该队每秒得分。"></button>
+                <div id="tooltip" hidden></div>
+                <section id="selection" hidden></section>
+                <aside id="panel">
+                    <section id="teams"></section>
+                    <section id="trends">
+                        <h3>能量收入 <small>每秒</small></h3>
+                        <canvas id="income" class="curve"></canvas>
+                        <div id="income-readout" class="readout"></div>
+                        <h3>兵力 <small>存活作战单位造价</small></h3>
+                        <canvas id="army" class="curve"></canvas>
+                        <div id="army-readout" class="readout"></div>
+                    </section>
+                    <section>
+                        <h3>战场事件</h3>
+                        <div id="feed"></div>
+                    </section>
+                    <section id="memos"></section>
+                </aside>
+                <div id="cinema-hint">
+                    <button id="exit-cinema" type="button"><kbd>Esc</kbd>退出电影视角</button>
+                    <span id="tracking" hidden>跟拍中，左键拖动解除</span><span>右键拖动旋转和俯仰</span><span>滚轮缩放</span><span>空格播放或暂停</span>
+                    <button id="cinema-director" type="button"><kbd>D</kbd>导播</button>
+                </div>
+                <div id="problem" role="alert" hidden></div>
+                <div id="notice">
+                    <p id="message">正在载入回放……</p>
+                    <label id="picker" hidden>选择回放文件 <input id="file" type="file" accept=".jsonl,.json,.txt" /></label>
+                </div>
+            </main>
+            <footer>
+                <div class="transport">
+                    <div class="playback">
+                        <button id="play" type="button" title="播放或暂停（空格）" aria-label="播放或暂停">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="start" d="M6 3v18l15-9Z"/><path class="pause" d="M5 4h5v16H5ZM14 4h5v16h-5Z"/></svg>
+                        </button>
+                        <span id="clock">--:--</span>
+                    </div>
+                    <div id="speeds"></div>
+                </div>
+                <canvas id="timeline" aria-label="净资产与事件时间轴"></canvas>
+            </footer>
+        </div>
+        <script type="importmap">
+            { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+        </script>
+        <script type="module" src="main.js"></script>
+    </body>
+</html>

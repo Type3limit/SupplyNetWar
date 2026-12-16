@@ -1,0 +1,8 @@
+{
+  "type": "end", "reason": "vp", "tick": 16840, "time_ms": 841950, "winner_team": 2,
+  "ranking": [
+    {"team": 2, "rank": 1, "vp": 1500, "net_worth": 6480, "eliminated_ms": null},
+    {"team": 1, "rank": 2, "vp": 1125, "net_worth": 4150, "eliminated_ms": null}
+  ],
+  "seed": "9f3c6a1be07d2254", "map_generator_version": "2.0"
+}

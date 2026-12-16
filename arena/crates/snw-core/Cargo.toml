@@ -1,0 +1,19 @@
+[package]
+name = "snw-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+snw-protocol.workspace = true
+snw-geometry.workspace = true
+snw-mapgen.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+snw-bots.workspace = true
+
+[lints]
+workspace = true

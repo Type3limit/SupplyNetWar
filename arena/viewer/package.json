@@ -1,0 +1,17 @@
+{
+  "name": "snw-viewer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc -p . --noEmit && node tools/lint.mjs",
+    "build": "node tools/clean.mjs && tsc -p . && node tools/assemble.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  }
+}

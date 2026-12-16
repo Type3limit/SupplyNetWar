@@ -1,0 +1,5 @@
+[alias]
+lint = "clippy --workspace --all-targets -- -D warnings"
+wasm = "build -p snw-core -p snw-bots --target wasm32-unknown-unknown --release"
+viewer-wasm = "rustc -p snw-viewer --lib --target wasm32-unknown-unknown --release --crate-type cdylib"
+lint-wasm = "clippy -p snw-viewer --target wasm32-unknown-unknown -- -D warnings"

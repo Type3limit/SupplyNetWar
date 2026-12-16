@@ -1,0 +1,17 @@
+/arena/target/
+/arena/viewer/node_modules/
+/arena/viewer/dist/
+__pycache__/
+*.py[cod]
+*.tsbuildinfo
+.venv/
+.env
+.env.*
+!.env.example
+
+/balance-*/
+/viewer-detail-*/
+/viewer-lab-*/
+/viewer-landscape-*/
+/SupplyNetWar-draft*/
+/*.zip

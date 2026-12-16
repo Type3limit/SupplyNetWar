@@ -1,0 +1,3443 @@
+{
+  "rules_version": "2.0.0-draft.2",
+  "ruleset": "入门规则",
+  "seed": 1,
+  "jobs": 12,
+  "elapsed_s": 5279,
+  "games_total": 66060,
+  "game_ms": 928.929391,
+  "search_games": 47360,
+  "searches": [
+    {
+      "bot": "b0_balanced",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 2,
+      "map_seed": 100101,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 87.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.0
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 75.0,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 62.5
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 83.92857142857143,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 62.5
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 80.83333333333333,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 66.66666666666667
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 79.43548387096774,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 79.43548387096774
+        }
+      ],
+      "best": [
+        [
+          "eco_pct",
+          40
+        ],
+        [
+          "defense_pct",
+          9
+        ],
+        [
+          "hubs",
+          3
+        ],
+        [
+          "factory_s",
+          596
+        ],
+        [
+          "heavy_pct",
+          35
+        ],
+        [
+          "siege_pct",
+          3
+        ],
+        [
+          "raider_pct",
+          20
+        ],
+        [
+          "attack_pop",
+          20
+        ],
+        [
+          "guard_pop",
+          12
+        ],
+        [
+          "spacing_pct",
+          91
+        ],
+        [
+          "redundancy",
+          0
+        ],
+        [
+          "trucks",
+          0
+        ]
+      ],
+      "best_score_pct": 79.43548387096774,
+      "best_violation_pct": 0.0,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 82.25806451612904
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 98.38709677419355
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 58.064516129032256
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 79.03225806451613
+        }
+      ]
+    },
+    {
+      "bot": "b1_rush",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 3,
+      "map_seed": 100201,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 75.0,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.0
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 41.666666666666664,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 33.333333333333336
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 35.714285714285715,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.0
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 32.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 30.0
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 33.46774193548387,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 33.46774193548387
+        }
+      ],
+      "best": [
+        [
+          "wave",
+          28
+        ],
+        [
+          "followup",
+          43
+        ],
+        [
+          "raider_pct",
+          44
+        ],
+        [
+          "heavy_pct",
+          8
+        ],
+        [
+          "factory",
+          1
+        ],
+        [
+          "extractors",
+          2
+        ],
+        [
+          "later_extractors",
+          4
+        ],
+        [
+          "trucks",
+          3
+        ],
+        [
+          "depart_cargo",
+          168
+        ],
+        [
+          "regroup_pct",
+          74
+        ]
+      ],
+      "best_score_pct": 33.46774193548387,
+      "best_violation_pct": 0.0,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 11.290322580645162
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 48.38709677419355
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 20.967741935483872
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 53.225806451612904
+        }
+      ]
+    },
+    {
+      "bot": "b3_hold",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 4,
+      "map_seed": 100301,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 100.0,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.0
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 70.83333333333333,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 54.166666666666664
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 67.85714285714286,
+          "best_violation_pct": 3.5714285714285716,
+          "median_score_pct": 64.28571428571429
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 69.16666666666667,
+          "best_violation_pct": 0.8333333333333334,
+          "median_score_pct": 68.33333333333333
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 72.98387096774194,
+          "best_violation_pct": 1.2096774193548387,
+          "median_score_pct": 72.98387096774194
+        }
+      ],
+      "best": [
+        [
+          "hubs",
+          3
+        ],
+        [
+          "hub_turrets",
+          2
+        ],
+        [
+          "depots",
+          1
+        ],
+        [
+          "core_turrets",
+          1
+        ],
+        [
+          "extractors",
+          8
+        ],
+        [
+          "factory_s",
+          559
+        ],
+        [
+          "siege",
+          3
+        ],
+        [
+          "guards",
+          18
+        ],
+        [
+          "clear_cells",
+          10
+        ],
+        [
+          "spacing_pct",
+          79
+        ]
+      ],
+      "best_score_pct": 72.98387096774194,
+      "best_violation_pct": 1.2096774193548387,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 46.774193548387096
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 93.54838709677419
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 72.58064516129032
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 79.03225806451613
+        }
+      ]
+    },
+    {
+      "bot": "b5_raid",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 5,
+      "map_seed": 100401,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 50.0,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.0
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 37.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.0
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 33.92857142857143,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 28.571428571428573
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 37.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 36.666666666666664
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 42.74193548387097,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 42.74193548387097
+        }
+      ],
+      "best": [
+        [
+          "squad",
+          2
+        ],
+        [
+          "squads",
+          3
+        ],
+        [
+          "first_raid_s",
+          148
+        ],
+        [
+          "extractors",
+          11
+        ],
+        [
+          "turrets",
+          3
+        ],
+        [
+          "prey",
+          1
+        ],
+        [
+          "retreat_pct",
+          44
+        ],
+        [
+          "guards",
+          18
+        ],
+        [
+          "hubs",
+          2
+        ]
+      ],
+      "best_score_pct": 42.74193548387097,
+      "best_violation_pct": 0.0,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 24.193548387096776
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 93.54838709677419
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 22.580645161290324
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 30.64516129032258
+        }
+      ]
+    },
+    {
+      "bot": "b0_balanced",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 6,
+      "map_seed": 100501,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 87.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.0
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 66.66666666666667,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 45.833333333333336
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 69.64285714285714,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 58.92857142857143
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 67.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 62.5
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 69.35483870967742,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 69.35483870967742
+        }
+      ],
+      "best": [
+        [
+          "eco_pct",
+          40
+        ],
+        [
+          "defense_pct",
+          9
+        ],
+        [
+          "hubs",
+          3
+        ],
+        [
+          "factory_s",
+          596
+        ],
+        [
+          "heavy_pct",
+          35
+        ],
+        [
+          "siege_pct",
+          3
+        ],
+        [
+          "raider_pct",
+          20
+        ],
+        [
+          "attack_pop",
+          20
+        ],
+        [
+          "guard_pop",
+          12
+        ],
+        [
+          "spacing_pct",
+          91
+        ],
+        [
+          "redundancy",
+          0
+        ],
+        [
+          "trucks",
+          0
+        ]
+      ],
+      "best_score_pct": 69.35483870967742,
+      "best_violation_pct": 0.0,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 51.61290322580645
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 95.16129032258064
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 50.0
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 80.64516129032258
+        }
+      ]
+    },
+    {
+      "bot": "b0_balanced",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 7,
+      "map_seed": 100601,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 62.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 37.5
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 54.166666666666664,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 33.333333333333336
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 62.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 48.214285714285715
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 61.666666666666664,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 60.0
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 66.53225806451613,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 66.53225806451613
+        }
+      ],
+      "best": [
+        [
+          "eco_pct",
+          40
+        ],
+        [
+          "defense_pct",
+          9
+        ],
+        [
+          "hubs",
+          3
+        ],
+        [
+          "factory_s",
+          596
+        ],
+        [
+          "heavy_pct",
+          35
+        ],
+        [
+          "siege_pct",
+          3
+        ],
+        [
+          "raider_pct",
+          20
+        ],
+        [
+          "attack_pop",
+          20
+        ],
+        [
+          "guard_pop",
+          12
+        ],
+        [
+          "spacing_pct",
+          91
+        ],
+        [
+          "redundancy",
+          0
+        ],
+        [
+          "trucks",
+          0
+        ]
+      ],
+      "best_score_pct": 66.53225806451613,
+      "best_violation_pct": 0.0,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 48.38709677419355
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 91.93548387096774
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 51.61290322580645
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 74.19354838709677
+        }
+      ]
+    },
+    {
+      "bot": "b1_rush",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 8,
+      "map_seed": 100701,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 37.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 12.5
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 29.166666666666668,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 20.833333333333332
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 26.785714285714285,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 23.214285714285715
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 26.666666666666668,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 26.666666666666668
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 25.403225806451612,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.403225806451612
+        }
+      ],
+      "best": [
+        [
+          "wave",
+          40
+        ],
+        [
+          "followup",
+          21
+        ],
+        [
+          "raider_pct",
+          14
+        ],
+        [
+          "heavy_pct",
+          58
+        ],
+        [
+          "factory",
+          0
+        ],
+        [
+          "extractors",
+          2
+        ],
+        [
+          "later_extractors",
+          2
+        ],
+        [
+          "trucks",
+          3
+        ],
+        [
+          "depart_cargo",
+          205
+        ],
+        [
+          "regroup_pct",
+          89
+        ]
+      ],
+      "best_score_pct": 25.403225806451612,
+      "best_violation_pct": 0.0,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 4.838709677419355
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 64.51612903225806
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 8.064516129032258
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 24.193548387096776
+        }
+      ]
+    },
+    {
+      "bot": "b1_rush",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 9,
+      "map_seed": 100801,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 37.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 12.5
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 29.166666666666668,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.0
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 28.571428571428573,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 26.785714285714285
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 30.833333333333332,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 29.166666666666668
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 30.241935483870968,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 30.241935483870968
+        }
+      ],
+      "best": [
+        [
+          "wave",
+          21
+        ],
+        [
+          "followup",
+          46
+        ],
+        [
+          "raider_pct",
+          8
+        ],
+        [
+          "heavy_pct",
+          24
+        ],
+        [
+          "factory",
+          0
+        ],
+        [
+          "extractors",
+          2
+        ],
+        [
+          "later_extractors",
+          8
+        ],
+        [
+          "trucks",
+          3
+        ],
+        [
+          "depart_cargo",
+          433
+        ],
+        [
+          "regroup_pct",
+          89
+        ]
+      ],
+      "best_score_pct": 30.241935483870968,
+      "best_violation_pct": 0.0,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 1.6129032258064515
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 90.3225806451613
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 9.67741935483871
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 19.35483870967742
+        }
+      ]
+    },
+    {
+      "bot": "b3_hold",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 10,
+      "map_seed": 100901,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 75.0,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 50.0
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 70.83333333333333,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 50.0
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 64.28571428571429,
+          "best_violation_pct": 1.7857142857142858,
+          "median_score_pct": 58.92857142857143
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 65.83333333333333,
+          "best_violation_pct": 0.8333333333333334,
+          "median_score_pct": 63.333333333333336
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 66.53225806451613,
+          "best_violation_pct": 1.6129032258064515,
+          "median_score_pct": 66.53225806451613
+        }
+      ],
+      "best": [
+        [
+          "hubs",
+          3
+        ],
+        [
+          "hub_turrets",
+          2
+        ],
+        [
+          "depots",
+          1
+        ],
+        [
+          "core_turrets",
+          1
+        ],
+        [
+          "extractors",
+          8
+        ],
+        [
+          "factory_s",
+          559
+        ],
+        [
+          "siege",
+          3
+        ],
+        [
+          "guards",
+          18
+        ],
+        [
+          "clear_cells",
+          10
+        ],
+        [
+          "spacing_pct",
+          79
+        ]
+      ],
+      "best_score_pct": 66.53225806451613,
+      "best_violation_pct": 1.6129032258064515,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 54.83870967741935
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 93.54838709677419
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 41.935483870967744
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 75.80645161290323
+        }
+      ]
+    },
+    {
+      "bot": "b3_hold",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 11,
+      "map_seed": 101001,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 75.0,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 37.5
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 70.83333333333333,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 45.833333333333336
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 69.64285714285714,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 53.57142857142857
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 70.83333333333333,
+          "best_violation_pct": 0.8333333333333334,
+          "median_score_pct": 70.0
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 72.58064516129032,
+          "best_violation_pct": 0.8064516129032258,
+          "median_score_pct": 72.58064516129032
+        }
+      ],
+      "best": [
+        [
+          "hubs",
+          3
+        ],
+        [
+          "hub_turrets",
+          1
+        ],
+        [
+          "depots",
+          2
+        ],
+        [
+          "core_turrets",
+          1
+        ],
+        [
+          "extractors",
+          7
+        ],
+        [
+          "factory_s",
+          150
+        ],
+        [
+          "siege",
+          0
+        ],
+        [
+          "guards",
+          21
+        ],
+        [
+          "clear_cells",
+          15
+        ],
+        [
+          "spacing_pct",
+          77
+        ]
+      ],
+      "best_score_pct": 72.58064516129032,
+      "best_violation_pct": 0.8064516129032258,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 54.83870967741935
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 95.16129032258064
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 59.67741935483871
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 80.64516129032258
+        }
+      ]
+    },
+    {
+      "bot": "b5_raid",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 12,
+      "map_seed": 101101,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 62.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.0
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 50.0,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.0
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 48.214285714285715,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 37.5
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 51.666666666666664,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 45.833333333333336
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 47.58064516129032,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 47.58064516129032
+        }
+      ],
+      "best": [
+        [
+          "squad",
+          2
+        ],
+        [
+          "squads",
+          3
+        ],
+        [
+          "first_raid_s",
+          148
+        ],
+        [
+          "extractors",
+          11
+        ],
+        [
+          "turrets",
+          3
+        ],
+        [
+          "prey",
+          1
+        ],
+        [
+          "retreat_pct",
+          44
+        ],
+        [
+          "guards",
+          18
+        ],
+        [
+          "hubs",
+          2
+        ]
+      ],
+      "best_score_pct": 47.58064516129032,
+      "best_violation_pct": 0.0,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 37.096774193548384
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 83.87096774193549
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 20.967741935483872
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 48.38709677419355
+        }
+      ]
+    },
+    {
+      "bot": "b5_raid",
+      "start": "scratch",
+      "candidates": 32,
+      "sample_seed": 13,
+      "map_seed": 101201,
+      "games": 1280,
+      "rounds": [
+        {
+          "round": 1,
+          "candidates": 32,
+          "maps": 1,
+          "games": 256,
+          "best_score_pct": 62.5,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 25.0
+        },
+        {
+          "round": 2,
+          "candidates": 16,
+          "maps": 2,
+          "games": 256,
+          "best_score_pct": 50.0,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 29.166666666666668
+        },
+        {
+          "round": 3,
+          "candidates": 8,
+          "maps": 4,
+          "games": 256,
+          "best_score_pct": 48.214285714285715,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 33.92857142857143
+        },
+        {
+          "round": 4,
+          "candidates": 4,
+          "maps": 8,
+          "games": 256,
+          "best_score_pct": 51.666666666666664,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 44.166666666666664
+        },
+        {
+          "round": 5,
+          "candidates": 2,
+          "maps": 16,
+          "games": 256,
+          "best_score_pct": 47.983870967741936,
+          "best_violation_pct": 0.0,
+          "median_score_pct": 47.983870967741936
+        }
+      ],
+      "best": [
+        [
+          "squad",
+          6
+        ],
+        [
+          "squads",
+          2
+        ],
+        [
+          "first_raid_s",
+          163
+        ],
+        [
+          "extractors",
+          10
+        ],
+        [
+          "turrets",
+          0
+        ],
+        [
+          "prey",
+          1
+        ],
+        [
+          "retreat_pct",
+          78
+        ],
+        [
+          "guards",
+          20
+        ],
+        [
+          "hubs",
+          3
+        ]
+      ],
+      "best_score_pct": 47.983870967741936,
+      "best_violation_pct": 0.0,
+      "versus": [
+        {
+          "opponent": "b0_balanced",
+          "games": 62,
+          "score_pct": 29.032258064516128
+        },
+        {
+          "opponent": "b1_rush",
+          "games": 62,
+          "score_pct": 80.64516129032258
+        },
+        {
+          "opponent": "b3_hold",
+          "games": 62,
+          "score_pct": 22.580645161290324
+        },
+        {
+          "opponent": "b5_raid",
+          "games": 62,
+          "score_pct": 59.67741935483871
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "bot": "b0_balanced",
+      "first": [
+        [
+          "eco_pct",
+          40
+        ],
+        [
+          "defense_pct",
+          9
+        ],
+        [
+          "hubs",
+          3
+        ],
+        [
+          "factory_s",
+          596
+        ],
+        [
+          "heavy_pct",
+          35
+        ],
+        [
+          "siege_pct",
+          3
+        ],
+        [
+          "raider_pct",
+          20
+        ],
+        [
+          "attack_pop",
+          20
+        ],
+        [
+          "guard_pop",
+          12
+        ],
+        [
+          "spacing_pct",
+          91
+        ],
+        [
+          "redundancy",
+          0
+        ],
+        [
+          "trucks",
+          0
+        ]
+      ],
+      "second": [
+        [
+          "eco_pct",
+          40
+        ],
+        [
+          "defense_pct",
+          9
+        ],
+        [
+          "hubs",
+          3
+        ],
+        [
+          "factory_s",
+          596
+        ],
+        [
+          "heavy_pct",
+          35
+        ],
+        [
+          "siege_pct",
+          3
+        ],
+        [
+          "raider_pct",
+          20
+        ],
+        [
+          "attack_pop",
+          20
+        ],
+        [
+          "guard_pop",
+          12
+        ],
+        [
+          "spacing_pct",
+          91
+        ],
+        [
+          "redundancy",
+          0
+        ],
+        [
+          "trucks",
+          0
+        ]
+      ],
+      "first_pct": 65.125,
+      "second_pct": 65.125,
+      "games": 8000,
+      "gap_pts": 0.0,
+      "converged": true,
+      "retried": false
+    },
+    {
+      "bot": "b1_rush",
+      "first": [
+        [
+          "wave",
+          40
+        ],
+        [
+          "followup",
+          21
+        ],
+        [
+          "raider_pct",
+          14
+        ],
+        [
+          "heavy_pct",
+          58
+        ],
+        [
+          "factory",
+          0
+        ],
+        [
+          "extractors",
+          2
+        ],
+        [
+          "later_extractors",
+          2
+        ],
+        [
+          "trucks",
+          3
+        ],
+        [
+          "depart_cargo",
+          205
+        ],
+        [
+          "regroup_pct",
+          89
+        ]
+      ],
+      "second": [
+        [
+          "wave",
+          21
+        ],
+        [
+          "followup",
+          46
+        ],
+        [
+          "raider_pct",
+          8
+        ],
+        [
+          "heavy_pct",
+          24
+        ],
+        [
+          "factory",
+          0
+        ],
+        [
+          "extractors",
+          2
+        ],
+        [
+          "later_extractors",
+          8
+        ],
+        [
+          "trucks",
+          3
+        ],
+        [
+          "depart_cargo",
+          433
+        ],
+        [
+          "regroup_pct",
+          89
+        ]
+      ],
+      "first_pct": 23.9375,
+      "second_pct": 25.9125,
+      "games": 8000,
+      "gap_pts": 1.9750000000000014,
+      "converged": true,
+      "retried": false
+    },
+    {
+      "bot": "b3_hold",
+      "first": [
+        [
+          "hubs",
+          3
+        ],
+        [
+          "hub_turrets",
+          2
+        ],
+        [
+          "depots",
+          1
+        ],
+        [
+          "core_turrets",
+          1
+        ],
+        [
+          "extractors",
+          8
+        ],
+        [
+          "factory_s",
+          559
+        ],
+        [
+          "siege",
+          3
+        ],
+        [
+          "guards",
+          18
+        ],
+        [
+          "clear_cells",
+          10
+        ],
+        [
+          "spacing_pct",
+          79
+        ]
+      ],
+      "second": [
+        [
+          "hubs",
+          3
+        ],
+        [
+          "hub_turrets",
+          1
+        ],
+        [
+          "depots",
+          2
+        ],
+        [
+          "core_turrets",
+          1
+        ],
+        [
+          "extractors",
+          7
+        ],
+        [
+          "factory_s",
+          150
+        ],
+        [
+          "siege",
+          0
+        ],
+        [
+          "guards",
+          21
+        ],
+        [
+          "clear_cells",
+          15
+        ],
+        [
+          "spacing_pct",
+          77
+        ]
+      ],
+      "first_pct": 68.975,
+      "second_pct": 71.7,
+      "games": 8000,
+      "gap_pts": 2.7250000000000085,
+      "converged": true,
+      "retried": false
+    },
+    {
+      "bot": "b5_raid",
+      "first": [
+        [
+          "squad",
+          2
+        ],
+        [
+          "squads",
+          3
+        ],
+        [
+          "first_raid_s",
+          148
+        ],
+        [
+          "extractors",
+          11
+        ],
+        [
+          "turrets",
+          3
+        ],
+        [
+          "prey",
+          1
+        ],
+        [
+          "retreat_pct",
+          44
+        ],
+        [
+          "guards",
+          18
+        ],
+        [
+          "hubs",
+          2
+        ]
+      ],
+      "second": [
+        [
+          "squad",
+          6
+        ],
+        [
+          "squads",
+          2
+        ],
+        [
+          "first_raid_s",
+          163
+        ],
+        [
+          "extractors",
+          10
+        ],
+        [
+          "turrets",
+          0
+        ],
+        [
+          "prey",
+          1
+        ],
+        [
+          "retreat_pct",
+          78
+        ],
+        [
+          "guards",
+          20
+        ],
+        [
+          "hubs",
+          3
+        ]
+      ],
+      "first_pct": 46.5,
+      "second_pct": 47.225,
+      "games": 8000,
+      "gap_pts": 0.7250000000000014,
+      "converged": true,
+      "retried": false
+    }
+  ],
+  "styles": [
+    {
+      "style": "b0_balanced",
+      "code": "B0",
+      "constraint": "任何一类花费（经济、防守建筑、部队）不超过总花费的六成",
+      "params": [
+        [
+          "eco_pct",
+          40
+        ],
+        [
+          "defense_pct",
+          9
+        ],
+        [
+          "hubs",
+          3
+        ],
+        [
+          "factory_s",
+          596
+        ],
+        [
+          "heavy_pct",
+          35
+        ],
+        [
+          "siege_pct",
+          3
+        ],
+        [
+          "raider_pct",
+          20
+        ],
+        [
+          "attack_pop",
+          20
+        ],
+        [
+          "guard_pop",
+          12
+        ],
+        [
+          "spacing_pct",
+          91
+        ],
+        [
+          "redundancy",
+          0
+        ],
+        [
+          "trucks",
+          0
+        ]
+      ],
+      "average_pct": 71.66666666666667,
+      "against_mix_pct": 42.750000000118874,
+      "play": {
+        "spec": "b0_balanced",
+        "games": 1200,
+        "wins": 860,
+        "draws": 0,
+        "score_pct": 71.66666666666667,
+        "low_pct": 69.05105335792385,
+        "high_pct": 74.14399821696774,
+        "ranks": {
+          "1": 860,
+          "2": 340
+        },
+        "decisions": 4422201,
+        "average_us": 14.901,
+        "longest_us": 4975.7,
+        "commands": 1879390,
+        "rejected": 411,
+        "rejected_pct": 0.02186879785462304,
+        "conduct": [
+          {
+            "rule": "任何一类花费（经济、防守建筑、部队）不超过总花费的六成",
+            "broken": 0,
+            "games": 1200,
+            "broken_pct": 0.0
+          }
+        ],
+        "trained": {
+          "heavy": 741,
+          "infantry": 64008,
+          "raider": 597
+        },
+        "unit_spend": {
+          "heavy": 66690,
+          "infantry": 1920240,
+          "raider": 26865
+        },
+        "units_lost_value": 1058295,
+        "structures_lost_value": 949140,
+        "outages": 649
+      },
+      "buckets": {
+        "central": [
+          660,
+          74.24242424242425
+        ],
+        "choke": [
+          510,
+          72.74509803921569
+        ],
+        "open": [
+          690,
+          70.8695652173913
+        ],
+        "poor": [
+          624,
+          73.3974358974359
+        ],
+        "rich": [
+          576,
+          69.79166666666667
+        ],
+        "spread": [
+          540,
+          68.51851851851852
+        ]
+      }
+    },
+    {
+      "style": "b1_rush",
+      "code": "B1",
+      "constraint": "第一波进攻出发前不建采集站以外的经济建筑；以拆核心为目标",
+      "params": [
+        [
+          "wave",
+          21
+        ],
+        [
+          "followup",
+          46
+        ],
+        [
+          "raider_pct",
+          8
+        ],
+        [
+          "heavy_pct",
+          24
+        ],
+        [
+          "factory",
+          0
+        ],
+        [
+          "extractors",
+          2
+        ],
+        [
+          "later_extractors",
+          8
+        ],
+        [
+          "trucks",
+          3
+        ],
+        [
+          "depart_cargo",
+          433
+        ],
+        [
+          "regroup_pct",
+          89
+        ]
+      ],
+      "average_pct": 9.333333333333334,
+      "against_mix_pct": 6.249999999971307,
+      "play": {
+        "spec": "b1_rush",
+        "games": 1200,
+        "wins": 112,
+        "draws": 0,
+        "score_pct": 9.333333333333334,
+        "low_pct": 7.814701567002605,
+        "high_pct": 11.111509323200892,
+        "ranks": {
+          "1": 112,
+          "2": 1088
+        },
+        "decisions": 4566264,
+        "average_us": 6.35,
+        "longest_us": 2682.2,
+        "commands": 2398092,
+        "rejected": 29,
+        "rejected_pct": 0.0012092947226378305,
+        "conduct": [
+          {
+            "rule": "以拆核心为目标",
+            "broken": 0,
+            "games": 1200,
+            "broken_pct": 0.0
+          },
+          {
+            "rule": "第一波进攻出发前不建采集站以外的经济建筑",
+            "broken": 0,
+            "games": 1200,
+            "broken_pct": 0.0
+          }
+        ],
+        "trained": {
+          "heavy": 5664,
+          "infantry": 55754,
+          "raider": 3435,
+          "truck": 3560
+        },
+        "unit_spend": {
+          "heavy": 509760,
+          "infantry": 1672620,
+          "raider": 154575,
+          "truck": 213600
+        },
+        "units_lost_value": 1166265,
+        "structures_lost_value": 186240,
+        "outages": 45
+      },
+      "buckets": {
+        "central": [
+          660,
+          10.151515151515152
+        ],
+        "choke": [
+          510,
+          8.431372549019608
+        ],
+        "open": [
+          690,
+          10.0
+        ],
+        "poor": [
+          624,
+          7.532051282051282
+        ],
+        "rich": [
+          576,
+          11.284722222222221
+        ],
+        "spread": [
+          540,
+          8.333333333333334
+        ]
+      }
+    },
+    {
+      "style": "b3_hold",
+      "code": "B3",
+      "constraint": "不主动进攻敌方核心；占的枢纽不超过自己应得的份额加一",
+      "params": [
+        [
+          "hubs",
+          3
+        ],
+        [
+          "hub_turrets",
+          1
+        ],
+        [
+          "depots",
+          2
+        ],
+        [
+          "core_turrets",
+          1
+        ],
+        [
+          "extractors",
+          7
+        ],
+        [
+          "factory_s",
+          150
+        ],
+        [
+          "siege",
+          0
+        ],
+        [
+          "guards",
+          21
+        ],
+        [
+          "clear_cells",
+          15
+        ],
+        [
+          "spacing_pct",
+          77
+        ]
+      ],
+      "average_pct": 74.66666666666667,
+      "against_mix_pct": 50.000000000118874,
+      "play": {
+        "spec": "b3_hold",
+        "games": 1200,
+        "wins": 896,
+        "draws": 0,
+        "score_pct": 74.66666666666667,
+        "low_pct": 72.12982876625016,
+        "high_pct": 77.04607610362642,
+        "ranks": {
+          "1": 896,
+          "2": 304
+        },
+        "decisions": 4308502,
+        "average_us": 14.56,
+        "longest_us": 3720.5,
+        "commands": 4793572,
+        "rejected": 327,
+        "rejected_pct": 0.006821635306614775,
+        "conduct": [
+          {
+            "rule": "不主动进攻敌方核心",
+            "broken": 0,
+            "games": 1200,
+            "broken_pct": 0.0
+          },
+          {
+            "rule": "占的枢纽不超过自己应得的份额加一",
+            "broken": 21,
+            "games": 1200,
+            "broken_pct": 1.75
+          }
+        ],
+        "trained": {
+          "infantry": 31258
+        },
+        "unit_spend": {
+          "infantry": 937740
+        },
+        "units_lost_value": 289470,
+        "structures_lost_value": 1001870,
+        "outages": 555
+      },
+      "buckets": {
+        "central": [
+          660,
+          80.15151515151516
+        ],
+        "choke": [
+          510,
+          75.29411764705883
+        ],
+        "open": [
+          690,
+          74.20289855072464
+        ],
+        "poor": [
+          624,
+          73.87820512820512
+        ],
+        "rich": [
+          576,
+          75.52083333333333
+        ],
+        "spread": [
+          540,
+          67.96296296296296
+        ]
+      }
+    },
+    {
+      "style": "b5_raid",
+      "code": "B5",
+      "constraint": "游骑占武装单位花费的六成以上；不夺取",
+      "params": [
+        [
+          "squad",
+          6
+        ],
+        [
+          "squads",
+          2
+        ],
+        [
+          "first_raid_s",
+          163
+        ],
+        [
+          "extractors",
+          10
+        ],
+        [
+          "turrets",
+          0
+        ],
+        [
+          "prey",
+          1
+        ],
+        [
+          "retreat_pct",
+          78
+        ],
+        [
+          "guards",
+          20
+        ],
+        [
+          "hubs",
+          3
+        ]
+      ],
+      "average_pct": 44.333333333333336,
+      "against_mix_pct": 26.999999999938517,
+      "play": {
+        "spec": "b5_raid",
+        "games": 1200,
+        "wins": 532,
+        "draws": 0,
+        "score_pct": 44.333333333333336,
+        "low_pct": 41.54505740635685,
+        "high_pct": 47.1577752586715,
+        "ranks": {
+          "1": 532,
+          "2": 668
+        },
+        "decisions": 4773987,
+        "average_us": 12.578,
+        "longest_us": 4519.2,
+        "commands": 2040250,
+        "rejected": 683,
+        "rejected_pct": 0.03347628967038353,
+        "conduct": [
+          {
+            "rule": "不夺取",
+            "broken": 0,
+            "games": 1200,
+            "broken_pct": 0.0
+          },
+          {
+            "rule": "游骑占武装单位花费的六成以上",
+            "broken": 0,
+            "games": 1200,
+            "broken_pct": 0.0
+          }
+        ],
+        "trained": {
+          "infantry": 27386,
+          "raider": 35036
+        },
+        "unit_spend": {
+          "infantry": 821580,
+          "raider": 1576620
+        },
+        "units_lost_value": 1465275,
+        "structures_lost_value": 2006370,
+        "outages": 938
+      },
+      "buckets": {
+        "central": [
+          660,
+          35.45454545454545
+        ],
+        "choke": [
+          510,
+          43.529411764705884
+        ],
+        "open": [
+          690,
+          44.927536231884055
+        ],
+        "poor": [
+          624,
+          45.19230769230769
+        ],
+        "rich": [
+          576,
+          43.40277777777778
+        ],
+        "spread": [
+          540,
+          55.18518518518518
+        ]
+      }
+    }
+  ],
+  "matrix": [
+    {
+      "first": "b0_balanced",
+      "second": "b1_rush",
+      "games": 400,
+      "score_pct": 95.5,
+      "low_pct": 92.99947204383811,
+      "high_pct": 97.13487766159096
+    },
+    {
+      "first": "b0_balanced",
+      "second": "b3_hold",
+      "games": 400,
+      "score_pct": 42.75,
+      "low_pct": 37.99337344498726,
+      "high_pct": 47.6445598437081
+    },
+    {
+      "first": "b0_balanced",
+      "second": "b5_raid",
+      "games": 400,
+      "score_pct": 76.75,
+      "low_pct": 72.36764828773742,
+      "high_pct": 80.62342544017964
+    },
+    {
+      "first": "b1_rush",
+      "second": "b3_hold",
+      "games": 400,
+      "score_pct": 6.25,
+      "low_pct": 4.268884343581125,
+      "high_pct": 9.063471708890933
+    },
+    {
+      "first": "b1_rush",
+      "second": "b5_raid",
+      "games": 400,
+      "score_pct": 17.25,
+      "low_pct": 13.863464284363427,
+      "high_pct": 21.259613674915652
+    },
+    {
+      "first": "b3_hold",
+      "second": "b5_raid",
+      "games": 400,
+      "score_pct": 73.0,
+      "low_pct": 68.44562579830315,
+      "high_pct": 77.11679273411154
+    }
+  ],
+  "weights": [
+    {
+      "style": "b0_balanced",
+      "point_pct": 1.6396023535458064e-9,
+      "median_pct": 1.5552777303769812e-9,
+      "low_pct": 9.847471514532377e-10,
+      "high_pct": 3.766280037329528e-9
+    },
+    {
+      "style": "b1_rush",
+      "point_pct": 8.206701033085653e-64,
+      "median_pct": 7.393646595919329e-61,
+      "low_pct": 1.4986041516806585e-130,
+      "high_pct": 3.56733463505847e-41
+    },
+    {
+      "style": "b3_hold",
+      "point_pct": 99.9999999983604,
+      "median_pct": 99.9999999984503,
+      "low_pct": 99.99999999623373,
+      "high_pct": 99.99999999901526
+    },
+    {
+      "style": "b5_raid",
+      "point_pct": 6.0507187431504564e-33,
+      "median_pct": 1.2649166473302956e-31,
+      "low_pct": 4.373445828462601e-67,
+      "high_pct": 5.8460083491582836e-21
+    }
+  ],
+  "metrics": [
+    {
+      "code": "A1",
+      "name": "任意两个流派之间的胜率",
+      "value": "离 50% 最远的一格差 45.5 个百分点",
+      "target": "35% 到 65%",
+      "floor": "30% 到 70%",
+      "status": "crossed",
+      "detail": [
+        "b0_balanced 对 b1_rush：95.5%（93.0% 到 97.1%），越过硬线",
+        "b0_balanced 对 b3_hold：42.8%（38.0% 到 47.6%），达标",
+        "b0_balanced 对 b5_raid：76.8%（72.4% 到 80.6%），越过硬线",
+        "b1_rush 对 b3_hold：6.2%（4.3% 到 9.1%），越过硬线",
+        "b1_rush 对 b5_raid：17.2%（13.9% 到 21.3%），越过硬线",
+        "b3_hold 对 b5_raid：73.0%（68.4% 到 77.1%），越过硬线"
+      ]
+    },
+    {
+      "code": "A2",
+      "name": "每个流派对其余流派的平均胜率",
+      "value": "离 50% 最远的差 40.7 个百分点",
+      "target": "45% 到 55%",
+      "floor": "42% 到 58%",
+      "status": "crossed",
+      "detail": [
+        "b0_balanced：71.7%（69.1% 到 74.1%），越过硬线",
+        "b1_rush：9.3%（7.8% 到 11.1%），越过硬线",
+        "b3_hold：74.7%（72.1% 到 77.0%），越过硬线",
+        "b5_raid：44.3%（41.5% 到 47.2%），未达标"
+      ]
+    },
+    {
+      "code": "A3",
+      "name": "均衡混合策略里单个流派的权重",
+      "value": "最大权重的中位数 100.0%，区间上界最大 100.0%，权重不低于 5% 的流派 1 个",
+      "target": "不超过 35%，并且至少 4 个流派的权重不低于 5%",
+      "floor": "不超过 50%",
+      "status": "crossed",
+      "detail": [
+        "b0_balanced：中位数 0.0%，90% 区间 0.0% 到 0.0%",
+        "b1_rush：中位数 0.0%，90% 区间 0.0% 到 0.0%",
+        "b3_hold：中位数 100.0%，90% 区间 100.0% 到 100.0%",
+        "b5_raid：中位数 0.0%，90% 区间 0.0% 到 0.0%"
+      ]
+    },
+    {
+      "code": "A4",
+      "name": "每个流派至少有一个明显占优和一个明显吃亏的对手",
+      "value": "不满足的流派 2 个",
+      "target": "全部流派满足",
+      "floor": "至多 2 个流派不满足",
+      "status": "missed",
+      "detail": [
+        "b0_balanced：有明显占优的对手，有明显吃亏的对手",
+        "b1_rush：没有明显占优的对手，有明显吃亏的对手",
+        "b3_hold：有明显占优的对手，没有明显吃亏的对手",
+        "b5_raid：有明显占优的对手，有明显吃亏的对手"
+      ]
+    },
+    {
+      "code": "A5",
+      "name": "每个流派对均衡混合策略的胜率",
+      "value": "最低 6.2%",
+      "target": "不低于 45%",
+      "floor": "不低于 40%",
+      "status": "crossed",
+      "detail": [
+        "b0_balanced：42.8%",
+        "b1_rush：6.2%",
+        "b3_hold：50.0%",
+        "b5_raid：27.0%"
+      ]
+    },
+    {
+      "code": "W1",
+      "name": "以拆光核心结束的对局比例",
+      "value": "7.6%（182/2400 局）",
+      "target": "30% 到 55%",
+      "floor": "25% 到 60%",
+      "status": "crossed",
+      "detail": []
+    },
+    {
+      "code": "W2",
+      "name": "以胜利点达标结束的对局比例",
+      "value": "83.5%（2005/2400 局）",
+      "target": "35% 到 60%",
+      "floor": "30% 到 65%",
+      "status": "crossed",
+      "detail": []
+    },
+    {
+      "code": "W3",
+      "name": "打到时间用完的对局比例",
+      "value": "8.9%（213/2400 局）",
+      "target": "不超过 5%",
+      "floor": "不超过 10%",
+      "status": "missed",
+      "detail": []
+    },
+    {
+      "code": "W4",
+      "name": "平局比例",
+      "value": "0.0%（0/2400 局）",
+      "target": "不超过 1%",
+      "floor": "不超过 3%",
+      "status": "met",
+      "detail": []
+    },
+    {
+      "code": "W5",
+      "name": "对局长度的中位数占时间上限的比例",
+      "value": "56.1%",
+      "target": "40% 到 75%",
+      "floor": "30% 到 90%",
+      "status": "met",
+      "detail": []
+    },
+    {
+      "code": "W6",
+      "name": "在时间上限的 15% 之前结束的对局比例（不含快攻斩首）",
+      "value": "0.0%（0/1200 局）",
+      "target": "不超过 5%",
+      "floor": "不超过 10%",
+      "status": "met",
+      "detail": [
+        "快攻斩首参与的对局在时间上限的 8% 之前结束 0.0%（0/1200 局），达标"
+      ]
+    },
+    {
+      "code": "U1",
+      "name": "等造价对打时，每种有武器的单位至少有一种占优和一种吃亏的对手",
+      "value": "有单位不满足",
+      "target": "全部满足",
+      "floor": "没有哪种单位对其余所有单位都占优",
+      "status": "crossed",
+      "detail": [
+        "步兵×30 对 游骑×20：50 局，前者胜 50，后者胜 0，平 0",
+        "步兵×30 对 重甲×10：50 局，前者胜 33，后者胜 17，平 0",
+        "步兵×30 对 攻城炮×8：50 局，前者胜 0，后者胜 50，平 0",
+        "游骑×20 对 重甲×10：50 局，前者胜 0，后者胜 50，平 0",
+        "游骑×20 对 攻城炮×8：50 局，前者胜 1，后者胜 49，平 0",
+        "重甲×10 对 攻城炮×8：50 局，前者胜 0，后者胜 50，平 0",
+        "占优关系：infantry 胜 raider，infantry 胜 heavy，siege 胜 infantry，heavy 胜 raider，siege 胜 raider，siege 胜 heavy"
+      ]
+    },
+    {
+      "code": "U2",
+      "name": "每种有武器的单位占武装单位总花费的比例",
+      "value": "不满足的单位：游骑、重甲、攻城炮",
+      "target": "每种在至少 2 个流派里不低于 10%",
+      "floor": "没有哪种单位合计超过 60%",
+      "status": "crossed",
+      "detail": [
+        "b0_balanced：步兵 95%，游骑 1%，重甲 3%，攻城炮 0%",
+        "b1_rush：步兵 72%，游骑 7%，重甲 22%，攻城炮 0%",
+        "b3_hold：步兵 100%，游骑 0%，重甲 0%，攻城炮 0%",
+        "b5_raid：步兵 34%，游骑 66%，重甲 0%，攻城炮 0%",
+        "全部对局合计占比最高的一种 69.6%"
+      ]
+    },
+    {
+      "code": "U3",
+      "name": "补给车在需要离开电网作战的流派里的使用",
+      "value": "快攻斩首平均每局 2.97 辆",
+      "target": "平均每局不少于 1 辆",
+      "floor": "不为 0",
+      "status": "met",
+      "detail": [
+        "运营转后期（B2）和机动（B7）还没有实现，只统计快攻斩首"
+      ]
+    },
+    {
+      "code": "S1",
+      "name": "陪练梯队高一级对低一级的合并胜率",
+      "value": "99.8%，88.2%",
+      "target": "不低于 75%",
+      "floor": "不低于 65%",
+      "status": "met",
+      "detail": [
+        "难度 1 对难度 0：1600 局，99.8%（99.5% 到 99.9%）",
+        "难度 2 对难度 1：1600 局，88.2%（86.5% 到 89.7%）"
+      ]
+    },
+    {
+      "code": "S2",
+      "name": "同一流派完整内核对简化内核的胜率",
+      "value": "60.1%",
+      "target": "不低于 70%",
+      "floor": "不低于 60%",
+      "status": "missed",
+      "detail": [
+        "全部流派合并：1600 局，60.1%（57.6% 到 62.4%）",
+        "b0_balanced 完整内核对简化内核：400 局，58.0%（53.1% 到 62.7%），只统计",
+        "b1_rush 完整内核对简化内核：400 局，61.8%（56.9% 到 66.4%），只统计",
+        "b3_hold 完整内核对简化内核：400 局，57.0%（52.1% 到 61.8%），只统计",
+        "b5_raid 完整内核对简化内核：400 局，63.5%（58.7% 到 68.1%），只统计"
+      ]
+    },
+    {
+      "code": "S5",
+      "name": "每局大面积断电次数的中位数",
+      "value": "0 次",
+      "target": "不少于 3 次",
+      "floor": "不少于 1 次",
+      "status": "crossed",
+      "detail": [
+        "夹击和夺取属于入门规则没有的机制，这一版只统计大面积断电"
+      ]
+    },
+    {
+      "code": "P1",
+      "name": "同一个脚本自己打自己，胜率和出生位置的关系",
+      "value": "各桶离 50% 最远 2.4 个百分点（10000 局）",
+      "target": "不超过 2 个百分点",
+      "floor": "不超过 4 个百分点",
+      "status": "missed",
+      "detail": [
+        "出生位 1：10000 次，49.2%",
+        "出生位 2：10000 次，50.8%",
+        "方位 东：2327 次，48.3%",
+        "方位 东北：2608 次，51.4%",
+        "方位 东南：2525 次，49.6%",
+        "方位 北：2543 次，50.8%",
+        "方位 南：2525 次，48.5%",
+        "方位 西：2306 次，52.4%",
+        "方位 西北：2534 次，50.3%",
+        "方位 西南：2632 次，48.7%"
+      ]
+    },
+    {
+      "code": "P2",
+      "name": "每个流派在每类地图上的胜率与总体胜率的差",
+      "value": "最大差 10.9 个百分点",
+      "target": "不超过 10 个百分点",
+      "floor": "不超过 15 个百分点",
+      "status": "missed",
+      "detail": [
+        "b0_balanced（总体 71.7%）：枢纽集中 74.2%（660 局），多隘口 72.7%（510 局），开阔 70.9%（690 局），矿少 73.4%（624 局），矿多 69.8%（576 局），枢纽分散 68.5%（540 局）",
+        "b1_rush（总体 9.3%）：枢纽集中 10.2%（660 局），多隘口 8.4%（510 局），开阔 10.0%（690 局），矿少 7.5%（624 局），矿多 11.3%（576 局），枢纽分散 8.3%（540 局）",
+        "b3_hold（总体 74.7%）：枢纽集中 80.2%（660 局），多隘口 75.3%（510 局），开阔 74.2%（690 局），矿少 73.9%（624 局），矿多 75.5%（576 局），枢纽分散 68.0%（540 局）",
+        "b5_raid（总体 44.3%）：枢纽集中 35.5%（660 局），多隘口 43.5%（510 局），开阔 44.9%（690 局），矿少 45.2%（624 局），矿多 43.4%（576 局），枢纽分散 55.2%（540 局）"
+      ]
+    },
+    {
+      "code": "脚本",
+      "name": "基准脚本的决策用时和被拒绝的指令",
+      "value": "最慢平均 14.9 微秒",
+      "target": "平均不超过 100 微秒，被拒绝不超过 1%",
+      "floor": "同左",
+      "status": "met",
+      "detail": [
+        "b0_balanced：平均 14.9 微秒，被拒绝 0.02%",
+        "b1_rush：平均 6.3 微秒，被拒绝 0.00%",
+        "b3_hold：平均 14.6 微秒，被拒绝 0.01%",
+        "b5_raid：平均 12.6 微秒，被拒绝 0.03%"
+      ]
+    },
+    {
+      "code": "约束",
+      "name": "各脚本违反行为约束的对局比例",
+      "value": "最高 1.8%",
+      "target": "不超过 5%",
+      "floor": "超过时参数范围要改",
+      "status": "met",
+      "detail": [
+        "b0_balanced“任何一类花费（经济、防守建筑、部队）不超过总花费的六成”：1200 局里违反 0 局（0.0%）",
+        "b1_rush“以拆核心为目标”：1200 局里违反 0 局（0.0%）",
+        "b1_rush“第一波进攻出发前不建采集站以外的经济建筑”：1200 局里违反 0 局（0.0%）",
+        "b3_hold“不主动进攻敌方核心”：1200 局里违反 0 局（0.0%）",
+        "b3_hold“占的枢纽不超过自己应得的份额加一”：1200 局里违反 21 局（1.8%）",
+        "b5_raid“不夺取”：1200 局里违反 0 局（0.0%）",
+        "b5_raid“游骑占武装单位花费的六成以上”：1200 局里违反 0 局（0.0%）"
+      ]
+    },
+    {
+      "code": "耗时",
+      "name": "一局两人对局用一个线程的耗时",
+      "value": "929 毫秒",
+      "target": "不超过 2000 毫秒",
+      "floor": "超出时按实测缩减局数",
+      "status": "met",
+      "detail": []
+    }
+  ],
+  "ladder": {
+    "ruleset": "入门规则",
+    "games_per_pair": 400,
+    "seed": 40001,
+    "jobs": 12,
+    "elapsed_ms": 283445,
+    "pairs": [
+      {
+        "first": "t20_turtle",
+        "second": "t10_farmer",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 400,
+        "wins": 400,
+        "draws": 0,
+        "losses": 0,
+        "score_pct": 100.0
+      },
+      {
+        "first": "t20_turtle",
+        "second": "t11_rusher",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 400,
+        "wins": 381,
+        "draws": 0,
+        "losses": 19,
+        "score_pct": 95.25
+      },
+      {
+        "first": "t21_expander",
+        "second": "t10_farmer",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 400,
+        "wins": 400,
+        "draws": 0,
+        "losses": 0,
+        "score_pct": 100.0
+      },
+      {
+        "first": "t21_expander",
+        "second": "t11_rusher",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 400,
+        "wins": 230,
+        "draws": 0,
+        "losses": 170,
+        "score_pct": 57.5
+      },
+      {
+        "first": "t10_farmer",
+        "second": "t00_dummy",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 400,
+        "wins": 400,
+        "draws": 0,
+        "losses": 0,
+        "score_pct": 100.0
+      },
+      {
+        "first": "t10_farmer",
+        "second": "t01_random",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 400,
+        "wins": 400,
+        "draws": 0,
+        "losses": 0,
+        "score_pct": 100.0
+      },
+      {
+        "first": "t11_rusher",
+        "second": "t00_dummy",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 400,
+        "wins": 400,
+        "draws": 0,
+        "losses": 0,
+        "score_pct": 100.0
+      },
+      {
+        "first": "t11_rusher",
+        "second": "t01_random",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 400,
+        "wins": 397,
+        "draws": 0,
+        "losses": 3,
+        "score_pct": 99.25
+      },
+      {
+        "first": "t20_turtle",
+        "second": "t21_expander",
+        "group": "tiers",
+        "same_tier": true,
+        "games": 400,
+        "wins": 124,
+        "draws": 0,
+        "losses": 276,
+        "score_pct": 31.0
+      },
+      {
+        "first": "t10_farmer",
+        "second": "t11_rusher",
+        "group": "tiers",
+        "same_tier": true,
+        "games": 400,
+        "wins": 287,
+        "draws": 0,
+        "losses": 113,
+        "score_pct": 71.75
+      },
+      {
+        "first": "t00_dummy",
+        "second": "t01_random",
+        "group": "tiers",
+        "same_tier": true,
+        "games": 400,
+        "wins": 400,
+        "draws": 0,
+        "losses": 0,
+        "score_pct": 100.0
+      },
+      {
+        "first": "b0_balanced@full",
+        "second": "b0_balanced@simple",
+        "group": "kernels",
+        "same_tier": false,
+        "games": 400,
+        "wins": 232,
+        "draws": 0,
+        "losses": 168,
+        "score_pct": 58.0
+      },
+      {
+        "first": "b1_rush@full",
+        "second": "b1_rush@simple",
+        "group": "kernels",
+        "same_tier": false,
+        "games": 400,
+        "wins": 242,
+        "draws": 10,
+        "losses": 148,
+        "score_pct": 61.75
+      },
+      {
+        "first": "b3_hold@full",
+        "second": "b3_hold@simple",
+        "group": "kernels",
+        "same_tier": false,
+        "games": 400,
+        "wins": 228,
+        "draws": 0,
+        "losses": 172,
+        "score_pct": 57.0
+      },
+      {
+        "first": "b5_raid@full",
+        "second": "b5_raid@simple",
+        "group": "kernels",
+        "same_tier": false,
+        "games": 400,
+        "wins": 254,
+        "draws": 0,
+        "losses": 146,
+        "score_pct": 63.5
+      }
+    ],
+    "s1": [
+      {
+        "label": "难度 1 对难度 0",
+        "judged": true,
+        "games": 1600,
+        "score_pct": 99.8125,
+        "low_pct": 99.45015912069812,
+        "high_pct": 99.93621419696618,
+        "target_pct": 75.0,
+        "floor_pct": 65.0,
+        "passed": true
+      },
+      {
+        "label": "难度 2 对难度 1",
+        "judged": true,
+        "games": 1600,
+        "score_pct": 88.1875,
+        "low_pct": 86.51377577764995,
+        "high_pct": 89.67828707943019,
+        "target_pct": 75.0,
+        "floor_pct": 65.0,
+        "passed": true
+      }
+    ],
+    "s2": [
+      {
+        "label": "全部流派合并",
+        "judged": true,
+        "games": 1600,
+        "score_pct": 60.0625,
+        "low_pct": 57.641279721510955,
+        "high_pct": 62.43551589222046,
+        "target_pct": 70.0,
+        "floor_pct": 60.0,
+        "passed": false
+      },
+      {
+        "label": "b0_balanced 完整内核对简化内核",
+        "judged": false,
+        "games": 400,
+        "score_pct": 58.0,
+        "low_pct": 53.109484696715455,
+        "high_pct": 62.738313053689645,
+        "target_pct": 70.0,
+        "floor_pct": 60.0,
+        "passed": false
+      },
+      {
+        "label": "b1_rush 完整内核对简化内核",
+        "judged": false,
+        "games": 400,
+        "score_pct": 61.75,
+        "low_pct": 56.89683892522508,
+        "high_pct": 66.37961402068244,
+        "target_pct": 70.0,
+        "floor_pct": 60.0,
+        "passed": false
+      },
+      {
+        "label": "b3_hold 完整内核对简化内核",
+        "judged": false,
+        "games": 400,
+        "score_pct": 57.0,
+        "low_pct": 52.1043416119755,
+        "high_pct": 61.76248141962897,
+        "target_pct": 70.0,
+        "floor_pct": 60.0,
+        "passed": false
+      },
+      {
+        "label": "b5_raid 完整内核对简化内核",
+        "judged": false,
+        "games": 400,
+        "score_pct": 63.5,
+        "low_pct": 58.67430199020135,
+        "high_pct": 68.06885671360729,
+        "target_pct": 70.0,
+        "floor_pct": 60.0,
+        "passed": false
+      }
+    ],
+    "bots": [
+      {
+        "name": "t00_dummy",
+        "role": "难度 0",
+        "games": 1200,
+        "decisions": 5316710,
+        "average_us": 0.23,
+        "longest_us": 1210.2,
+        "commands": 0,
+        "rejected": 0,
+        "rejected_pct": 0.0,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "t01_random",
+        "role": "难度 0",
+        "games": 1200,
+        "decisions": 5873512,
+        "average_us": 2.363,
+        "longest_us": 1109.0,
+        "commands": 24481303,
+        "rejected": 0,
+        "rejected_pct": 0.0,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "t10_farmer",
+        "role": "难度 1",
+        "games": 2000,
+        "decisions": 9741970,
+        "average_us": 4.133,
+        "longest_us": 15252.2,
+        "commands": 282506,
+        "rejected": 307,
+        "rejected_pct": 0.10867025833079652,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "t11_rusher",
+        "role": "难度 1",
+        "games": 2000,
+        "decisions": 7183635,
+        "average_us": 1.848,
+        "longest_us": 4419.0,
+        "commands": 495866,
+        "rejected": 0,
+        "rejected_pct": 0.0,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "t20_turtle",
+        "role": "难度 2",
+        "games": 1200,
+        "decisions": 5091365,
+        "average_us": 8.558,
+        "longest_us": 4237.3,
+        "commands": 2101310,
+        "rejected": 182,
+        "rejected_pct": 0.008661263687889935,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "t21_expander",
+        "role": "难度 2",
+        "games": 1200,
+        "decisions": 3742578,
+        "average_us": 10.615,
+        "longest_us": 6033.8,
+        "commands": 316642,
+        "rejected": 507,
+        "rejected_pct": 0.16011773548676422,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b0_balanced@full",
+        "role": "流派基准 B0，完整内核",
+        "games": 400,
+        "decisions": 1453637,
+        "average_us": 14.737,
+        "longest_us": 3670.0,
+        "commands": 599422,
+        "rejected": 117,
+        "rejected_pct": 0.019518803113666165,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b0_balanced@simple",
+        "role": "流派基准 B0，简化内核",
+        "games": 400,
+        "decisions": 1453637,
+        "average_us": 14.171,
+        "longest_us": 3978.3,
+        "commands": 281892,
+        "rejected": 132,
+        "rejected_pct": 0.0468264441701077,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b1_rush@full",
+        "role": "流派基准 B1，完整内核",
+        "games": 400,
+        "decisions": 2287253,
+        "average_us": 6.197,
+        "longest_us": 3011.8,
+        "commands": 1378927,
+        "rejected": 16,
+        "rejected_pct": 0.0011603224826259838,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b1_rush@simple",
+        "role": "流派基准 B1，简化内核",
+        "games": 400,
+        "decisions": 2287253,
+        "average_us": 5.766,
+        "longest_us": 8231.8,
+        "commands": 736460,
+        "rejected": 29,
+        "rejected_pct": 0.003937756293620835,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b3_hold@full",
+        "role": "流派基准 B3，完整内核",
+        "games": 400,
+        "decisions": 1374930,
+        "average_us": 14.833,
+        "longest_us": 3818.4,
+        "commands": 1271325,
+        "rejected": 153,
+        "rejected_pct": 0.012034688218984131,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b3_hold@simple",
+        "role": "流派基准 B3，简化内核",
+        "games": 400,
+        "decisions": 1374930,
+        "average_us": 14.072,
+        "longest_us": 3226.8,
+        "commands": 765204,
+        "rejected": 152,
+        "rejected_pct": 0.019863983983356072,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b5_raid@full",
+        "role": "流派基准 B5，完整内核",
+        "games": 400,
+        "decisions": 2255015,
+        "average_us": 13.441,
+        "longest_us": 3052.5,
+        "commands": 1949383,
+        "rejected": 303,
+        "rejected_pct": 0.015543379623193595,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b5_raid@simple",
+        "role": "流派基准 B5，简化内核",
+        "games": 400,
+        "decisions": 2255015,
+        "average_us": 12.897,
+        "longest_us": 2829.8,
+        "commands": 1048384,
+        "rejected": 351,
+        "rejected_pct": 0.03348009889506135,
+        "rejected_ok": true,
+        "time_ok": true
+      }
+    ],
+    "games": []
+  },
+  "u1": {
+    "matchups": [
+      {
+        "first": [
+          [
+            "infantry",
+            30
+          ]
+        ],
+        "second": [
+          [
+            "raider",
+            20
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 50,
+        "second_wins": 0,
+        "draws": 0,
+        "first_score_pct": 100.0,
+        "first_value_left": 41156,
+        "second_value_left": 0,
+        "average_ms": 4966
+      },
+      {
+        "first": [
+          [
+            "infantry",
+            30
+          ]
+        ],
+        "second": [
+          [
+            "heavy",
+            10
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 33,
+        "second_wins": 17,
+        "draws": 0,
+        "first_score_pct": 66.0,
+        "first_value_left": 5250,
+        "second_value_left": 1836,
+        "average_ms": 53895
+      },
+      {
+        "first": [
+          [
+            "infantry",
+            30
+          ]
+        ],
+        "second": [
+          [
+            "siege",
+            8
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 0,
+        "second_wins": 50,
+        "draws": 0,
+        "first_score_pct": 0.0,
+        "first_value_left": 0,
+        "second_value_left": 10058,
+        "average_ms": 18582
+      },
+      {
+        "first": [
+          [
+            "raider",
+            20
+          ]
+        ],
+        "second": [
+          [
+            "heavy",
+            10
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 0,
+        "second_wins": 50,
+        "draws": 0,
+        "first_score_pct": 0.0,
+        "first_value_left": 0,
+        "second_value_left": 42494,
+        "average_ms": 10170
+      },
+      {
+        "first": [
+          [
+            "raider",
+            20
+          ]
+        ],
+        "second": [
+          [
+            "siege",
+            8
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 1,
+        "second_wins": 49,
+        "draws": 0,
+        "first_score_pct": 2.0,
+        "first_value_left": 21,
+        "second_value_left": 13465,
+        "average_ms": 14850
+      },
+      {
+        "first": [
+          [
+            "heavy",
+            10
+          ]
+        ],
+        "second": [
+          [
+            "siege",
+            8
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 0,
+        "second_wins": 50,
+        "draws": 0,
+        "first_score_pct": 0.0,
+        "first_value_left": 0,
+        "second_value_left": 20674,
+        "average_ms": 31430
+      }
+    ],
+    "edges": [
+      [
+        "infantry",
+        "raider"
+      ],
+      [
+        "infantry",
+        "heavy"
+      ],
+      [
+        "siege",
+        "infantry"
+      ],
+      [
+        "heavy",
+        "raider"
+      ],
+      [
+        "siege",
+        "raider"
+      ],
+      [
+        "siege",
+        "heavy"
+      ]
+    ],
+    "every_unit_has_both": false,
+    "none_dominates": false
+  },
+  "p1_buckets": {
+    "出生位 1": [
+      10000,
+      49.18
+    ],
+    "出生位 2": [
+      10000,
+      50.82
+    ],
+    "方位 东": [
+      2327,
+      48.345509239363984
+    ],
+    "方位 东北": [
+      2608,
+      51.39953987730061
+    ],
+    "方位 东南": [
+      2525,
+      49.62376237623762
+    ],
+    "方位 北": [
+      2543,
+      50.786472670074716
+    ],
+    "方位 南": [
+      2525,
+      48.53465346534654
+    ],
+    "方位 西": [
+      2306,
+      52.428447528187334
+    ],
+    "方位 西北": [
+      2534,
+      50.29597474348856
+    ],
+    "方位 西南": [
+      2632,
+      48.670212765957444
+    ]
+  },
+  "seeds": [
+    [
+      "流派矩阵",
+      1,
+      200
+    ],
+    [
+      "P1 镜像对局",
+      20001,
+      30000
+    ],
+    [
+      "陪练梯队",
+      40001,
+      40200
+    ],
+    [
+      "U1 场景",
+      1,
+      1
+    ],
+    [
+      "参数搜索",
+      100101,
+      200000
+    ],
+    [
+      "收敛检查",
+      200001,
+      204000
+    ]
+  ],
+  "skipped": [
+    [
+      "D1 到 D3",
+      "学说属于完整规则，引擎还没有实现"
+    ],
+    [
+      "N1",
+      "要先实现磁暴，疏网和密网的差别才有意义"
+    ],
+    [
+      "N2",
+      "夺取、超载、暗线属于完整规则，引擎还没有实现"
+    ],
+    [
+      "N3",
+      "磁暴还没有实现"
+    ],
+    [
+      "N4",
+      "定版档的指标，并且依赖六个机制"
+    ],
+    [
+      "S3、S4",
+      "要用《引擎实现说明》第 8 节的胜率估计，它还没有实现"
+    ],
+    [
+      "S6",
+      "定版档的指标，并且依赖六个机制"
+    ],
+    [
+      "P3 到 P6",
+      "定版档的指标"
+    ],
+    [
+      "B2、B4、B6 到 B9",
+      "基准组这一版只有 B0、B1、B3、B5（《数值调优标准》第 8 节第 2 步）"
+    ],
+    [
+      "完整规则",
+      "评估用入门规则：六个机制没有实现，第 5 节要求的完整规则这一版做不到"
+    ],
+    [
+      "保留集",
+      "保留集只在定版评估时使用"
+    ],
+    [
+      "漏洞搜索",
+      "定版档的工作"
+    ]
+  ]
+}

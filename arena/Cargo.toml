@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/snw-protocol", "crates/snw-geometry", "crates/snw-mapgen", "crates/snw-core", "crates/snw-bots", "crates/snw-viewer", "crates/snw-arena"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+snw-protocol = { path = "crates/snw-protocol" }
+snw-geometry = { path = "crates/snw-geometry" }
+snw-mapgen = { path = "crates/snw-mapgen" }
+snw-core = { path = "crates/snw-core" }
+snw-bots = { path = "crates/snw-bots" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+
+# Why: simulation and map tests replay whole matches; unoptimized builds make them minutes long.
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+lto = "fat"
+codegen-units = 1

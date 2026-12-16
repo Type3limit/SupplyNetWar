@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "end.schema.json",
+  "title": "end：结束消息（引擎 → 脚本）",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "end"
+    },
+    "reason": {
+      "enum": [
+        "core_kill",
+        "vp",
+        "time",
+        "eliminated"
+      ]
+    },
+    "tick": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "time_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "winner_team": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ranking": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "vp": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "net_worth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "eliminated_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "team",
+          "rank",
+          "vp",
+          "net_worth",
+          "eliminated_ms"
+        ]
+      }
+    },
+    "seed": {
+      "type": "string"
+    },
+    "map_generator_version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "reason",
+    "tick",
+    "time_ms"
+  ]
+}

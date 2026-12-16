@@ -1,0 +1,1253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "state.schema.json",
+  "title": "state：每个决策 tick 的局面（引擎 → 脚本）",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "state"
+    },
+    "tick": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "time_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "storm": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "next_change_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "active",
+        "next_change_ms"
+      ]
+    },
+    "me": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "team": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "energy": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "income": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "upkeep_due": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "next_upkeep_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "brownout": {
+          "type": "boolean"
+        },
+        "doctrine": {
+          "anyOf": [
+            {
+              "enum": [
+                "mobile",
+                "fortress",
+                "infiltration"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "research": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "doctrine": {
+                  "enum": [
+                    "mobile",
+                    "fortress",
+                    "infiltration"
+                  ]
+                },
+                "done": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "doctrine",
+                "done",
+                "total"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pop": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pop_cap": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cables": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "team",
+        "energy",
+        "income",
+        "upkeep_due",
+        "next_upkeep_ms",
+        "brownout",
+        "doctrine",
+        "research",
+        "pop",
+        "pop_cap",
+        "cables"
+      ]
+    },
+    "allies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "energy": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "brownout": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "energy",
+          "brownout"
+        ]
+      }
+    },
+    "teams": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "vp": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "eliminated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "vp",
+          "eliminated"
+        ]
+      }
+    },
+    "players": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "team": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "core_alive": {
+            "type": "boolean"
+          },
+          "doctrine": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mobile",
+                  "fortress",
+                  "infiltration"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "team",
+          "core_alive",
+          "doctrine"
+        ]
+      }
+    },
+    "structures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "type": {
+            "enum": [
+              "core",
+              "relay",
+              "extractor",
+              "hubstation",
+              "factory",
+              "turret",
+              "depot",
+              "battery",
+              "outpost",
+              "wall"
+            ]
+          },
+          "owner": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "team": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000,
+            "multipleOf": 1000
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000,
+            "multipleOf": 1000
+          },
+          "hp": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_hp": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "built": {
+            "type": "boolean"
+          },
+          "power": {
+            "enum": [
+              "grid",
+              "island",
+              "none"
+            ]
+          },
+          "status": {
+            "enum": [
+              "building",
+              "paralyzed",
+              "dark",
+              "rebooting",
+              "overheated",
+              "overdrive",
+              "island",
+              "online"
+            ]
+          },
+          "heat": {
+            "enum": [
+              "none",
+              "overdrive",
+              "overheated"
+            ]
+          },
+          "visible": {
+            "type": "boolean"
+          },
+          "seen_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "comp": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "done",
+              "total"
+            ]
+          },
+          "attack_cd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "charge": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_charge": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "timers": {
+            "type": "object",
+            "properties": {
+              "reboot": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "overdrive": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "overheat": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "paralysis": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "immunity": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": []
+          },
+          "training": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "infantry",
+                      "raider",
+                      "heavy",
+                      "siege",
+                      "truck",
+                      "pioneer"
+                    ]
+                  },
+                  "done": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "waiting": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "type",
+                  "done",
+                  "total",
+                  "waiting"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "owner",
+          "team",
+          "x",
+          "y",
+          "hp",
+          "max_hp",
+          "built",
+          "power",
+          "status",
+          "heat",
+          "visible",
+          "seen_ms"
+        ]
+      }
+    },
+    "units": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "type": {
+            "enum": [
+              "infantry",
+              "raider",
+              "heavy",
+              "siege",
+              "truck",
+              "pioneer"
+            ]
+          },
+          "owner": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "team": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000
+          },
+          "vx": {
+            "type": "integer"
+          },
+          "vy": {
+            "type": "integer"
+          },
+          "hp": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_hp": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "starved": {
+            "type": "boolean"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "capture",
+                      "hack"
+                    ]
+                  },
+                  "target": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "done": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "op",
+                  "target"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "move",
+                      "attack_move",
+                      "patrol",
+                      "attack",
+                      "follow",
+                      "hold",
+                      "capture",
+                      "hack"
+                    ]
+                  },
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512000
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512000
+                  },
+                  "target": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "from_x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512000
+                  },
+                  "from_y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512000
+                  }
+                },
+                "required": [
+                  "op"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queue": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "enum": [
+                    "move",
+                    "attack_move",
+                    "patrol",
+                    "attack",
+                    "follow",
+                    "hold",
+                    "capture",
+                    "hack"
+                  ]
+                },
+                "x": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512000
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512000
+                },
+                "target": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "from_x": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512000
+                },
+                "from_y": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512000
+                }
+              },
+              "required": [
+                "op"
+              ]
+            },
+            "maxItems": 16
+          },
+          "attack_cd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stance": {
+            "enum": [
+              "auto",
+              "passive"
+            ]
+          },
+          "rations": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_rations": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "cargo": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_cargo": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "owner",
+          "team",
+          "x",
+          "y",
+          "vx",
+          "vy",
+          "hp",
+          "max_hp",
+          "starved",
+          "channel"
+        ]
+      }
+    },
+    "cables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "owner": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "team": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "a": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "b": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "ax": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000,
+            "multipleOf": 1000
+          },
+          "ay": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000,
+            "multipleOf": 1000
+          },
+          "bx": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000,
+            "multipleOf": 1000
+          },
+          "by": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000,
+            "multipleOf": 1000
+          },
+          "built": {
+            "type": "boolean"
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "done",
+              "total"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "owner",
+          "team",
+          "a",
+          "b",
+          "ax",
+          "ay",
+          "bx",
+          "by",
+          "built"
+        ]
+      }
+    },
+    "ores": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000,
+            "multipleOf": 1000
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000,
+            "multipleOf": 1000
+          },
+          "reserve": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "reserve"
+        ]
+      }
+    },
+    "terrain_new": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 511
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 511
+          },
+          {
+            "type": "string",
+            "pattern": "^[.#~oH]+$",
+            "maxLength": 512
+          }
+        ],
+        "minItems": 3,
+        "maxItems": 3
+      }
+    },
+    "high_new": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 511
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 511
+          },
+          {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 512
+          }
+        ],
+        "minItems": 3,
+        "maxItems": 3
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "completed",
+              "trained",
+              "destroyed",
+              "captured",
+              "power_changed",
+              "hacked",
+              "channel_broken",
+              "storm_start",
+              "storm_end",
+              "doctrine_known",
+              "cable_found",
+              "brownout",
+              "core_lost",
+              "team_eliminated",
+              "research_done",
+              "flanked",
+              "damaged"
+            ]
+          },
+          "tick": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "enum": [
+              "unit",
+              "structure",
+              "site",
+              "cable"
+            ]
+          },
+          "entity_type": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000
+          },
+          "from": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "to": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "power": {
+            "enum": [
+              "grid",
+              "island",
+              "none"
+            ]
+          },
+          "by_player": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "op": {
+            "enum": [
+              "capture",
+              "hack"
+            ]
+          },
+          "player": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "team": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "doctrine": {
+            "enum": [
+              "mobile",
+              "fortress",
+              "infiltration"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "type",
+          "tick"
+        ]
+      }
+    },
+    "inbox": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sent_tick": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "signal": {
+            "enum": [
+              "attack",
+              "defend",
+              "help",
+              "need_energy",
+              "rally",
+              "custom"
+            ]
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "sent_tick",
+          "signal"
+        ]
+      }
+    },
+    "rejected": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": -1
+          },
+          "op": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "enum": [
+              "bad_format",
+              "unknown_op",
+              "feature_off",
+              "no_such_entity",
+              "not_owner",
+              "not_allowed",
+              "duplicate",
+              "limit",
+              "busy",
+              "not_ready",
+              "out_of_range",
+              "bad_terrain",
+              "no_anchor",
+              "no_energy",
+              "blocked"
+            ]
+          }
+        },
+        "required": [
+          "index",
+          "op",
+          "reason"
+        ]
+      }
+    },
+    "time": {
+      "type": "object",
+      "properties": {
+        "reserve_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeouts": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "reserve_ms",
+        "last_ms",
+        "timeouts"
+      ]
+    },
+    "field": {
+      "type": "object",
+      "properties": {
+        "zone": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512000
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512000
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "controller": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "starts_in_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remaining_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "signal_cd_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "repair_cd_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scan": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512000
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512000
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decoy": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512000
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512000
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 512000
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 512000
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          }
+        }
+      },
+      "required": [
+        "zone",
+        "controller",
+        "starts_in_ms",
+        "remaining_ms",
+        "signal_cd_ms",
+        "repair_cd_ms",
+        "scan",
+        "decoy",
+        "contacts"
+      ]
+    }
+  },
+  "required": [
+    "type",
+    "tick",
+    "time_ms",
+    "storm",
+    "me",
+    "allies",
+    "teams",
+    "players",
+    "structures",
+    "units",
+    "cables",
+    "ores",
+    "terrain_new",
+    "high_new",
+    "events",
+    "inbox",
+    "rejected",
+    "time"
+  ]
+}

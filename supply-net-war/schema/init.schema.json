@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "init.schema.json",
+  "title": "init：开局消息（引擎 → 脚本）",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "init"
+    },
+    "protocol_version": {
+      "type": "string"
+    },
+    "match_id": {
+      "type": "string"
+    },
+    "you": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "team": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "players": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "team": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id",
+          "team"
+        ]
+      },
+      "minItems": 2,
+      "maxItems": 8
+    },
+    "map": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 512
+        },
+        "terrain": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 511
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 511
+              },
+              {
+                "type": "string",
+                "pattern": "^[.#~oH]+$",
+                "maxLength": 512
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "high": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 511
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 511
+              },
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 512
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "hubs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 512000,
+                "multipleOf": 1000
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 512000,
+                "multipleOf": 1000
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          }
+        }
+      },
+      "required": [
+        "size",
+        "terrain",
+        "high",
+        "hubs"
+      ]
+    },
+    "cores": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "player": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000,
+            "multipleOf": 1000
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 512000,
+            "multipleOf": 1000
+          }
+        },
+        "required": [
+          "id",
+          "player",
+          "x",
+          "y"
+        ]
+      }
+    },
+    "storms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start_ms": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "end_ms": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "start_ms",
+          "end_ms"
+        ]
+      }
+    },
+    "vp_goal": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "max_time_ms": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "rules": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "type",
+    "protocol_version",
+    "match_id",
+    "you",
+    "team",
+    "players",
+    "map",
+    "cores",
+    "storms",
+    "vp_goal",
+    "max_time_ms",
+    "rules"
+  ]
+}

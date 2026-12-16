@@ -1,0 +1,107 @@
+{
+  "type": "state", "tick": 2401, "time_ms": 120000,
+  "storm": {"active": false, "next_change_ms": 172500},
+  "me": {
+    "id": 1, "team": 1, "energy": 212, "income": 7, "upkeep_due": 6, "next_upkeep_ms": 130000,
+    "brownout": false, "doctrine": null, "research": null, "pop": 6, "pop_cap": 200, "cables": 0
+  },
+  "allies": [],
+  "teams": [{"id": 1, "vp": 0, "eliminated": false}, {"id": 2, "vp": 36, "eliminated": false}],
+  "players": [
+    {"id": 1, "team": 1, "core_alive": true, "doctrine": null},
+    {"id": 2, "team": 2, "core_alive": true, "doctrine": null}
+  ],
+  "structures": [
+    {
+      "id": 483920117, "type": "core", "owner": 1, "team": 1, "x": 57000, "y": 199000, "hp": 1500,
+      "max_hp": 1500, "built": true, "power": "grid", "status": "online", "heat": "none", "visible": true,
+      "seen_ms": 120000, "comp": 1, "attack_cd": 0, "target": null, "training": null
+    },
+    {
+      "id": 1730044812, "type": "relay", "owner": 1, "team": 1, "x": 66000, "y": 187000, "hp": 80,
+      "max_hp": 80, "built": true, "power": "grid", "status": "online", "heat": "none", "visible": true,
+      "seen_ms": 120000, "comp": 1
+    },
+    {
+      "id": 96611270, "type": "extractor", "owner": 1, "team": 1, "x": 45000, "y": 189000, "hp": 120,
+      "max_hp": 120, "built": true, "power": "grid", "status": "online", "heat": "none", "visible": true,
+      "seen_ms": 120000, "comp": 1
+    },
+    {
+      "id": 2001948333, "type": "extractor", "owner": 1, "team": 1, "x": 70000, "y": 190000, "hp": 120,
+      "max_hp": 120, "built": true, "power": "grid", "status": "online", "heat": "none", "visible": true,
+      "seen_ms": 120000, "comp": 1
+    },
+    {
+      "id": 754190026, "type": "relay", "owner": 1, "team": 1, "x": 76000, "y": 176000, "hp": 8, "max_hp": 80,
+      "built": false, "power": "none", "status": "building", "heat": "none", "visible": true,
+      "seen_ms": 120000,
+      "progress": {"done": 2350, "total": 8000}
+    },
+    {
+      "id": 1163300492, "type": "relay", "owner": 2, "team": 2, "x": 150000, "y": 100000, "hp": 80,
+      "max_hp": 80, "built": true, "power": "grid", "status": "online", "heat": "none", "visible": false,
+      "seen_ms": 96000
+    }
+  ],
+  "units": [
+    {
+      "id": 1288405561, "type": "infantry", "owner": 1, "team": 1, "x": 75200, "y": 179200, "vx": 0, "vy": 0,
+      "hp": 60, "max_hp": 60, "starved": false, "channel": null,
+      "order": {"op": "attack", "target": 829915003},
+      "queue": [],
+      "attack_cd": 0, "stance": "auto", "rations": 57, "max_rations": 60
+    },
+    {
+      "id": 310077642, "type": "infantry", "owner": 1, "team": 1, "x": 73100, "y": 180900, "vx": 3660,
+      "vy": -3660, "hp": 60, "max_hp": 60, "starved": false, "channel": null,
+      "order": {"op": "attack_move", "x": 84000, "y": 170000},
+      "queue": [],
+      "attack_cd": 0, "stance": "auto", "rations": 60, "max_rations": 60
+    },
+    {
+      "id": 1902233410, "type": "infantry", "owner": 1, "team": 1, "x": 63500, "y": 192200, "vx": 0, "vy": 0,
+      "hp": 60, "max_hp": 60, "starved": false, "channel": null,
+      "order": {"op": "hold"},
+      "queue": [],
+      "attack_cd": 0, "stance": "auto", "rations": 60, "max_rations": 60
+    },
+    {
+      "id": 1544003217, "type": "infantry", "owner": 1, "team": 1, "x": 61750, "y": 194250, "vx": 0, "vy": 0,
+      "hp": 60, "max_hp": 60, "starved": false, "channel": null, "order": null,
+      "queue": [],
+      "attack_cd": 0, "stance": "auto", "rations": 60, "max_rations": 60
+    },
+    {
+      "id": 667120948, "type": "truck", "owner": 1, "team": 1, "x": 73500, "y": 183500, "vx": 0, "vy": 0,
+      "hp": 100, "max_hp": 100, "starved": false, "channel": null,
+      "order": {"op": "follow", "target": 1288405561},
+      "queue": [],
+      "cargo": 580, "max_cargo": 600
+    },
+    {
+      "id": 829915003, "type": "raider", "owner": 2, "team": 2, "x": 79400, "y": 175600, "vx": 8120,
+      "vy": -5820, "hp": 50, "max_hp": 50, "starved": false, "channel": null
+    }
+  ],
+  "cables": [],
+  "ores": [
+    {"x": 45000, "y": 189000, "reserve": 1296},
+    {"x": 70000, "y": 190000, "reserve": 1384},
+    {"x": 52000, "y": 214000, "reserve": 1650}
+  ],
+  "terrain_new": [[87, 162, "..##"], [87, 163, "...."]],
+  "high_new": [],
+  "events": [
+    {"type": "damaged", "tick": 2397, "id": 754190026, "amount": 12},
+    {"type": "trained", "tick": 2399, "id": 1544003217, "at": 483920117}
+  ],
+  "inbox": [],
+  "rejected": [{"index": 1, "op": "build", "reason": "no_anchor"}],
+  "time": {"reserve_ms": 29875, "last_ms": 14, "timeouts": 0},
+  "field": {
+    "zone": null, "controller": null, "starts_in_ms": 0, "remaining_ms": 0, "scan": null, "decoy": null,
+    "contacts": [],
+    "signal_cd_ms": 0, "repair_cd_ms": 0
+  }
+}

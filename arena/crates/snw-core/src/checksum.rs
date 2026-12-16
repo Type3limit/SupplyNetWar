@@ -1,0 +1,141 @@
+use crate::world::{Order, World};
+
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+struct Fnv(u64);
+
+impl Fnv {
+    fn bytes(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 ^= u64::from(*byte);
+            self.0 = self.0.wrapping_mul(FNV_PRIME);
+        }
+    }
+
+    fn number(&mut self, value: u32) {
+        self.bytes(&value.to_le_bytes());
+    }
+
+    fn signed(&mut self, value: i32) {
+        self.bytes(&value.to_le_bytes());
+    }
+
+    fn flag(&mut self, value: bool) {
+        self.bytes(&[u8::from(value)]);
+    }
+}
+
+fn order_code(order: Option<Order>) -> u32 {
+    match order {
+        None => 0,
+        Some(Order::Move { .. }) => 1,
+        Some(Order::AttackMove { .. }) => 2,
+        Some(Order::Patrol { .. }) => 3,
+        Some(Order::Attack { .. }) => 4,
+        Some(Order::Follow { .. }) => 5,
+        Some(Order::Hold) => 6,
+        Some(Order::Capture { .. }) => 7,
+    }
+}
+
+impl World {
+    // Why: 机制带来的字段只在对应开关打开时计入，入门规则的回放校验值和加入这些机制之前相同。
+    pub fn checksum(&self) -> u64 {
+        let mut hash = Fnv(FNV_OFFSET);
+        hash.number(self.tick);
+        for player in &self.players {
+            if self.rules.features.strategy {
+                hash.number(player.repair_ready_ms);
+                hash.flag(player.pulse.is_some());
+                if let Some(pulse) = player.pulse {
+                    hash.signed(pulse.at.x);
+                    hash.signed(pulse.at.y);
+                    hash.number(pulse.start);
+                    hash.flag(pulse.decoy);
+                }
+            }
+            hash.number(player.energy);
+            hash.number(player.income);
+            hash.flag(player.brownout);
+            hash.flag(player.core_alive);
+            hash.flag(player.eliminated);
+            if self.rules.movement.route_credit_per_tick > 0 {
+                hash.signed(player.route_credit);
+            }
+        }
+        for team in &self.teams {
+            hash.number(team.vp);
+            hash.number(team.eliminated_tick.unwrap_or(u32::MAX));
+        }
+        for structure in &self.structures {
+            for value in [
+                structure.id,
+                structure.kind.index() as u32,
+                structure.owner,
+                structure.hp,
+                structure.progress_ms,
+                structure.damage_taken,
+                structure.power.index() as u32,
+                structure.reboot_ms,
+                structure.attack_cd,
+                structure.charge,
+                structure.assigned.unwrap_or(0),
+                structure.engaged.unwrap_or(0),
+                structure.expose_ms,
+            ] {
+                hash.number(value);
+            }
+            hash.signed(structure.pos.x);
+            hash.signed(structure.pos.y);
+            hash.flag(structure.built);
+            if let Some(training) = structure.training {
+                hash.number(training.kind.index() as u32);
+                hash.number(training.unit_id);
+                hash.number(training.done_ms);
+                hash.flag(training.waiting);
+            }
+            if self.rules.features.overdrive {
+                hash.number(structure.overdrive_ms);
+                hash.number(structure.overheat_ms);
+            }
+        }
+        for unit in &self.units {
+            for value in [
+                unit.id,
+                unit.kind.index() as u32,
+                unit.owner,
+                unit.hp,
+                unit.rations,
+                unit.cargo,
+                unit.attack_cd,
+                unit.stance.index() as u32,
+                order_code(unit.order),
+                unit.queue.len() as u32,
+                unit.engaged.unwrap_or(0),
+                unit.stall_ms,
+                unit.expose_ms,
+            ] {
+                hash.number(value);
+            }
+            for value in [unit.pos.x, unit.pos.y, unit.rest.x, unit.rest.y] {
+                hash.signed(value);
+            }
+            hash.number(unit.abandoned.len() as u32);
+            for id in &unit.abandoned {
+                hash.number(*id);
+            }
+            if self.rules.features.capture {
+                let channel =
+                    unit.channel.map_or([0, 0, 0], |channel| [channel.target, channel.owner, channel.done_ms]);
+                for value in channel {
+                    hash.number(value);
+                }
+            }
+        }
+        for ore in &self.ores {
+            hash.number(ore.reserve);
+        }
+        hash.0
+    }
+}

@@ -1,0 +1,180 @@
+{
+  "rules_version": "2.0.0-draft.6",
+  "protocol_version": "2.0",
+  "ruleset": "full",
+  "note": "时长以毫秒计，长度以 1/1000 格计，建筑占地和地图边长以格计。",
+  "features": {
+    "capture": true,
+    "storm": true,
+    "overdrive": true,
+    "cable": true,
+    "doctrine": true,
+    "flank": true,
+    "strategy": true
+  },
+  "match": {
+    "min_players": 2,
+    "max_players": 8,
+    "tick_ms": 50,
+    "decision_ticks": 4,
+    "max_time_ms_by_players": {"2": 1200000, "3": 1200000, "4": 1200000, "5": 1800000, "6": 1800000, "7": 1800000, "8": 1800000},
+    "start_energy": 300,
+    "upkeep_period_ms": 10000,
+    "vp_goal_factor_by_teams": {"2": 600, "3": 600, "4": 600, "5": 600, "6": 600, "7": 600, "8": 600},
+    "pop_cap": 200
+  },
+  "map": {
+    "side_by_players": {"2": 256, "3": 320, "4": 368, "5": 400, "6": 448, "7": 480, "8": 512},
+    "hubs_per_player": 2,
+    "hubs_extra": 1,
+    "home_clear_radius": 20,
+    "home_ore_count": 3,
+    "outer_ore_per_player": 4,
+    "ore_reserve_min": 1200,
+    "ore_reserve_max": 2000,
+    "init_reveal_radius": 24,
+    "teammate_spawn_min": 48,
+    "teammate_spawn_max": 80,
+    "fairness_tolerance_pct": 15,
+    "wall_pct_min": 4,
+    "wall_pct_max": 14,
+    "river_count_min": 0,
+    "river_count_max": 2,
+    "ford_count_min": 2,
+    "ford_count_max": 3,
+    "hub_spread_pct_min": 40,
+    "hub_spread_pct_max": 90,
+    "high_hubs_per_player": 1,
+    "plateau_radius_min": 9,
+    "plateau_radius_max": 12,
+    "cliff_width": 2,
+    "ramp_count_min": 1,
+    "ramp_count_max": 2,
+    "ramp_width": 4
+  },
+  "economy": {
+    "core_income": 3,
+    "extractor_income": 2,
+    "hub_vp": 1,
+    "give_efficiency_pct": 90,
+    "brownout_attack_pct": 50
+  },
+  "network": {
+    "link_range": 16000,
+    "high_relay_link_range": 20000,
+    "build_range": 16000,
+    "reboot_ms": 8000,
+    "site_hp_pct": 25,
+    "island_drain": 1
+  },
+  "supply": {
+    "range": 12000,
+    "regen": 5,
+    "decay": 1,
+    "starved_speed_pct": 50,
+    "truck_range": 6000,
+    "truck_give": 5,
+    "truck_load": 20
+  },
+  "vision": {
+    "structure": 14000,
+    "dark_structure": 4000,
+    "site": 4000,
+    "starved_unit": 4000,
+    "high_ground_reveal_ms": 2000
+  },
+  "movement": {
+    "arrive_radius": 500,
+    "waypoint_radius": 2400,
+    "stuck_ms": 2000,
+    "queue_wait_ms": 5000,
+    "follow_range": 3000,
+    "max_queue": 16,
+    "river_speed_pct": 50,
+    "route_credit_per_tick": 16000,
+    "route_credit_cap": 64000
+  },
+  "combat": {
+    "min_damage": 1,
+    "acquire_extra": 4000,
+    "high_ground_range_bonus": 2000
+  },
+  "structures": {
+    "core": {"buildable": false, "terrain": "plain", "size": 8, "hp": 1500, "upkeep": 0, "attack": 12, "cooldown_ms": 500, "range": 13000, "min_range": 0, "trains": ["infantry", "truck"]},
+    "relay": {"buildable": true, "terrain": "plain", "size": 4, "cost": 30, "build_ms": 8000, "hp": 80, "upkeep": 1},
+    "extractor": {"buildable": true, "terrain": "ore", "size": 4, "cost": 50, "build_ms": 15000, "hp": 120, "upkeep": 0},
+    "hubstation": {"buildable": true, "terrain": "hub", "size": 6, "cost": 80, "build_ms": 25000, "hp": 200, "upkeep": 0},
+    "factory": {"buildable": true, "terrain": "plain", "size": 6, "cost": 105, "build_ms": 25000, "hp": 300, "upkeep": 2, "trains": ["infantry", "raider", "heavy", "siege", "truck", "pioneer"]},
+    "turret": {"buildable": true, "terrain": "plain", "size": 4, "cost": 70, "build_ms": 20000, "hp": 300, "upkeep": 2, "attack": 12, "cooldown_ms": 500, "range": 13000, "min_range": 0},
+    "depot": {"buildable": true, "terrain": "plain", "size": 4, "cost": 100, "build_ms": 25000, "hp": 200, "upkeep": 2, "charge_max": 300, "charge_rate": 2},
+    "battery": {"buildable": true, "terrain": "plain", "doctrine": "fortress", "size": 4, "cost": 140, "build_ms": 35000, "hp": 300, "upkeep": 3, "attack": 40, "cooldown_ms": 2000, "range": 26000, "min_range": 10000},
+    "outpost": {"buildable": false, "terrain": "plain", "doctrine": "mobile", "size": 4, "hp": 150, "upkeep": 2, "charge_max": 200, "charge_rate": 2},
+    "wall": {"buildable": true, "terrain": "plain", "size": 2, "cost": 15, "build_ms": 5000, "hp": 135, "upkeep": 0}
+  },
+  "units": {
+    "infantry": {"cost": 30, "train_ms": 14000, "pop": 1, "hp": 60, "armor": 0, "attack": 3, "cooldown_ms": 300, "range": 9000, "min_range": 0, "structure_damage_pct": 75, "speed": 5200, "radius": 500, "rations": 60, "upkeep": 1, "vision": 18000},
+    "raider": {"cost": 45, "train_ms": 14000, "pop": 1, "hp": 50, "armor": 0, "attack": 6, "cooldown_ms": 500, "range": 6000, "min_range": 0, "structure_damage_pct": 200, "speed": 10000, "radius": 700, "rations": 240, "upkeep": 1, "vision": 22000},
+    "heavy": {"cost": 90, "train_ms": 22000, "pop": 2, "hp": 300, "armor": 6, "attack": 42, "cooldown_ms": 2100, "range": 7000, "min_range": 0, "structure_damage_pct": 100, "speed": 4400, "radius": 1000, "rations": 50, "upkeep": 3, "vision": 18000},
+    "siege": {"cost": 110, "train_ms": 27000, "pop": 3, "hp": 90, "armor": 0, "attack": 56, "cooldown_ms": 3000, "range": 19000, "min_range": 7000, "structure_damage_pct": 165, "speed": 3800, "radius": 950, "rations": 55, "upkeep": 3, "vision": 18000},
+    "truck": {"cost": 60, "train_ms": 15000, "pop": 2, "hp": 100, "armor": 2, "speed": 6000, "radius": 800, "cargo": 600, "upkeep": 1, "vision": 18000},
+    "pioneer": {"doctrine": "mobile", "cost": 100, "train_ms": 25000, "pop": 2, "hp": 150, "armor": 0, "speed": 6000, "radius": 900, "upkeep": 2, "vision": 18000}
+  },
+  "capture": {
+    "channel_ms": 6000,
+    "range": 2000
+  },
+  "storm": {
+    "count": 9,
+    "interval_min_ms": 150000,
+    "interval_max_ms": 200000,
+    "durations_ms": [20000, 20000, 25000, 25000, 30000, 30000, 30000, 30000, 30000],
+    "link_range": 10000,
+    "vision_penalty": 4000,
+    "vision_min": 4000
+  },
+  "overdrive": {
+    "active_ms": 10000,
+    "overheat_ms": 20000,
+    "output_pct": {"extractor": 200, "hubstation": 200, "factory": 200, "turret": 125, "battery": 200},
+    "relay_link_range": 23000,
+    "overheat_relay_link_range": 10000,
+    "overheat_damage_pct": 150
+  },
+  "cable": {
+    "cost": 40,
+    "build_ms": 10000,
+    "upkeep": 1,
+    "max_range": 33000,
+    "max_per_player": 4,
+    "detect_range": 7000
+  },
+  "doctrine": {
+    "research_cost": 150,
+    "research_ms": 30000,
+    "mobile": {"rations_pct": 150, "truck_speed": 9000},
+    "fortress": {"structure_hp_pct": 125, "reboot_ms": 3000},
+    "infiltration": {"stealth_unit_range": 6000, "stealth_structure_range": 13000, "stealth_reveal_ms": 5000, "cable_detect_range": 10000, "hack_channel_ms": 5000, "hack_paralysis_ms": 15000, "hack_immunity_ms": 30000, "hack_range": 2000}
+  },
+  "flank": {
+    "damage_pct": 150,
+    "window_ms": 1000
+  },
+  "strategy": {
+    "period_ms": 180000, "notice_ms": 15000, "window_ms": 20000, "radius": 14000, "vp_per_second": 5,
+    "reserve_range": 22000, "repair_cost": 3, "repair_hp": 8, "repair_stock": 4, "repair_cooldown_ms": 5000,
+    "signal_cost": 6, "signal_cooldown_ms": 60000, "signal_ms": 12000, "scan_range": 30000, "contact_cell": 8000
+  },
+  "limits": {
+    "decision_ms": 100,
+    "reserve_ms": 30000,
+    "init_ms": 2000,
+    "exit_ms": 2000,
+    "memory_mb": 512,
+    "max_line_bytes": 262144,
+    "max_commands": 512,
+    "say_bytes": 256,
+    "memo_bytes": 200,
+    "max_marks": 8,
+    "mark_label_bytes": 32
+  }
+}

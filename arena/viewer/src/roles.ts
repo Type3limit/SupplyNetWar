@@ -1,0 +1,140 @@
+import { findIndex } from "./frame.js";
+import type { Scene } from "./scene.js";
+import { CODES, type Frame } from "./schema.js";
+
+const NAMES: Record<string, string> = {
+    core: "核心",
+    relay: "中继塔",
+    extractor: "采集站",
+    hubstation: "枢纽站",
+    factory: "兵工厂",
+    turret: "炮塔",
+    depot: "储能站",
+    battery: "重炮台",
+    outpost: "野战节点",
+    wall: "墙体",
+    infantry: "步兵",
+    raider: "游骑",
+    heavy: "重甲",
+    siege: "攻城炮",
+    truck: "补给车",
+    pioneer: "前进车",
+    grid: "在网",
+    island: "孤岛",
+    none: "无电",
+};
+
+const ORDER_NAME = ["待命", "移动", "攻击移动", "巡逻", "攻击", "跟随", "驻守"];
+
+export function named(identifier: string | undefined): string {
+    return identifier === undefined ? "?" : (NAMES[identifier] ?? identifier);
+}
+
+export function playerName(scene: Scene, id: number): string {
+    return scene.players.find((player) => player.id === id)?.name ?? `选手 ${id}`;
+}
+
+function cells(value: number | undefined): string {
+    return `${Number(((value ?? 0) / 1000).toFixed(2))} 格`;
+}
+
+function seconds(ms: number | undefined): string {
+    return `${Number(((ms ?? 0) / 1000).toFixed(2))} 秒`;
+}
+
+// Why: 作用里的数值取自场景里的 rules.json，规则改了说明跟着变（《引擎实现说明》8.6）。
+export function roleOf(scene: Scene, kind: string): string {
+    const rules = scene.rules;
+    const spec = rules.units[kind] ?? rules.structures[kind];
+    const weapon = `攻击 ${spec?.attack ?? 0}，每 ${seconds(spec?.cooldown_ms)}一次`;
+    switch (kind) {
+        case "core":
+            return `电网的源头，每秒产 ${rules.economy.core_income} 点能量，能训练步兵和补给车；${weapon}，射程 ${cells(spec?.range)}；被毁的选手出局`;
+        case "relay":
+            return `延伸电网：${cells(rules.network.link_range)}以内的本队建筑自动连线`;
+        case "extractor":
+            return `建在矿脉上，在网工作时每秒采 ${rules.economy.extractor_income} 点能量，采完为止`;
+        case "hubstation":
+            return `建在枢纽上，在网工作时每秒给队伍 ${rules.economy.hub_vp} 点胜利点`;
+        case "factory":
+            return `训练${(spec?.trains ?? []).map(named).join("、")}`;
+        case "turret":
+            return `自动攻击 ${cells(spec?.range)}以内的敌人，${weapon}`;
+        case "depot":
+            return `在网工作时每秒充 ${spec?.charge_rate ?? 0} 点电，最多 ${spec?.charge_max ?? 0} 点；和核心断开后给所在的孤岛供电`;
+        case "battery":
+            return `远程炮台，射程 ${cells(spec?.min_range)}到 ${cells(spec?.range)}，${weapon}`;
+        case "wall":
+            return "阻挡双方移动，可绕行或摧毁。远程攻击可越墙。";
+        case "outpost":
+            return `前进车展开而成，像储能站一样存电，可以作为建造的依托`;
+        case "infantry":
+            return `基础兵种，${weapon}，射程 ${cells(spec?.range)}，速度 ${cells(spec?.speed)}/秒`;
+        case "raider":
+            return `快速袭扰，速度 ${cells(spec?.speed)}/秒，打建筑的伤害是 ${spec?.structure_damage_pct ?? 100}%`;
+        case "heavy":
+            return `重甲，生命 ${spec?.hp ?? 0}，护甲 ${spec?.armor ?? 0}，${weapon}`;
+        case "siege":
+            return `攻城炮，射程 ${cells(spec?.min_range)}到 ${cells(spec?.range)}，${weapon}`;
+        case "truck":
+            return `在补给范围内装货，给 ${cells(rules.supply.truck_range)}以内缺口粮的友方单位送口粮`;
+        case "pioneer":
+            return `展开成野战节点`;
+        default:
+            return "";
+    }
+}
+
+export interface Description {
+    title: string;
+    owner: number;
+    role: string;
+    lines: string[];
+}
+
+export function describeObject(scene: Scene, frame: Frame, id: number): Description | undefined {
+    const unit = findIndex(frame.units.id, frame.units.rows, id);
+    if (unit >= 0) {
+        const u = frame.units;
+        const kind = scene.unit_kinds[u.kind[unit]!] ?? "";
+        const lines = [`生命 ${u.hp[unit]} / ${u.hp_max[unit]}`, `指令 ${ORDER_NAME[u.order[unit]!] ?? "?"}`];
+        lines.push(`碰撞半径 ${cells(scene.rules.units[kind]?.radius)}`);
+        if (u.rations_max[unit]! > 0) {
+            const starved = (u.state[unit]! & CODES.unit_state.starved) !== 0;
+            lines.push(`口粮 ${u.rations[unit]} / ${u.rations_max[unit]}${starved ? "（断粮）" : ""}`);
+        }
+        const cargo = scene.rules.units[kind]?.cargo ?? 0;
+        if (cargo > 0) {
+            lines.push(`货量 ${u.cargo[unit]} / ${cargo}`);
+        }
+        return { title: `${named(kind)} #${id}`, owner: u.owner[unit]!, role: roleOf(scene, kind), lines };
+    }
+    const structure = findIndex(frame.structures.id, frame.structures.rows, id);
+    if (structure < 0) {
+        return undefined;
+    }
+    const s = frame.structures;
+    const kind = scene.structure_kinds[s.kind[structure]!] ?? "";
+    const state = s.state[structure]!;
+    const built = (state & CODES.structure_state.built) !== 0;
+    const lines = [`生命 ${s.hp[structure]} / ${s.hp_max[structure]}`];
+    if (!built) {
+        lines.push(`施工 ${Math.round(s.progress[structure]! / 10)}%`);
+    } else if (kind === "wall") {
+        lines.push("无需供电");
+    } else {
+        const status = (state & CODES.structure_state.rebooting) !== 0 ? "，重启中" : (state & CODES.structure_state.working) !== 0 ? "，工作中" : "，不工作";
+        lines.push(`供电 ${named(scene.power_names[s.power[structure]!])}${status}`);
+    }
+    const charge = scene.rules.structures[kind]?.charge_max ?? 0;
+    if (built && charge > 0) {
+        lines.push(`电量 ${s.charge[structure]} / ${charge}`);
+    }
+    if (s.training[structure] !== CODES.no_training) {
+        lines.push(`训练 ${named(scene.unit_kinds[s.training[structure]!])} ${Math.round(s.training_progress[structure]! / 10)}%`);
+    }
+    if (s.cut[structure]! > 0) {
+        lines.push(`割点：被毁后 ${s.cut[structure]} 座建筑离网`);
+    }
+    return { title: `${named(kind)} #${id}${built ? "" : "（工地）"}`, owner: s.owner[structure]!, role: roleOf(scene, kind), lines };
+}

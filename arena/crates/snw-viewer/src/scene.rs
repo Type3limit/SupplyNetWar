@@ -1,0 +1,102 @@
+use serde_json::json;
+use snw_core::World;
+use snw_geometry::grid::{BitGrid, CELL};
+use snw_protocol::{Power, StructureKind, Terrain, UnitKind};
+
+use crate::frame::{NO_TRAINING, STRUCTURE, UNIT, flag, order_code, player_state, structure_state, unit_state, what};
+use crate::layout::{HEADER, sections};
+use crate::session::{KEYFRAME_TICKS, Replay};
+
+pub const FORMAT: u32 = 1;
+
+pub fn scene(replay: &Replay, world: &World, last_tick: u32) -> String {
+    let side = world.grid.side as usize;
+    let terrain: String = world.terrain.iter().map(|terrain| char::from(b'0' + terrain.index() as u8)).collect();
+    let high: String = (0..side * side).map(|cell| if world.high.get(cell) { '1' } else { '0' }).collect();
+    let names = |kinds: &[&'static str]| kinds.to_vec();
+    json!({
+        "format": FORMAT,
+        "rules": replay.header.rules,
+        "setup": replay.header.setup,
+        "result": replay.result,
+        "map": {
+            "label": world.map.label,
+            "side": side,
+            "cell": CELL,
+            "words_per_row": BitGrid::new(side).words_per_row(),
+            "terrain": terrain,
+            "high": high,
+            "ramp_cells": world.map.ramp_cells,
+            "ford_cells": world.map.ford_cells,
+            "terrain_names": names(&Terrain::ALL.iter().map(|kind| kind.name()).collect::<Vec<_>>()),
+            "ores": world.ores.iter().map(|ore| json!({ "x": ore.center.x, "y": ore.center.y, "half": ore.half, "reserve": ore.reserve })).collect::<Vec<_>>(),
+            "hubs": world.hubs.iter().map(|hub| json!({ "x": hub.x, "y": hub.y })).collect::<Vec<_>>(),
+        },
+        "players": world.players.iter().map(|player| json!({
+            "id": player.id,
+            "team": player.team,
+            "entrant": player.entrant,
+            "name": replay.header.entrants.get(player.entrant),
+        })).collect::<Vec<_>>(),
+        "teams": world.teams.iter().map(|team| json!({ "id": team.id, "members": team.members })).collect::<Vec<_>>(),
+        "unit_kinds": UnitKind::ALL.iter().map(|kind| kind.name()).collect::<Vec<_>>(),
+        "structure_kinds": StructureKind::ALL.iter().map(|kind| kind.name()).collect::<Vec<_>>(),
+        "power_names": Power::ALL.iter().map(|kind| kind.name()).collect::<Vec<_>>(),
+        "tick_ms": world.rules.game.tick_ms,
+        "decision_ticks": world.rules.game.decision_ticks,
+        "last_tick": last_tick,
+        "keyframe_ticks": KEYFRAME_TICKS,
+        "vp_goal": world.vp_goal,
+        "max_time_ms": world.max_time_ms,
+        "layout": { "header": HEADER, "sections": sections() },
+        "codes": codes(),
+    })
+    .to_string()
+}
+
+fn codes() -> serde_json::Value {
+    json!({
+        "class": { "unit": UNIT, "structure": STRUCTURE },
+        "no_training": NO_TRAINING,
+        "flag": { "start": flag::START, "over": flag::OVER },
+        "what": {
+            "appeared": what::APPEARED,
+            "vanished": what::VANISHED,
+            "completed": what::COMPLETED,
+            "captured": what::CAPTURED,
+            "power": what::POWER,
+        },
+        "unit_state": {
+            "moving": unit_state::MOVING,
+            "fired": unit_state::FIRED,
+            "starved": unit_state::STARVED,
+            "passive": unit_state::PASSIVE,
+            "hold": unit_state::HOLD,
+            "queued": unit_state::QUEUED,
+        },
+        "structure_state": {
+            "built": structure_state::BUILT,
+            "fired": structure_state::FIRED,
+            "working": structure_state::WORKING,
+            "rebooting": structure_state::REBOOTING,
+            "waiting": structure_state::WAITING,
+            "aiming": structure_state::AIMING,
+            "alert": structure_state::ALERT,
+        },
+        "player_state": {
+            "brownout": player_state::BROWNOUT,
+            "core_alive": player_state::CORE_ALIVE,
+            "eliminated": player_state::ELIMINATED,
+        },
+        "order": {
+            "none": order_code::NONE,
+            "move": order_code::MOVE,
+            "attack_move": order_code::ATTACK_MOVE,
+            "patrol": order_code::PATROL,
+            "attack": order_code::ATTACK,
+            "follow": order_code::FOLLOW,
+            "hold": order_code::HOLD,
+            "capture": order_code::CAPTURE,
+        },
+    })
+}
