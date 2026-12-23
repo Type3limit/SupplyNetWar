@@ -33,9 +33,16 @@ export function supplyRadius(view: View, index: number): number {
     if (!visibleTo(s.seen[index]!, s.owner[index]!, scene, perspective)) return 0;
     if (scene.structure_kinds[s.kind[index]!] === "supply_station") {
         if (perspective !== 0 && scene.teamOf.get(s.owner[index]!) !== perspective) return 0;
-        return s.charge[index]! > 0 ? scene.rules.engineering?.station_range ?? 0 : 0;
+        const bonus = scene.upgrade_names?.[s.upgrade?.[index]! - 1] === "radius" ? scene.rules.tactics?.station_bonus ?? 0 : 0;
+        return s.charge[index]! > 0 ? (scene.rules.engineering?.station_range ?? 0) + bonus : 0;
     }
     return (s.state[index]! & CODES.structure_state.working) !== 0 ? scene.rules.supply.range : 0;
+}
+
+// 第 row 枚导弹飞了多少秒。
+export function airborneSeconds(view: View, row: number): number {
+    const { rules, ticksPerSecond } = view.scene;
+    return ((rules.strike?.flight_ms ?? 0) - view.next.strikes.left_ms[row]!) / 1000 - (1 - view.alpha) / ticksPerSecond;
 }
 
 export interface Pick {
@@ -46,11 +53,13 @@ export interface Pick {
 
 export interface Renderer {
     mount(host: HTMLElement, scene: Scene): void;
-    draw(view: View): void;
+    draw(view: View, frameTime: number): void;
     lens?(lens: Lens): void;
     pick(x: number, y: number): Pick;
     ground(camera: Camera, x: number, y: number): [number, number];
     project(camera: Camera, x: number, y: number): [number, number];
+    // 从南往北斜着看，这一点不被山和树林挡住要抬到的俯角；2D 没有遮挡，不提供。
+    tilt?(x: number, y: number): number;
     resize(width: number, height: number, ratio: number): void;
     dispose(): void;
 }
@@ -79,9 +88,9 @@ export function isRendererName(name: string): name is RendererName {
     return Object.hasOwn(RENDERERS, name);
 }
 
-export async function loadRenderer(name: RendererName, options: RendererOptions): Promise<Renderer> {
-    const module = (await import(RENDERERS[name].module)) as { create(options: RendererOptions): Renderer | Promise<Renderer> };
-    return module.create(options);
+export async function loadRenderer(name: RendererName, options: RendererOptions, scene: Scene): Promise<Renderer> {
+    const module = (await import(RENDERERS[name].module)) as { create(options: RendererOptions, scene: Scene): Renderer | Promise<Renderer> };
+    return module.create(options, scene);
 }
 
 export function visibleTo(seen: number, owner: number, scene: Scene, perspective: number): boolean {
@@ -89,6 +98,10 @@ export function visibleTo(seen: number, owner: number, scene: Scene, perspective
         return true;
     }
     return scene.teamOf.get(owner) === perspective || (seen & (1 << (perspective - 1))) !== 0;
+}
+
+export function visibleUnit(u: Frame["units"], i: number, scene: Scene, perspective: number): boolean {
+    return u.order[i] !== CODES.order.sheltered && visibleTo(u.seen[i]!, u.owner[i]!, scene, perspective);
 }
 
 export function pointVisible(view: View, x: number, y: number): boolean {
@@ -125,7 +138,7 @@ export function pickAt(view: View, x: number, y: number, minimum: number): numbe
     let best = 0;
     let bestDistance = Infinity;
     for (let index = 0; index < units.rows; index += 1) {
-        if (units.order[index] === CODES.order.sheltered || !visibleTo(units.seen[index]!, units.owner[index]!, scene, view.perspective)) {
+        if (!visibleUnit(units, index, scene, view.perspective)) {
             continue;
         }
         const distance = Math.hypot(view.units.x[index]! - x, view.units.y[index]! - y);

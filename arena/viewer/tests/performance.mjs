@@ -101,6 +101,8 @@ async function measureGame(browser, dir, game) {
         for (const mode of ["overview", "director", "cinema"]) {
             await page.click(...at);
             await page.waitFor("!window.snwPlayer.state().waiting", 15000, "跳转完成");
+            // 播放一开始导播就是打开的，量全图时先回到全图。
+            if (mode === "overview") await click(page, "#fit");
             if (mode === "director") {
                 for (const selector of ["#layer-supply", "#layer-network", "#director"]) await click(page, selector);
             }

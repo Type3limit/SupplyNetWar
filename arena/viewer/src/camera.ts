@@ -4,10 +4,12 @@ export interface Camera {
     span: number;
 }
 
+// rise 是电影视角里画面中心离地抬高的格数，拍天上的东西时用。
 export interface Lens {
     cinematic: boolean;
     bearing: number;
     elevation: number;
+    rise: number;
 }
 
 export const CINEMA_ELEVATION = (15 * Math.PI) / 180;

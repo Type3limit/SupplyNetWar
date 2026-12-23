@@ -1,7 +1,11 @@
-import { Mesh, type BufferGeometry } from "three";
-import { APPROACH, BANK, DECK, DROP, deckLevel, type Crossing } from "./deck.js";
+import { Mesh, type BufferGeometry, type Material, type Object3D } from "three";
+import { CODES } from "../schema.js";
+import { APPROACH, BANK, DECK, DROP, deckLevel, ruleSpan, type Crossing } from "./deck.js";
 import type { GroundUniforms } from "./ground.js";
+import { hash, LEVEL } from "./heights.js";
 import { Builder, linear, shade } from "./kit.js";
+import { P, type Model } from "./parts.js";
+import type { Scans } from "./scans.js";
 import { railDepth } from "./screening.js";
 import { FINISH, weathered } from "./weathering.js";
 
@@ -52,9 +56,7 @@ function truss(m: Builder, reach: number, z: number): void {
     }
 }
 
-function railing(m: Builder, crossing: Crossing, z: number, timber: boolean): void {
-    const { half } = crossing;
-    const reach = half - APPROACH;
+function parapet(m: Builder, reach: number, z: number, timber: boolean): void {
     const top = DECK + 0.047;
     m.finish(1, 1, timber ? FINISH.timber : FINISH.metal).paint(timber ? OAK : IRON);
     m.block(0, DECK - 0.23, z, reach * 2, 0.26, 0.16);
@@ -70,6 +72,11 @@ function railing(m: Builder, crossing: Crossing, z: number, timber: boolean): vo
         }
         for (const relative of [0.17, 0.52]) m.paint(PLANK).block(0, top + relative, z, 2 * reach, 0.087, 0.103);
     }
+}
+
+function posts(m: Builder, crossing: Crossing, z: number, timber: boolean): void {
+    const { half } = crossing;
+    const reach = half - APPROACH;
     for (const sign of [-1, 1]) {
         const x = sign * (reach + 0.15);
         m.paint(STONE).finish(1, 1, FINISH.masonry).block(x, -0.88, z, 0.47, 1.48, 0.454);
@@ -94,7 +101,7 @@ function apron(m: Builder, b: Crossing, sign: number): void {
     m.triangle([u, 0, -v], [foot, -DROP, -v], [u, -DROP, -v - sign * BANK]);
 }
 
-function shoulder(m: Builder, b: Crossing, sign: number, timber: boolean): void {
+function shoulder(m: Builder, b: Crossing, sign: number, timber: boolean, broken: boolean): void {
     const end = b.half - APPROACH;
     const z = sign * b.width;
     const toe = sign * (b.width + BANK);
@@ -108,6 +115,7 @@ function shoulder(m: Builder, b: Crossing, sign: number, timber: boolean): void 
         if (i === 2) continue;
         m.quad([a, low, z], [a, low - DROP, toe], [c, high - DROP, toe], [c, high, z]);
     }
+    if (broken) return;
     const arches = end > 2.86 ? 2 : 1;
     const span = end * 2 / arches;
     for (let bay = 0; bay < arches; bay++) {
@@ -127,27 +135,72 @@ function shoulder(m: Builder, b: Crossing, sign: number, timber: boolean): void 
     }
 }
 
-export function bridgeGeometry(b: Crossing): BufferGeometry {
+// 桥塌以后桥头挑出来的一截：长短不一的断木板和垂进水里的钢梁。
+function stump(m: Builder, reach: number, width: number, sign: number): void {
+    const planks = 9;
+    for (let k = 0; k < planks; k++) {
+        const z = width * ((2 * k + 1) / planks - 1);
+        const length = 0.16 + 0.85 * hash(k + 5 * sign, 41);
+        m.at(sign * reach, DECK - 0.125, z, 0).tilt(sign * 0.21 * hash(k, 43));
+        m.finish(0, 1, FINISH.deck).paint(shade(PLANK, 0.62 + 0.3 * hash(k, 47)));
+        m.block(-sign * length / 2, 0, 0, length, 0.115, 2 * width / planks - 0.025).pop().pop();
+    }
+    m.finish(0, 1, FINISH.metal);
+    for (const v of [-0.94, -0.3, 0.3, 0.94]) {
+        const length = 0.8 + 1.1 * hash(Math.round(v * 10) + sign, 53);
+        const bend = [sign * (reach - length * 0.55), DECK - 0.3, v * width];
+        m.paint(BEAM).beam([sign * reach, DECK - 0.18, v * width], bend, 0.17, 4);
+        m.paint(RUST).beam(bend, [sign * (reach - length), -0.42 - 0.6 * hash(Math.round(v * 10), 59), v * width * 0.93], 0.15, 4);
+    }
+}
+
+// 引桥、桥台和护坡，立在岸上，施工和塌掉以后都在。
+function landing(m: Builder, b: Crossing, sign: number, timber: boolean, arched: boolean): void {
+    const { half, width } = b;
+    const x = sign * (half - APPROACH);
+    const a = Math.min(x, sign * half);
+    const c = Math.max(x, sign * half);
+    m.finish(0, 1, FINISH.deck).paint(PLANK);
+    segment(m, a, c, deckLevel(b, a), deckLevel(b, c), 0, 2 * width, 0.128);
+    m.finish(0, 1, FINISH.masonry).paint(STONE);
+    segment(m, a, c, deckLevel(b, a) - 0.11, deckLevel(b, c) - 0.11, 0, 2 * width - 0.08, 0.9);
+    pier(m, x, width, timber);
+    posts(m, b, sign * (width + 0.009), timber);
+    shoulder(m, b, sign, timber, !arched);
+    apron(m, b, sign);
+    m.finish(0, 1, FINISH.metal).paint(IRON).block(x, DECK - 0.02, 0, 0.084, 0.032, width * 2);
+}
+
+// 施工时撑在河里的临时木架。
+function falsework(m: Builder, reach: number, width: number): void {
+    const top = DECK - 0.4;
+    m.finish(0, 1, FINISH.timber);
+    for (const x of [-0.58 * reach, 0, 0.58 * reach]) {
+        for (const v of [-1.06, -0.36, 0.36, 1.06]) m.paint(OAK).block(x, LEVEL.river, v * width, 0.15, top - LEVEL.river, 0.15);
+        m.paint(PLANK).block(x, top, 0, 0.21, 0.13, 2.5 * width);
+        for (const sign of [-1, 1]) m.paint(shade(OAK, 0.82)).beam([x + 0.09, LEVEL.river + 0.12, sign * width], [x + 0.09, top, sign * 0.1 * width], 0.09, 4);
+    }
+}
+
+// whole 是完好的桥，stumps 是塌了以后留在两岸的残桩，span 是塌下来的那一段桥面。
+type Part = "whole" | "stumps" | "span";
+
+export function bridgeGeometry(b: Crossing, part: Part): BufferGeometry {
     const { half, width } = b;
     const m = new Builder();
     const reach = half - APPROACH;
     const timber = width < 1.7 || half < 4.54;
-    m.finish(0, 1, FINISH.deck).paint(timber ? PLANK : shade(PLANK, 0.92));
-    m.block(0, DECK - 0.125, 0, reach * 2, 0.125, width * 2);
-    for (const sign of [-1, 1]) {
-        const x = sign * reach;
-        const a = Math.min(x, sign * half);
-        const c = Math.max(x, sign * half);
-        m.finish(0, 1, FINISH.deck).paint(PLANK);
-        segment(m, a, c, deckLevel(b, a), deckLevel(b, c), 0, 2 * width, 0.128);
-        m.finish(0, 1, FINISH.masonry).paint(STONE);
-        segment(m, a, c, deckLevel(b, a) - 0.11, deckLevel(b, c) - 0.11, 0, 2 * width - 0.08, 0.9);
-        pier(m, x, width, timber);
-        railing(m, b, sign * (width + 0.009), timber);
-        shoulder(m, b, sign, timber);
-        apron(m, b, sign);
-        m.finish(0, 1, FINISH.metal).paint(IRON).block(x, DECK - 0.02, 0, 0.084, 0.032, width * 2);
+    const broken = part === "stumps";
+    if (!broken) {
+        m.finish(0, 1, FINISH.deck).paint(timber ? PLANK : shade(PLANK, 0.92));
+        m.block(0, DECK - 0.125, 0, reach * 2, 0.125, width * 2);
+        for (const sign of [-1, 1]) parapet(m, reach, sign * (width + 0.009), timber);
     }
+    if (part !== "span") for (const sign of [-1, 1]) {
+        landing(m, b, sign, timber, !broken);
+        if (broken) stump(m, reach, width, sign);
+    }
+    if (broken) return m.build();
     m.finish(0, 1, timber ? FINISH.timber : FINISH.metal);
     for (const v of [-0.8, -0.3, 0.3, 0.8]) m.paint(timber ? OAK : BEAM).block(0, DECK - 0.275, width * v, 2 * reach, 0.18, 0.162);
     const ties = Math.ceil(reach * 2.2);
@@ -159,17 +212,84 @@ export function bridgeGeometry(b: Crossing): BufferGeometry {
     return m.build();
 }
 
-export function bridges(crossings: readonly Crossing[], uniforms: GroundUniforms): Mesh[] {
-    if (!crossings.length) return [];
-    const material = weathered(uniforms, false, false);
-    const depth = railDepth(uniforms);
-    return crossings.map(b => {
-        const mesh = new Mesh(bridgeGeometry(b), material);
-        mesh.position.set(b.x, 0, b.z);
-        mesh.rotation.y = -Math.atan2(b.dz, b.dx);
-        mesh.customDepthMaterial = depth;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        return mesh;
-    });
+export function bridgeYaw(deck: number): number {
+    return deck === CODES.deck.down ? -Math.PI / 2 : 0;
+}
+
+// Why: 桥能炸能修（规则 5.5）：每个桥位的完好和塌掉两种样子第一次用到时各建一个网格，之后只开关显示。
+export class Bridges {
+    private readonly material: Material;
+    private readonly depth: Material;
+    private readonly meshes = new Map<string, Mesh>();
+
+    constructor(private readonly parent: Object3D, uniforms: GroundUniforms, facades: Scans | undefined) {
+        this.material = weathered(uniforms, facades, false, false);
+        this.depth = railDepth(uniforms);
+    }
+
+    begin(): void {
+        for (const mesh of this.meshes.values()) mesh.visible = false;
+    }
+
+    show(b: Crossing, broken: boolean): void {
+        const key = `${b.x},${b.z},${b.dx},${broken}`;
+        let mesh = this.meshes.get(key);
+        if (mesh === undefined) {
+            mesh = new Mesh(bridgeGeometry(b, broken ? "stumps" : "whole"), this.material);
+            mesh.position.set(b.x, 0, b.z);
+            mesh.rotation.y = -Math.atan2(b.dz, b.dx);
+            mesh.customDepthMaterial = this.depth;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            this.meshes.set(key, mesh);
+            this.parent.add(mesh);
+        }
+        mesh.visible = true;
+    }
+}
+
+const BOARD = 0.32;
+
+// Why: 架桥要十几秒（规则 5.5），要看得出铺到哪儿了：先有引桥和木架，钢梁从两岸往中间伸，桥板跟在后面铺，合龙以后才装桁架。
+function siteGeometry(b: Crossing, laid: number): BufferGeometry {
+    const m = new Builder();
+    const reach = b.half - APPROACH;
+    const steel = reach * Math.min(1, 1.6 * laid);
+    const planks = reach * Math.min(1, Math.max(0, 1.6 * laid - 0.35));
+    for (const sign of [-1, 1]) {
+        landing(m, b, sign, false, false);
+        if (steel > 0) {
+            m.finish(0, 1, FINISH.metal);
+            for (const v of [-0.8, -0.3, 0.3, 0.8]) m.paint(BEAM).block(sign * (reach - steel / 2), DECK - 0.275, b.width * v, steel, 0.18, 0.162);
+        }
+        m.finish(0, 1, FINISH.deck);
+        for (let u = BOARD / 2; u < planks; u += BOARD) {
+            m.paint(shade(PLANK, 0.74 + 0.3 * hash(Math.round(9 * u), sign + 67))).block(sign * (reach - u), DECK - 0.125, 0, BOARD - 0.03, 0.125, b.width * 2);
+        }
+        if (laid === 1) parapet(m, reach, sign * (b.width + 0.009), false);
+    }
+    falsework(m, reach, b.width);
+    return m.build();
+}
+
+// Why: 施工、情报里的桥和塌下来的桥面用实体造型画。造型的零点在河床上，碎块落到河底时高度对得上。
+export function bridgeModel(fallen: boolean): Model {
+    return standing(bridgeGeometry(ruleSpan(0, 0, 0), fallen ? "span" : "whole"));
+}
+
+export const BRIDGE_STEPS = 8;
+
+export function bridgeSite(step: number): Model {
+    return standing(siteGeometry(ruleSpan(0, 0, 0), step / (BRIDGE_STEPS - 1)));
+}
+
+function standing(geometry: BufferGeometry): Model {
+    geometry.translate(0, -LEVEL.river, 0);
+    const finish = geometry.getAttribute("finish");
+    for (let i = 0; i < finish.count; i++) {
+        const kind = finish.getZ(i);
+        const surface = kind === FINISH.metal ? P.dark : kind === FINISH.masonry ? P.concrete : P.crate;
+        finish.setXYZ(i, surface.metal, surface.rough, 0);
+    }
+    return { pieces: [{ geometry, motion: "fixed", tint: "body", pivot: [0, 0, 0], rate: 0 }], height: 2.1, anchor: 1.2 };
 }

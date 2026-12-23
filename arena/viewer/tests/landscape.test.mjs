@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { MeshBasicMaterial, Object3D, PerspectiveCamera, Raycaster, Vector3 } from "three";
+import { Frustum, Matrix4, MeshBasicMaterial, Object3D, PerspectiveCamera, Raycaster, Vector3 } from "three";
 import { distDir, recordMatch, removeDir, requireDist, tempDir } from "./support.mjs";
 
 requireDist();
@@ -14,7 +14,7 @@ const { visibleTo } = await import("../dist/renderer.js");
 const { GROUND, LEVEL, heightsOf, groundAt, bedAt, submerged } = await import("../dist/scene3d/heights.js");
 const { Surface, seasonOf } = await import("../dist/scene3d/surface.js");
 const { terrainMesh } = await import("../dist/scene3d/terrain.js");
-const { bridges } = await import("../dist/scene3d/bridges.js");
+const { Bridges } = await import("../dist/scene3d/bridges.js");
 const { FINISH } = await import("../dist/scene3d/weathering.js");
 const { deckLevel, onDeck } = await import("../dist/scene3d/deck.js");
 const { hitGround, place } = await import("../dist/scene3d/rig.js");
@@ -24,6 +24,8 @@ const { Screening } = await import("../dist/scene3d/screening.js");
 const { settlements, tileSettlements } = await import("../dist/scene3d/settlements.js");
 const { LandscapeTiles } = await import("../dist/scene3d/tiles.js");
 const { landscape } = await import("../dist/scene3d/environment.js");
+const { ramparts } = await import("../dist/scene3d/cliffs.js");
+const { homeKey } = await import("../dist/scene3d/rural.js");
 
 const dir = tempDir("landscape");
 after(() => removeDir(dir));
@@ -51,7 +53,7 @@ after(() => {
     uniforms.fowMap.value.dispose();
 });
 
-test("可破坏的树木和民居仅使用回放实体，房屋位置和地表道路使用同一份坐标", async () => {
+test("可破坏的树木和民居仅使用回放实体，每栋民居的门朝着村里的街", async () => {
     const current = await game(2, false);
     const { engine, scene, surface } = current;
     try {
@@ -75,9 +77,18 @@ test("可破坏的树木和民居仅使用回放实体，房屋位置和地表�
         assert.equal(trees, scene.players.length * scene.rules.map.trees_per_player);
         assert.equal(houses.length, scene.players.length * scene.rules.map.houses_per_player);
         assert.deepEqual(scene.map.houses, houses);
-        assert.equal(surface.trees.length, 0);
-        assert.equal(surface.rural.lots.length, 0);
-        for (const point of houses) assert.ok(surface.distanceToRoad(point.x / scene.map.cell, point.y / scene.map.cell) < 1);
+        // 不能砍的树只长在走不过去的山上，不能驻守的房子一栋也不画。
+        for (const tree of surface.trees) assert.equal(surface.heights.kinds[Math.floor(tree.z) * surface.heights.side + Math.floor(tree.x)], GROUND.rock);
+        for (const lot of surface.rural.lots) assert.ok(!["apartment", "cottage", "house", "barn", "mill", "silo"].includes(lot.site), lot.site);
+        const sites = new Set();
+        for (const point of houses) {
+            const [x, z] = [point.x / scene.map.cell, point.y / scene.map.cell];
+            const home = surface.rural.homes.get(homeKey(x, z));
+            assert.deepEqual([home.x, home.z], [x, z]);
+            assert.ok(surface.distanceToRoad(x + 5.5 * Math.sin(home.yaw), z + 5.5 * Math.cos(home.yaw)) < 2, `(${x}, ${z}) 的民居门前没有路`);
+            sites.add(home.site);
+        }
+        assert.ok(sites.size > 1, "民居不止一种样子");
     } finally {
         surface.dispose();
     }
@@ -111,6 +122,7 @@ test("旧版有河和无河地图按公开地形生成村落与林地，重复�
             assert.ok(land.rural.mask.some((value, k) => k % 4 === 1 && value > 200));
             for (const tree of land.trees) {
                 const k = Math.floor(tree.z) * land.heights.side + Math.floor(tree.x);
+                if (land.heights.kinds[k] === GROUND.rock) continue;
                 assert.equal(land.heights.kinds[k], GROUND.low);
                 assert.ok(land.distanceToRoad(tree.x, tree.z) >= 1.92);
                 assert.equal(land.rural.reserved[k], 0);
@@ -133,7 +145,10 @@ test("旧版有河和无河地图按公开地形生成村落与林地，重复�
 });
 
 test("桥梁中线仅经过低地和浅滩，桥面几何、拾取和单位高度一致，保留可涉水的浅滩", () => {
-    const deck = bridges(surface.bridges, uniforms);
+    const parent = new Object3D();
+    const built = new Bridges(parent, uniforms, undefined);
+    for (const b of surface.bridges) built.show(b, false);
+    const deck = parent.children;
     const ray = new Raycaster();
     const origin = new Vector3();
     const down = new Vector3(0, -1, 0);
@@ -182,7 +197,7 @@ test("渲染地貌沿用原有地形网格，山丘与道路采样落在网格�
     const land = terrainMesh(scene, heights, material);
     const outer = landscape(heights, material);
     const group = new Object3D();
-    const houses = settlements(heights, surface, uniforms);
+    const houses = settlements(heights, surface, uniforms, undefined);
     group.add(...houses.values());
     const tiles = new LandscapeTiles(land, outer);
     tileSettlements(tiles, houses);
@@ -209,7 +224,7 @@ test("渲染地貌沿用原有地形网格，山丘与道路采样落在网格�
         const move = span => {
             const view = { x: mill.x * scene.map.cell, y: mill.z * scene.map.cell, span: span * scene.map.cell };
             place(camera, view, scene.map.cell, { width: 1280, height: 720 }, heights,
-                { cinematic: false, bearing: 0, elevation: 0.4 }, undefined);
+                { cinematic: false, bearing: 0, elevation: 0.4, rise: 0 }, undefined, 0);
             tiles.update(camera, 1255);
             return group.children.map(mesh => mesh.instanceMatrix.array.slice(0, mesh.count * 16));
         };
@@ -229,6 +244,76 @@ test("渲染地貌沿用原有地形网格，山丘与道路采样落在网格�
         for (const mesh of [land, original, outer]) mesh.geometry.dispose();
         material.dispose();
     }
+});
+
+test("地形按分块裁剪后，从各个方向看过去，画面里的三角面一个不少", () => {
+    const material = new MeshBasicMaterial();
+    const land = terrainMesh(scene, heights, material);
+    const outer = landscape(heights, material);
+    const { index } = land.geometry;
+    const points = land.geometry.getAttribute("position");
+    const whole = index.array.slice();
+    const tiles = new LandscapeTiles(land, outer);
+    const camera = new PerspectiveCamera();
+    const frustum = new Frustum();
+    const corner = new Vector3();
+    const center = new Vector3();
+    const cell = scene.map.cell;
+    const key = (indices, i) => indices[i] * points.count + indices[i + 1];
+    try {
+        // 焦点逐格扫过一整块（32 格），总有几次画面边上只露出某一块的一小条。
+        for (let step = 0; step < 32; step++) {
+            const [x, z] = [84 + step, 100 + step];
+            for (const bearing of [0, 1.5, 3]) {
+                place(camera, { x: x * cell, y: z * cell, span: 24 * cell }, cell, { width: 1280, height: 720 }, heights, { cinematic: true, bearing, elevation: 0.9, rise: 0 }, undefined, 0);
+                tiles.update(camera, 1255);
+                frustum.setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+                const drawn = new Set();
+                for (let i = 0; i < land.geometry.drawRange.count; i += 3) drawn.add(key(index.array, i));
+                assert.ok(drawn.size < whole.length / 6, "大部分地形在画面外，应当被裁掉");
+                let missing = 0;
+                for (let i = 0; i < whole.length; i += 3) {
+                    center.set(0, 0, 0);
+                    for (let j = 0; j < 3; j++) center.add(corner.fromBufferAttribute(points, whole[i + j]));
+                    if (frustum.containsPoint(center.divideScalar(3)) && !drawn.has(key(whole, i))) missing++;
+                }
+                assert.equal(missing, 0, `焦点 (${x}, ${z})，方位 ${bearing}`);
+            }
+        }
+    } finally {
+        land.geometry.dispose();
+        outer.geometry.dispose();
+        material.dispose();
+    }
+});
+
+test("崖壁上岩块开口的边埋在山体里，岩墙再窄也不悬在外面", () => {
+    const { crags } = JSON.parse(readFileSync(join(distDir, "models/rocks.json"), "utf8"));
+    const middle = new Vector3();
+    let bare = 0;
+    let total = 0;
+    ramparts(heights, crags.length).forEach((places, shape) => {
+        const { position, index } = crags[shape].near;
+        // 只属于一个三角形的边就是开口；贴图接缝两边的顶点位置相同，按位置认。
+        const edges = new Map();
+        for (let i = 0; i < index.length; i += 3) {
+            for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+                const ends = [index[i + a], index[i + b]].map(k => position.slice(3 * k, 3 * k + 3));
+                const key = ends.map(String).sort().join(" ");
+                edges.set(key, edges.has(key) ? undefined : ends.map(p => new Vector3(...p)));
+            }
+        }
+        for (const ends of edges.values()) {
+            if (ends === undefined) continue;
+            for (const matrix of places) {
+                middle.addVectors(...ends).multiplyScalar(0.5).applyMatrix4(matrix);
+                total++;
+                if (middle.y > groundAt(heights, middle.x, middle.z) + 0.06) bare++;
+            }
+        }
+    });
+    assert.ok(total > 5000, `只有 ${total} 条开口边`);
+    assert.ok(bare / total < 0.15, `${bare}/${total} 条开口边露在地面以上`);
 });
 
 test("切换视角时隐藏建筑不触发景物淡出，同一画面不会重复上传遮挡贴图", () => {

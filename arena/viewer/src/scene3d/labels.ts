@@ -1,8 +1,10 @@
 import { css, playerColor, type Rgb } from "../palette.js";
 import { OUTAGE, type Power } from "../power.js";
 import { SETTLE_TICKS } from "../pulses.js";
+import { notices } from "../notices.js";
 import { eachRecent, pointVisible, visibleTo, type View } from "../renderer.js";
-import { CODES } from "../schema.js";
+import { playerName } from "../roles.js";
+import { hubRate } from "../scene.js";
 
 const RISE_TICKS = 30;
 const DETAIL_PIXELS = 18;
@@ -92,8 +94,12 @@ export class Labels {
             const point = probe.at(structures.x[index]!, structures.y[index]!, probe.top(index) + 1);
             if (point !== undefined) {
                 bases.push({ x: structures.x[index]!, y: structures.y[index]!, px: point[0], py: point[1] });
-                this.tag(context, scene.players.find((player) => player.id === owner)?.name ?? `选手 ${owner}`, point[0], point[1], css(playerColor(scene, owner), 1), true);
+                this.tag(context, playerName(scene, owner), point[0], point[1], css(playerColor(scene, owner), 1), true);
             }
+        }
+        for (const notice of notices(view)) {
+            const point = probe.at(notice.x, notice.y, notice.row < 0 ? 0 : probe.top(notice.row) + 1);
+            if (point !== undefined) this.tag(context, notice.text, point[0], point[1], css(notice.color, 1), notice.row < 0);
         }
         for (const [player, marks] of view.notes.marks) {
             for (const mark of marks) {
@@ -106,16 +112,14 @@ export class Labels {
         }
         context.font = "bold 13px system-ui, sans-serif";
         const hub = scene.structure_kinds.indexOf("hubstation");
-        const grid = scene.power_names.indexOf("grid");
-        const points = scene.rules.economy.hub_vp;
         eachRecent(view, RISE_TICKS, (frame, age) => {
             if (frame.tick % SETTLE_TICKS !== 0) {
                 return;
             }
             const s = frame.structures;
             for (let index = 0; index < s.rows; index += 1) {
-                const working = (s.state[index]! & CODES.structure_state.working) !== 0;
-                if (s.kind[index] !== hub || !working || s.power[index] !== grid || !visibleTo(s.seen[index]!, s.owner[index]!, scene, view.perspective)) {
+                const points = hubRate(scene, frame, index);
+                if (s.kind[index] !== hub || !points || !visibleTo(s.seen[index]!, s.owner[index]!, scene, view.perspective)) {
                     continue;
                 }
                 const point = probe.at(s.x[index]!, s.y[index]!, 4.6);

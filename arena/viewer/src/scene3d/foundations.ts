@@ -1,6 +1,7 @@
 import { DataTexture, LinearFilter, RedFormat } from "three";
 import { visibleTo, type View } from "../renderer.js";
 import { pose, type Actors, type Pose, type Tints } from "./actors.js";
+import { ruleSpan } from "./deck.js";
 import { groundAt, type Heights } from "./heights.js";
 import { coat, Maker, P, type Model } from "./parts.js";
 
@@ -75,9 +76,26 @@ export class Foundations {
             if (!visibleTo(rows.seen[i]!, rows.owner[i]!, scene, perspective)) continue;
             const kind = scene.structure_kinds[rows.kind[i]!];
             if (kind === "tree" || kind === "house") continue;
+            if (kind === "bridge") {
+                // Why: 工兵在长着芦苇的河岸上架的新桥，引桥底下要清干净；地图原有的桥位生成时就留空了。
+                if (!scene.map.bridges.some(({ x, y }) => x === rows.x[i] && y === rows.y[i])) this.lane(rows.x[i]! * unit, rows.y[i]! * unit, rows.deck[i]!);
+                continue;
+            }
             this.stamp(rows.x[i]! * unit, rows.y[i]! * unit, rows.half[i]! * unit, kind === "factory", kind === "relay");
         }
         this.map.needsUpdate = true;
+    }
+
+    private lane(x: number, z: number, deck: number): void {
+        const { width, pixels } = this;
+        const span = ruleSpan(x, z, deck);
+        const [halfX, halfZ] = span.dx ? [span.half * 2, span.width * 2] : [span.width * 2, span.half * 2];
+        for (let j = Math.max(0, Math.floor(z - halfZ - 2)); j < Math.min(width, z + halfZ + 2); j++) {
+            for (let i = Math.max(0, Math.floor(x - halfX - 2)); i < Math.min(width, x + halfX + 2); i++) {
+                const edge = Math.max(Math.abs(i + 0.5 - x) - halfX, Math.abs(j + 0.5 - z) - halfZ, 0);
+                if (edge < 2) pixels[j * width + i] = Math.max(pixels[j * width + i]!, Math.round(255 * (1 - edge / 2)));
+            }
+        }
     }
 
     private stamp(x: number, z: number, half: number, factory: boolean, relay: boolean): void {

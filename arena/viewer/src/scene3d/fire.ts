@@ -18,6 +18,7 @@ export class FireEffects {
         private readonly cinders: Cinders,
         private readonly smoke: Puffs,
         private readonly flames: Flames,
+        private readonly fires: Flames,
         private readonly glows: Glows,
         private readonly lights: Flashes,
     ) {}
@@ -78,14 +79,53 @@ export class FireEffects {
         }
     }
 
-    exhaust(seed: number, x: number, y: number, z: number, t: number, heavy: boolean, lift: number): void {
-        const size = heavy ? 0.64 : 0.246;
-        const u = t / (heavy ? 0.51 : 0.3);
+    flash(seed: number, x: number, y: number, z: number, angle: number, heavy: boolean, t: number, lift: number): void {
+        const salt = hash(seed, 749);
+        const fade = 1 - t / ((heavy ? 0.095 : 0.058) * (0.74 + 0.56 * salt));
+        if (fade <= 0) return;
+        const size = (heavy ? 0.474 : 0.17) * (0.68 + 0.61 * hash(seed, 771));
+        const c = Math.cos(angle);
+        const s = Math.sin(angle);
+        const reach = size * (0.69 + salt * 0.71) * (1.17 - 0.56 * fade);
+        const heat = Math.sqrt(fade);
+        this.cinders.add(x + c * reach, y, z + s * reach, c * reach, 0, s * reach, size * 0.16, 1.32, 1.57 * heat, salt);
+        if (heavy) this.flames.add(x + c * reach, y, z + s * reach, size * 0.69, fade, salt, t * 5.2, lift);
+        const twist = hash(seed, 772) * TAU;
+        const rays = heavy ? 7 : 3;
+        for (let i = 0; i < rays; i++) {
+            const a = twist + i * TAU / rays;
+            const r = size * (0.143 + 0.36 * hash(seed, 804 + i));
+            const d = reach * (0.37 + 0.72 * hash(seed, 799 + i));
+            const dx = c * d + r * Math.cos(a) * s;
+            const dz = s * d - r * Math.cos(a) * c;
+            const dy = r * Math.sin(a);
+            this.cinders.add(x + dx, y + dy, z + dz, dx, dy, dz, size * 0.053, 1.24 * heat, 0.81 * fade, salt);
+        }
+    }
+
+    exhaust(seed: number, x: number, y: number, z: number, angle: number, heavy: boolean, t: number, lift: number): void {
+        const size = (heavy ? 0.67 : 0.24) * (0.77 + 0.42 * hash(seed, 749));
+        const u = t / (heavy ? 0.71 : 0.44);
         if (u >= 1) return;
-        const drift = size * (0.1 + 0.71 * u) * (hash(seed, 45) - 0.5);
-        const h = size * (0.057 + 0.61 * u);
-        this.smoke.add(x + drift + t * 0.54, y + h, z - t * 0.72, size * (0.27 + 0.89 * Math.sqrt(u)), ASH, 0.45 * (1 - u), hash(seed, 42), u * 1.21, Math.max(0, 1.17 - u * 4), lift + h);
-        if (u < 0.31) this.flames.add(x, y, z, size * 0.794, 1.45 * (1 - u / 0.31), hash(seed, 41), u, lift);
+        const c = Math.cos(angle);
+        const s = Math.sin(angle);
+        const drift = (1 - Math.exp(-8.7 * t)) * size;
+        const reach = 0.61 + 0.59 * hash(seed, 723);
+        const wind = t * u;
+        const count = heavy ? 5 : 3;
+        for (let k = 0; k < count; k++) {
+            const salt = hash(seed, k + 761);
+            const fraction = k / (count - 1);
+            const d = drift * (0.26 + reach * fraction);
+            const side = drift * (salt - 0.5) * (0.46 + u);
+            const h = size * (0.064 + u * (0.43 + salt * 0.59)) + 0.041 * Math.sin(9.2 * u + k) * u;
+            const dx = x + d * c - side * s + wind * 0.54;
+            const dz = z + d * s + side * c - wind * 0.72;
+            const r = size * (0.21 + 0.16 * fraction + 0.71 * Math.sqrt(u));
+            const light = Math.max(0, 1.24 - u * 6.7);
+            const alpha = (heavy ? 0.52 : 0.31) * (1 - u) * saturate(12 * u);
+            this.smoke.add(dx, y + h, dz, r, salt < 0.44 ? ASH : VAPOR, alpha, salt, u * 1.43, light, lift + h);
+        }
     }
 
     damage(seed: number, x: number, y: number, z: number, size: number, lift: number, severity: number, seconds: number): void {
@@ -102,7 +142,7 @@ export class FireEffects {
         }
         if (heat <= 0) return;
         const flicker = 0.86 + 0.14 * Math.sin(17 * seconds + seed);
-        this.flames.add(x, y + size * 0.28, z, size * flicker, heat * 0.94, hash(seed, 94), 2.17 * seconds, lift + size * 0.28);
+        this.fires.add(x, y + size * 0.28, z, size * flicker, heat * 0.94, hash(seed, 94), 2.17 * seconds, lift + size * 0.28);
         this.lights.add(x, y - 0.25, z, size * heat * flicker, FIRE);
     }
 

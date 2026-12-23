@@ -1,5 +1,5 @@
 import { reliefOf, type Relief } from "./relief.js";
-import { checkCodes, checkLayout, CODES, FORMAT, type Layout } from "./schema.js";
+import { checkCodes, checkLayout, CODES, FORMAT, type Frame, type Layout } from "./schema.js";
 
 export interface Point {
     x: number;
@@ -43,19 +43,26 @@ export interface KindSpec {
     charge_rate?: number;
     trains?: string[];
     doctrine?: string;
+    mobility?: "foot" | "vehicle" | "air";
+    anti_air?: boolean;
+    air_only?: boolean;
 }
 
 export interface RulesData {
+    tactics?: { relay_bonus: number; train_pct: number; cost_pct: number; cooldown_pct: number; impact_pct: number; reboot_pct: number; occupy_ms: number; occupy_radius: number; occupy_pct: number; recover_ms: number; recover_radius: number; watch_radius: number; detect_radius: number; stock_bonus: number; station_bonus: number; fort_slots: number; cover_damage_pct: number; yield_pct: number; reserve_pct: number; island_pct: number };
     engineering?: { build_range: number; clear_range: number; fort_capacity: number; fort_damage_pct: number; station_range: number; station_capacity: number; unload_rate: number };
     features?: { strategy?: boolean };
+    strike?: { charge_ms: number; cost: number; flight_ms: number; radius: number; damage: number; intercept?: { hp: number; window_ms: number } };
+    facilities?: { range: number; claim_ms: number; plant_income: number; radar_vision: number };
+    overdrive?: { output_pct: { hubstation?: number } };
     strategy?: { period_ms: number; notice_ms: number; window_ms: number; radius: number; reserve_range: number; vp_per_second: number };
     units: Record<string, KindSpec>;
     structures: Record<string, KindSpec>;
     network: { link_range: number; build_range: number };
-    economy: { core_income: number; extractor_income: number; hub_vp: number };
+    economy: { core_income: number; extractor_income: number; hub_vp: number; hub_worth?: { late_ms: number; late_pct: number } };
     supply: { range: number; regen: number; decay: number; truck_range: number; truck_give: number; truck_load: number };
-    combat: { acquire_extra: number };
-    map: { cliff_width: number; garrison_capacity?: number; evacuate_hp_pct?: number; garrison_range_bonus?: number };
+    combat: { acquire_extra: number; suppress?: { radius: number; pct: number }; core_loss?: { hp: number; window_ms: number } };
+    map: { cliff_width: number; garrison_capacity?: number; evacuate_hp_pct?: number; garrison_range_bonus?: number; bridges?: { deck_width: number } };
 }
 
 export interface SceneData {
@@ -74,14 +81,19 @@ export interface SceneData {
         ford_cells: number[];
         terrain_names: string[];
         ores: OreInfo[];
-        hubs: Point[];
+        hubs: (Point & { worth: number })[];
         houses?: Point[];
+        trees?: Point[];
+        bridges: (Point & { deck: number })[];
+        facilities: (Point & { kind: string })[];
     };
+    storms: { start_ms: number; end_ms: number }[];
     players: PlayerInfo[];
     teams: TeamInfo[];
     unit_kinds: string[];
     structure_kinds: string[];
     power_names: string[];
+    upgrade_names: string[];
     tick_ms: number;
     decision_ticks: number;
     last_tick: number;
@@ -100,20 +112,49 @@ export interface Scene extends SceneData {
     teamOf: Map<number, number>;
 }
 
-export function objectiveAt(scene: Scene, time: number): { at: Point; active: boolean; seconds: number; radius: number; rate: number } | undefined {
+// 枢纽此刻的产分百分比：中央的高、台地上的低，到了后期都加成。
+export function hubWorth(scene: Scene, tick: number, x: number, y: number): number {
+    const base = scene.map.hubs.find((hub) => hub.x === x && hub.y === y)?.worth ?? 100;
+    const late = scene.rules.economy.hub_worth;
+    return late !== undefined && tick * scene.tick_ms >= late.late_ms ? Math.floor(base * late.late_pct / 100) : base;
+}
+
+export function hubRate(scene: Scene, frame: Frame, index: number): number {
+    const s = frame.structures;
+    if ((s.state[index]! & CODES.structure_state.working) === 0) return 0;
+    const t = scene.rules.tactics;
+    const branch = scene.upgrade_names?.[s.upgrade?.[index]! - 1];
+    const base = scene.rules.economy.hub_vp * hubWorth(scene, frame.tick, s.x[index]!, s.y[index]!) / 100;
+    if (scene.power_names[s.power[index]!] === "grid") {
+        const active = (s.state[index]! & CODES.structure_state.overdrive) !== 0;
+        const output = active ? scene.rules.overdrive?.output_pct.hubstation ?? 100 : 100;
+        if (!t) return Math.floor(base * output / 100);
+        return base * (branch === "yield" ? Math.floor(output * t.yield_pct / 100) : output) / 100;
+    }
+    if (!t || !s.emergency_seconds[index] || scene.power_names[s.power[index]!] !== "island") return 0;
+    return base * (branch === "reserve" ? t.reserve_pct : t.island_pct) / 100;
+}
+
+export function objectiveAt(scene: Scene, frame: Frame | undefined) {
+    const row = frame?.objectives;
     const rules = scene.rules.strategy;
-    if (!scene.rules.features?.strategy || !rules || scene.map.hubs.length === 0) return undefined;
-    const now = Math.floor(time) * scene.tick_ms;
-    const phase = now % rules.period_ms;
-    const round = Math.floor(now / rules.period_ms);
-    const active = round > 0 && phase < rules.window_ms;
-    const left = (active ? rules.window_ms : rules.period_ms) - phase;
-    if (!active && (left > rules.notice_ms || now + left >= scene.max_time_ms)) return undefined;
-    const center = scene.extent / 2;
-    const distance = (p: Point) => (p.x - center) ** 2 + (p.y - center) ** 2;
-    const order = scene.map.hubs.slice().sort((a, b) => distance(a) - distance(b) || a.y - b.y || a.x - b.x);
-    const at = order[(active ? round - 1 : round) % order.length]!;
-    return { at, active, seconds: Math.ceil(left / 1000), radius: rules.radius, rate: rules.vp_per_second };
+    if (!rules || !row?.rows) return undefined;
+    const active = row.starts_in_ms[0] === 0;
+    const left = active ? row.remaining_ms[0]! : row.starts_in_ms[0]!;
+    return {
+        at: { x: row.x[0]!, y: row.y[0]! }, active, seconds: Math.ceil(left / 1000),
+        radius: rules.radius, rate: rules.vp_per_second * row.reward_pct[0]! / 100,
+        decisive: row.decisive[0] === 1, controller: row.controller[0]!,
+    };
+}
+
+// 正在进行的磁暴，或者 notice 秒以内要来的那一次。
+export function stormAt(scene: Scene, tick: number, notice: number): { active: boolean; seconds: number } | undefined {
+    const now = tick * scene.tick_ms;
+    const storm = scene.storms.find((span) => now < span.end_ms);
+    if (storm === undefined || now < storm.start_ms - notice * 1000) return undefined;
+    const active = now >= storm.start_ms;
+    return { active, seconds: Math.ceil(((active ? storm.end_ms : storm.start_ms) - now) / 1000) };
 }
 
 export function parseScene(text: string): Scene {

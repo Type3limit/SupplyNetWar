@@ -2,7 +2,7 @@ import type { FeedItem, TeamSample, TimelineMarker } from "./messages.js";
 import { css, playerColor, teamColor, type Rgb } from "./palette.js";
 import { visibleTo } from "./renderer.js";
 import { describeObject, named, playerName, type Description } from "./roles.js";
-import { paletteKey, type Scene } from "./scene.js";
+import { hubRate, hubWorth, objectiveAt, paletteKey, type Scene } from "./scene.js";
 import { CODES, type Frame } from "./schema.js";
 import type { Notes } from "./store.js";
 import type { TimelineState } from "./timeline.js";
@@ -18,6 +18,7 @@ const MARKER_COLOR: Record<TimelineMarker["kind"], string> = {
     outage: "#8fa3bf",
     core: "#f07167",
     eliminated: "#ffffff",
+    strike: "#ffe066",
 };
 
 export const MARKER_LABEL: Record<TimelineMarker["kind"], string> = {
@@ -25,9 +26,10 @@ export const MARKER_LABEL: Record<TimelineMarker["kind"], string> = {
     outage: "大面积断电",
     core: "核心被毁",
     eliminated: "出局",
+    strike: "导弹落地",
 };
 
-function ink([r, g, b]: Rgb): string {
+export function ink([r, g, b]: Rgb): string {
     return css([r * 0.82 + 0.18, g * 0.80 + 0.20, b * 0.78 + 0.22], 1);
 }
 
@@ -58,11 +60,10 @@ export function drawTimeline(canvas: HTMLCanvasElement, scene: Scene, timeline: 
     const height = canvas.clientHeight;
     const last = Math.max(scene.last_tick, 1);
     const x = (tick: number): number => (tick / last) * width;
-    context.fillStyle = "#0d151c";
-    context.fillRect(0, 0, width, height);
-    context.fillStyle = "#121d27";
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = "rgb(150 184 214 / 7%)";
     context.fillRect(0, 0, x(timeline.scouted), height);
-    context.fillStyle = "#192936";
+    context.fillStyle = "rgb(150 184 214 / 11%)";
     context.fillRect(0, 0, x(time), height);
     context.strokeStyle = "#253441";
     context.fillStyle = "#93aaba";
@@ -215,6 +216,14 @@ export class Minimap {
                 context.stroke();
             }
         }
+        const objective = objectiveAt(this.scene, frame);
+        if (objective) {
+            context.strokeStyle = objective.active ? "#ffc45e" : "#63ccff";
+            context.lineWidth = 2;
+            context.beginPath();
+            context.arc(objective.at.x * scale, objective.at.y * scale, objective.radius * scale, 0, Math.PI * 2);
+            context.stroke();
+        }
         const units = frame.units;
         for (let index = 0; index < units.rows; index += 1) {
             if (units.order[index] === CODES.order.sheltered || !visibleTo(units.seen[index]!, units.owner[index]!, this.scene, perspective)) {
@@ -240,7 +249,7 @@ export class Minimap {
     }
 }
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, text: string, className: string): HTMLElementTagNameMap[K] {
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text: string, className: string): HTMLElementTagNameMap[K] {
     const node = document.createElement(tag);
     node.textContent = text;
     if (className !== "") {
@@ -258,7 +267,7 @@ function meter(fraction: number, color: string): HTMLElement {
     return outer;
 }
 
-function swatch(color: string, className: string): HTMLElement {
+export function swatch(color: string, className: string): HTMLElement {
     const node = element("span", "", className);
     node.style.background = color;
     return node;
@@ -283,21 +292,25 @@ function countAtOrBefore(list: readonly { tick: number }[], tick: number): numbe
     return low;
 }
 
-// Why: 只按工作中的在网枢纽站算每秒得分和到门槛的预计时刻，晚于时间上限时写明达不到（《引擎实现说明》8.6 的比分）。
 function race(scene: Scene, frame: Frame, row: number): string {
     const team = frame.teams.id[row]!;
     const vp = frame.teams.vp[row]!;
     const hub = scene.structure_kinds.indexOf("hubstation");
-    const grid = scene.power_names.indexOf("grid");
     const s = frame.structures;
-    let hubs = 0;
-    for (let index = 0; index < s.rows; index += 1) {
-        const working = (s.state[index]! & CODES.structure_state.working) !== 0;
-        if (s.kind[index] === hub && working && s.power[index] === grid && scene.teamOf.get(s.owner[index]!) === team) {
-            hubs += 1;
+    const t = scene.rules.tactics;
+    const objective = objectiveAt(scene, frame);
+    let points = objective?.controller === team && objective.active ? objective.rate : 0;
+    for (let i = 0; i < s.rows; i++) {
+        if (s.kind[i] === hub && scene.teamOf.get(s.owner[i]!) === team) points += hubRate(scene, frame, i);
+    }
+    if (t) {
+        const o = frame.occupations;
+        for (let i = 0; i < o.rows; i++) {
+            if (o.team[i] !== team || o.held_ms[i]! < t.occupy_ms) continue;
+            points += scene.rules.economy.hub_vp * Math.floor(t.occupy_pct * hubWorth(scene, frame.tick, o.x[i]!, o.y[i]!) / 100) / 100;
         }
     }
-    const rate = hubs * scene.rules.economy.hub_vp;
+    const rate = Math.round(points * 100) / 100;
     if (vp >= scene.vp_goal) {
         return `每秒 +${rate} · 已到门槛`;
     }
@@ -321,6 +334,7 @@ export function renderTeams(target: HTMLElement, scene: Scene, frame: Frame): vo
         const name = element("div", "", "name");
         const label = element("span", "", "who");
         label.append(swatch(color, "swatch"), element("strong", teamName(scene, team), ""));
+        label.title = scene.players.filter((player) => player.team === team).map((player) => player.name).join("，");
         const score = element("span", "", "score");
         score.append(element("b", String(total), ""), ` / ${scene.vp_goal}`);
         name.append(label, score);
@@ -539,15 +553,18 @@ export class Curve {
     }
 }
 
-function feedText(scene: Scene, item: FeedItem): string {
+export function feedText(scene: Scene, item: FeedItem): string {
     const who = playerName(scene, item.player);
     switch (item.kind) {
         case "built":
             return `${who} 建成${named(scene.structure_kinds[item.subject])}`;
         case "destroyed": {
             const kinds = item.by_class === CODES.class.structure ? scene.structure_kinds : scene.unit_kinds;
-            const by = item.by === 0 ? "被拆除" : `被${playerName(scene, item.by)} 的${named(kinds[item.by_kind])}摧毁`;
-            return `${who} 的${named(scene.structure_kinds[item.subject])}${by}${item.count > 0 ? `，${item.count} 座建筑断电` : ""}`;
+            const weapon = kinds[item.by_kind] === "silo" ? "导弹" : named(kinds[item.by_kind]);
+            const subject = scene.structure_kinds[item.subject];
+            if (subject === "bridge" && item.player === 0) return item.by === 0 ? "一座桥塌了" : `${playerName(scene, item.by)} 的${weapon}炸断了一座桥`;
+            const by = item.by === 0 ? "被拆除" : `被 ${playerName(scene, item.by)} 的${weapon}摧毁`;
+            return `${who} 的${named(subject)}${by}${item.count > 0 ? `，${item.count} 座建筑断电` : ""}`;
         }
         case "outage":
             return `${teamName(scene, item.team)} ${item.count} 座建筑断电`;
@@ -561,6 +578,20 @@ function feedText(scene: Scene, item: FeedItem): string {
             return `${teamName(scene, item.team)} 的胜利点超过 ${teamName(scene, item.other)}`;
         case "eliminated":
             return `${teamName(scene, item.team)} 出局`;
+        case "claimed":
+            return `${who} 占领了${named(scene.structure_kinds[item.subject])}`;
+        case "armed":
+            return `${who} 的导弹充能完毕`;
+        case "launched":
+            return `${who} 发射了导弹`;
+        case "struck":
+            return `${who} 的导弹落地，${item.count === 0 ? "没有炸到东西" : `摧毁 ${item.count} 个目标（${item.losses.flatMap((lost, index) => lost === 0 ? [] : `${teamName(scene, index + 1)} ${lost}`).join("，")}）`}`;
+        case "intercepted":
+            return `${who} 的防空车拦下了 ${playerName(scene, item.other)} 的导弹`;
+        case "storm":
+            return "磁暴来袭，线路缩短，视野变小";
+        case "promoted":
+            return `${who} 的${named(scene.unit_kinds[item.subject])}取得第 ${item.count} 个战果`;
     }
 }
 

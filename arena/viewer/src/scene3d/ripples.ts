@@ -1,22 +1,25 @@
 import { ShaderMaterial, type Object3D } from "three";
 import { findIndex } from "../frame.js";
-import { visibleTo, type View } from "../renderer.js";
+import { visibleUnit, type View } from "../renderer.js";
 import { groundAt, hash, LEVEL, submerged, type Heights } from "./heights.js";
 import type { Ribbons } from "./ribbons.js";
 import { Quads } from "./quads.js";
 
-const LAYOUT = { spot: 4, fade: 2, flow: 2 } as const;
+const LAYOUT = { spot: 4, fade: 2, flow: 2, swell: 2 } as const;
 
 const VERTEX = `
 attribute vec2 corner;
 attribute vec4 spot;
 attribute vec2 fade;
 attribute vec2 flow;
+attribute vec2 swell;
+varying vec2 vSwell;
 varying vec2 vOffset;
 varying vec4 vRipple;
 varying vec2 vFlow;
 void main(){
-    vOffset = vec2(corner.x, -corner.y) * (spot.z + 0.27);
+    vSwell = swell;
+    vOffset = vec2(corner.x, -corner.y) * (swell.x > 0.0 ? 3.6 * spot.z : spot.z + 0.27);
     vRipple = vec4(spot.zw, fade);
     vFlow = flow;
     vec2 p = spot.xy + vOffset;
@@ -27,7 +30,44 @@ const FRAGMENT = `
 varying vec2 vOffset;
 varying vec4 vRipple;
 varying vec2 vFlow;
+varying vec2 vSwell;
+float froth(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f*f*(3.0 - 2.0*f);
+    vec4 cell = dot(i, vec2(1.0, 57.0)) + vec4(0.0, 1.0, 57.0, 58.0);
+    vec4 n = fract(sin(cell) * 12797.71);
+    return mix(mix(n.x, n.y, f.x), mix(n.z, n.w, f.x), f.y);
+}
+vec4 bowWave() {
+    vec2 p = vOffset / vRipple.x;
+    float x = dot(vFlow, p);
+    float y = dot(vec2(-vFlow.y, vFlow.x), p);
+    float t = vSwell.y + 2.3 * x;
+    float behind = max(0.0, -x);
+    float shape = length(vec2(0.89 * max(x, 0.0), y)) - 1.0 - behind * (0.25 + 0.15 * vSwell.x);
+    float wave = sin(7.2 * y + t) + 0.67 * sin(9.3 * x - t + 1.8 * y) + 0.53 * sin(14.9 * y + 12.1 * x + t);
+    vec2 drift = p + vec2(vSwell.y * 0.19, 0.017 * sin(t));
+    float eddy = froth(drift * 3.51);
+    float bubbles = froth(drift * 11.72);
+    float churn = 0.62 * eddy + 0.38 * bubbles;
+    float d = shape + 0.071 * wave + 0.44 * (churn - 0.5);
+    float width = 0.152 + 0.062 * behind + 0.34 * fwidth(d);
+    float crest = 1.0 - smoothstep(0.0, width, abs(d));
+    float trough = 1.0 - smoothstep(0.0, 1.42 * width, abs(d + 0.213));
+    float tail = (1.0 - smoothstep(0.0, 0.37, abs(d - 0.48))) * smoothstep(0.0, 1.34, behind);
+    float flecks = smoothstep(0.57, 0.87, bubbles + 0.123 * wave) * (1.0 - smoothstep(0.12, 0.81, abs(shape)));
+    float foam = max(crest * (0.58 + 0.15 * wave) + tail * 0.23, flecks * 0.83);
+    foam *= 0.26 + 0.89 * smoothstep(0.21, 0.77, churn);
+    vec3 tint = mix(vec3(0.022, 0.049, 0.058), vec3(0.89, 0.96, 1.0), smoothstep(0.0, 0.58, foam));
+    float fade = 1.0 - smoothstep(0.02, 3.31, behind);
+    return vec4(tint, vRipple.z * fade * max(foam, trough * 0.46));
+}
 void main() {
+    if (vSwell.x > 0.0) {
+        gl_FragColor = bowWave();
+        return;
+    }
     float angle = atan(vOffset.y, vOffset.x + 0.0001);
     float phase = vRipple.w;
     float wave = sin(angle * 9.0 + phase) + 0.56 * sin(17.0 * angle - phase) + 0.24 * sin(27.0 * angle + phase);
@@ -53,6 +93,7 @@ export class Ripples extends Quads<typeof LAYOUT> {
         this.put("spot", slot, x, z, radius, width);
         this.put("fade", slot, strength, x + z + radius * 0.76);
         this.put("flow", slot, 0, 0);
+        this.put("swell", slot, 0, 0);
         return slot;
     }
 }
@@ -63,6 +104,40 @@ const INTERVAL = 4;
 
 export class Wakes {
     constructor(private readonly ripples: Ripples, private readonly drops: Ribbons) {}
+
+    bow(view: View, i: number, heights: Heights, radius: number): void {
+        const { scene, next, units, perspective, alpha } = view;
+        const { cell } = scene.map;
+        const x = units.x[i]! / cell;
+        const z = units.y[i]! / cell;
+        if (!submerged(heights, x, z)) return;
+        const depth = LEVEL.water - groundAt(heights, x, z);
+        if (depth < 0.018 || !visibleUnit(next.units, i, scene, perspective)) return;
+        const id = next.units.id[i]!;
+        let dx = 0;
+        let dz = 0;
+        let px = next.units.x[i]!;
+        let pz = next.units.y[i]!;
+        for (let k = 1; k <= 3; k++) {
+            const past = view.frame(view.tick - k)?.units;
+            const j = past ? findIndex(past.id, past.rows, id) : -1;
+            if (!past || j < 0 || !visibleUnit(past, j, scene, perspective)) return;
+            const weight = k === 1 ? alpha : k === 2 ? 1 : 1 - alpha;
+            dx += weight * (px - past.x[j]!);
+            dz += weight * (pz - past.y[j]!);
+            px = past.x[j]!;
+            pz = past.y[j]!;
+        }
+        const length = Math.hypot(dx, dz);
+        const speed = length * scene.ticksPerSecond / (2 * cell);
+        if (speed < 0.19) return;
+        const flow = Math.min(1, (speed - 0.19) / 3.5);
+        const strength = Math.min(1, (depth - 0.018) * 6.2) * Math.sqrt(flow);
+        const width = radius * (0.82 + 0.31 * Math.min(1, depth * 2.1));
+        const slot = this.ripples.add(x, z, width, 0, strength * 0.71);
+        this.ripples.put("flow", slot, dx / length, dz / length);
+        this.ripples.put("swell", slot, flow, 6.28 * hash(id, 881) + view.time * (5.1 + 2.64 * hash(id, 842)) / scene.ticksPerSecond);
+    }
 
     contact(heights: Heights, x: number, z: number, vx: number, vz: number, radius: number, age: number, seed: number, close: boolean): void {
         const speed = Math.hypot(vx, vz);
@@ -122,7 +197,7 @@ export class Wakes {
             const u = view.frame(k)?.units;
             if (!u) break;
             const i = findIndex(u.id, u.rows, id);
-            if (i < 0 || !visibleTo(u.seen[i]!, u.owner[i]!, scene, perspective)) break;
+            if (i < 0 || !visibleUnit(u, i, scene, perspective)) break;
             if ((k + id) % INTERVAL !== 0) continue;
             const tx = u.x[i]! / cell;
             const tz = u.y[i]! / cell;

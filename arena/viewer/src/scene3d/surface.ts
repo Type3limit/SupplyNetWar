@@ -1,12 +1,13 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping, RGBAFormat } from "three";
 import { uplands } from "./uplands.js";
-import { woodland, type Planting } from "./woods.js";
+import { forestFloor, undergrowth, woodland, type Planting } from "./woods.js";
 import { Screening } from "./screening.js";
 import { crossings } from "./crossings.js";
 import type { Crossing } from "./deck.js";
 import { villages, parcels, type Rural } from "./rural.js";
 import type { Scene } from "../scene.js";
-import { GROUND, hash, noise, walkable, type Heights } from "./heights.js";
+import { GROUND, hash, LEVEL, noise, walkable, type Heights } from "./heights.js";
+import { APRON, offStream } from "./mouths.js";
 
 const ROAD_SCALE = 4;
 const SHOULDER = 3;
@@ -63,75 +64,8 @@ export function grainTexture(): DataTexture {
     return map;
 }
 
-// Why: 将地表草茎和碎石的明度、高度分别烘焙进两对通道，镜头拉远后由 mipmap 消除细节闪烁。
-function litterTexture(): DataTexture {
-    const n = GRAIN_SIZE;
-    const mask = n - 1;
-    const data = new Uint8Array(n * n * 4);
-    const offset = (x: number, z: number): number => (((z & mask) * n + (x & mask)) << 2);
-    for (let i = 0; i < n * n; i += 1) {
-        const t = hash(i, 700);
-        data[4 * i] = 37 + t * 92;
-        data[4 * i + 1] = 36 + t * 35;
-        data[4 * i + 2] = 66 + t * 96;
-        data[4 * i + 3] = 39 + hash(i, 701) * 64;
-    }
-    for (let i = 0; i < 12500; i += 1) {
-        const x = hash(i, 721) * n;
-        const z = hash(i, 722) * n;
-        const face = hash(i, 723) * Math.PI * 2;
-        for (let blade = 0; blade < 4; blade += 1) {
-            const k = i * 4 + blade;
-            const angle = face + (hash(k, 724) - 0.5) * 2.7;
-            const dx = Math.cos(angle);
-            const dz = Math.sin(angle);
-            const length = 3 + 10 * hash(k, 725);
-            const tint = 0.3 + 0.7 * hash(k, 726);
-            const lift = 0.2 + 0.8 * hash(k, 727);
-            for (let j = 0; j <= length; j += 1) {
-                const t = j / length;
-                const px = Math.floor(x + dx * j + t * t * 2.7);
-                const pz = Math.floor(z + dz * j);
-                const id = offset(px, pz);
-                const shade = offset(px + 1, pz - 1);
-                const h = (0.3 + 0.68 * t) * lift * 255;
-                if (data[id + 1]! >= h) continue;
-                data[id] = 32 + (95 + 128 * t) * tint;
-                data[id + 1] = h;
-                if (data[shade + 1]! < h) data[shade] = data[shade]! * 0.64;
-            }
-        }
-    }
-    for (let i = 0; i < 4200; i += 1) {
-        const x = Math.floor(hash(i, 752) * n);
-        const z = Math.floor(hash(i, 753) * n);
-        const r = 1.1 + 5.7 * hash(i, 754) ** 4;
-        const d = Math.ceil(r);
-        const skew = hash(i, 755) * 0.9 - 0.45;
-        const tint = 48 + hash(i, 756) * 116;
-        for (let v = -d; v <= d; v += 1) {
-            for (let u = -d; u <= d; u += 1) {
-                const id = offset(x + u, z + v);
-                const dist = ((u + v * skew) ** 2 + 1.66 * v * v) / (r * r);
-                if (dist > 1.38) continue;
-                if (dist > 0.90 + hash(id, 757) * 0.22) {
-                    data[id + 2] = data[id + 2]! * 0.65;
-                    continue;
-                }
-                const up = Math.sqrt(1 - Math.min(1, dist));
-                data[id + 2] = Math.min(255, tint + up * 52 + (v - u) * 26 / r);
-                data[id + 3] = 82 + up * (83 + 11 * r);
-            }
-        }
-    }
-    const map = filtered(new DataTexture(data, n, n, RGBAFormat));
-    map.wrapS = map.wrapT = RepeatWrapping;
-    map.anisotropy = 4;
-    return map;
-}
-
-function distanceField(side: number, kinds: Uint8Array, a: number, b: number): Float32Array {
-    const field = Float32Array.from(kinds, k => k === a || k === b ? 0 : 16);
+function distanceField(side: number, kinds: Uint8Array, found: (kind: number, cell: number) => boolean): Float32Array {
+    const field = Float32Array.from(kinds, (kind, cell) => found(kind, cell) ? 0 : 16);
     for (const d of [1, -1]) {
         let i = d > 0 ? 0 : field.length - 1;
         for (let z = 0; z < side; z += 1) {
@@ -213,6 +147,18 @@ function tracks(scene: Scene, heights: Heights, waypoints: { x: number; z: numbe
         const z = Math.floor(k / side);
         price[k] = 10 + noise(x / 18, z / 18) * 3 + noise(x / 6, z / 6) * 1.4;
     }
+    // 土路绕开树丛和民居。
+    for (const [points, reach] of [[scene.map.trees ?? [], 2], [scene.map.houses ?? [], 3]] as const) {
+        for (const point of points) {
+            const x = Math.round(point.x / scene.map.cell);
+            const z = Math.round(point.y / scene.map.cell);
+            for (let j = Math.max(0, z - reach); j < Math.min(side, z + reach); j += 1) {
+                for (let i = Math.max(0, x - reach); i < Math.min(side, x + reach); i += 1) {
+                    if (price[j * side + i]! > 0) price[j * side + i] = 60;
+                }
+            }
+        }
+    }
     nodes.forEach((point, index) => {
         const k = Math.floor(point.y / scene.map.cell) * side + Math.floor(point.x / scene.map.cell);
         if (price[k] === 0 || region[k]! >= 0) return;
@@ -283,28 +229,41 @@ export class Surface {
     readonly terrain: DataTexture;
     readonly heights: Heights;
     readonly trees: Planting[];
+    readonly scrub: Planting[];
     readonly bridges: Crossing[];
     readonly rural: Rural;
     readonly cover: DataTexture;
     readonly screening: Screening;
     readonly roads: DataTexture;
-    readonly litter = litterTexture();
     readonly shore: Float32Array;
     readonly rock: Float32Array;
 
     constructor(scene: Scene, heights: Heights) {
         this.season = seasonOf(scene.setup.seed);
         const { side, kinds } = heights;
-        this.shore = distanceField(side, kinds, GROUND.ford, GROUND.river);
-        this.rock = distanceField(side, kinds, GROUND.rock, GROUND.cliff);
-        const fields = new Uint8Array(kinds.length * 4);
-        for (let k = 0; k < kinds.length; k += 1) {
-            fields[4 * k] = byte(this.shore[k]! / 16);
-            fields[4 * k + 1] = byte(this.rock[k]! / 16);
-            fields[4 * k + 2] = kinds[k] === GROUND.ford ? 255 : 0;
-            fields[4 * k + 3] = kinds[k] === GROUND.river || kinds[k] === GROUND.ford ? 0 : 255;
+        this.shore = distanceField(side, kinds, kind => kind === GROUND.ford || kind === GROUND.river);
+        // Why: 岩壁占地的边上是长着树的山脚，和平地一样；碎石和落叶围着露出来的岩石走。
+        this.rock = distanceField(side, kinds, (kind, cell) => kind === GROUND.cliff || (kind === GROUND.rock && heights.cells[cell]! > 0.3));
+        // Why: 图外的河也要有湿的河岸、浅水和浮冰，水岸距离连图外 APRON 格一起算。
+        const width = side + 2 * APRON;
+        const fields = new Uint8Array(width * width * 4);
+        for (let at = 0; at < width * width; at += 1) {
+            const i = at % width - APRON;
+            const j = Math.floor(at / width) - APRON;
+            const x = Math.min(Math.max(i, 0), side - 1);
+            const z = Math.min(Math.max(j, 0), side - 1);
+            const k = z * side + x;
+            const away = Math.hypot(i - x, j - z);
+            const off = away > 0 ? offStream(heights.mouths, i + 0.5, j + 0.5) : Infinity;
+            const wet = away > 0 ? off < 0 : kinds[k] === GROUND.river || kinds[k] === GROUND.ford;
+            fields[4 * at] = byte(Math.min(this.shore[k]! + away, Math.max(off, 0)) / 16);
+            // Why: 碎石只堆在断崖脚下，台面上的草一直长到崖边。
+            const above = kinds[k] === GROUND.high || (kinds[k] === GROUND.cliff && heights.cells[k]! > LEVEL.high - 0.3);
+            fields[4 * at + 1] = above ? 255 : byte((this.rock[k]! + away) / 16);
+            fields[4 * at + 2] = away === 0 && kinds[k] === GROUND.ford ? 255 : 0;
+            fields[4 * at + 3] = wet ? 0 : 255;
         }
-        this.terrain = filtered(new DataTexture(fields, side, side, RGBAFormat));
+        this.terrain = filtered(new DataTexture(fields, width, width, RGBAFormat));
         this.screening = new Screening(side);
         this.bridges = crossings(scene, heights);
         this.screening.rails(this.bridges);
@@ -319,8 +278,10 @@ export class Surface {
             this.lane(b.x - b.dx * length, b.z - b.dz * length, b.x + b.dx * length, b.z + b.dz * length);
         }
         this.rural = parcels(scene, heights, this, towns);
+        forestFloor((scene.map.trees ?? []).map(({ x, y }) => ({ x: x / scene.map.cell, z: y / scene.map.cell })), this.rural.mask, side);
         this.heights = uplands(scene, heights, this);
         this.trees = scene.rules.structures.tree ? [] : woodland(this.heights, this);
+        this.scrub = undergrowth(this.heights, this);
         this.cover = filtered(new DataTexture(this.rural.mask, side * 2, side * 2, RGBAFormat));
     }
 
@@ -330,6 +291,12 @@ export class Surface {
         for (let k = 0; k <= steps; k++) {
             stamp(image.data! as Uint8Array, image.width, x + (endX - x) * k / steps, z + (endZ - z) * k / steps);
         }
+    }
+
+    // 离水边几格，图外 APRON 格以内也有；河里是零。
+    distanceToWater(x: number, z: number): number {
+        const { data, width } = this.terrain.image;
+        return (data as Uint8Array)[4 * ((Math.floor(z) + APRON) * width + Math.floor(x) + APRON)]! * 16 / 255;
     }
 
     distanceToRoad(x: number, z: number): number {
@@ -343,6 +310,5 @@ export class Surface {
         this.roads.dispose();
         this.cover.dispose();
         this.screening.texture.dispose();
-        this.litter.dispose();
     }
 }

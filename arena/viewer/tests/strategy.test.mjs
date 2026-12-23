@@ -1,19 +1,22 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { launchBrowser, openPage } from "./cdp.mjs";
-import { arenaBinary, packDir, tempDir, removeDir, startView } from "./support.mjs";
+import { recordMatch, tempDir, removeDir, startView } from "./support.mjs";
 
-test("战略局可从预告跳到据点，争夺和倒计时随回放定位更新", async () => {
+test("战略局可从预告跳到据点，争夺和倒计时随回放定位更新", () =>
+    checkObjective(["b0_balanced", "b5_raid"], 172007, false));
+
+test("决胜据点可从预告跳转到开战，显示加成后的得分并保持到终局", () =>
+    checkObjective(["b3_hold", "b3_hold"], 381002, true));
+
+async function checkObjective(players, seed, decisive) {
     const dir = tempDir("field");
-    const file = join(dir, "field.jsonl");
     let browser;
     let server;
     try {
-        const result = spawnSync(arenaBinary(), ["run", "--rules", join(packDir, "rules.json"), "--player", "b0_balanced", "--player", "b5_raid", "--feature", "strategy", "--seed", "172007", "--no-time-limit", "--replay", file], { encoding: "utf8" });
-        assert.equal(result.status, 0, result.stderr);
+        const file = recordMatch(dir, { players, seed, strategy: true, maxMinutes: 20, endless: decisive });
         const [header, ...ticks] = readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line));
         const { period_ms, window_ms, notice_ms } = header.rules.strategy;
         const tick = header.rules.match.tick_ms;
@@ -21,7 +24,13 @@ test("战略局可从预告跳到据点，争夺和倒计时随回放定位更�
         assert.ok(ticks.some(line => line.submissions?.some(item => item.commands?.slots?.some(slot => slot.command?.op === "radar"))));
         server = await startView(file);
         browser = await launchBrowser(join(dir, "profile"), ["--window-size=1280,800"]);
-        const steps = [[period_ms - notice_ms, "据点预告"], [period_ms + 5000, "争夺据点"], [period_ms + window_ms, ""]];
+        const { final_ms, bonus_pct } = header.rules.tactics;
+        const reward = header.rules.strategy.vp_per_second * bonus_pct / 100;
+        const steps = decisive ? [
+            [final_ms - notice_ms, "决胜据点预告"],
+            [final_ms + 5000, "决胜据点 · "],
+            [header.rules.match.max_time_ms_by_players["2"] - 1000, "决胜据点 · "],
+        ] : [[period_ms - notice_ms, "据点预告"], [period_ms + 5000, "争夺据点"], [period_ms + window_ms, ""]];
         for (const [ms, label] of steps) {
             const page = await openPage(browser, server.url + "?renderer=three&tick=" + ms / tick + "&paused=1", { width: 1280, height: 800 });
             try {
@@ -31,6 +40,10 @@ test("战略局可从预告跳到据点，争夺和倒计时随回放定位更�
                     await page.waitFor(selector + ".hidden", 5000, "结束争夺");
                 } else {
                     await page.waitFor("!" + selector + ".hidden && " + selector + ".textContent.includes('" + label + "')", 5000, label);
+                    if (decisive && ms >= final_ms) {
+                        const text = await page.evaluate(selector + ".textContent");
+                        assert.ok(text.includes("每秒 +" + reward + " 分"), text);
+                    }
                     const button = await page.evaluate(selector + ".getBoundingClientRect().toJSON()");
                     assert.ok(button.height > 0 && button.x >= 0);
                     await page.click(button.x + button.width / 2, button.y + button.height / 2);
@@ -49,5 +62,5 @@ test("战略局可从预告跳到据点，争夺和倒计时随回放定位更�
         server?.stop();
         removeDir(dir);
     }
-});
+}
 

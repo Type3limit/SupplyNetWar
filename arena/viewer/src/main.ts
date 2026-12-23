@@ -1,12 +1,14 @@
 import type { FromWorker, ToWorker } from "./messages.js";
-import { Player } from "./player.js";
+import { Player, type Pace } from "./player.js";
 import { readShot, type Shot } from "./camera.js";
 import { isQuality, isRendererName, RENDERERS, visibleTo, type Quality, type RendererName, type View } from "./renderer.js";
+import { mapTitle } from "./roles.js";
 import { objectiveAt, parseScene, type Scene } from "./scene.js";
 import { CODES } from "./schema.js";
-import { Curve, drawTimeline, Feed, formatTime, MARKER_LABEL, markerNear, Minimap, renderMemos, renderSelection, renderTeams, tickAt, Tooltip } from "./ui.js";
+import { Caption, Scoreboard } from "./story.js";
+import { Curve, drawTimeline, Feed, formatTime, MARKER_LABEL, markerNear, Minimap, renderMemos, renderSelection, renderTeams, teamName, tickAt, Tooltip } from "./ui.js";
 
-const SPEEDS = [1, 2, 4, 8, 16] as const;
+const PACES = ["auto", 1, 2, 4, 8, 16] as const;
 const PANEL_EVERY_MS = 200;
 const TIMELINE_EVERY_MS = 100;
 const MARKER_LEAD_TICKS = 100;
@@ -164,19 +166,12 @@ function setupModes(player: Player, stage: HTMLElement, onHover: (hover: Hover |
         player.resize(stage.clientWidth, stage.clientHeight, window.devicePixelRatio || 1);
         player.fit();
     };
-    const narrow = window.matchMedia("(max-width: 1060px)");
-    const expanded = { narrow: false, wide: true };
-    const layout = () => narrow.matches ? "narrow" : "wide";
-    const updatePanel = (): void => {
-        panel.hidden = !expanded[layout()];
-        stats.setAttribute("aria-expanded", String(!panel.hidden));
-    };
-    narrow.addEventListener("change", updatePanel);
-    updatePanel();
+    new ResizeObserver(() => {
+        if (!player.lens.cinematic) player.cover(panel.hidden ? 0 : stage.clientWidth - panel.offsetLeft);
+    }).observe(panel);
     const togglePanel = (): void => {
-        const mode = layout();
-        expanded[mode] = !expanded[mode];
-        updatePanel();
+        panel.hidden = !panel.hidden;
+        stats.setAttribute("aria-expanded", String(!panel.hidden));
     };
     stats.addEventListener("click", togglePanel);
     cinema.addEventListener("click", () => change(true));
@@ -223,18 +218,20 @@ function setupControls(player: Player, stage: HTMLElement, scene: Scene, map: Mi
         }
     };
     play.addEventListener("click", toggle);
-    const speedButtons = SPEEDS.map((speed) => {
+    const choose = (pace: Pace): void => {
+        player.setPace(pace, performance.now());
+        for (const button of speedButtons) button.classList.toggle("active", button.dataset["speed"] === String(pace));
+    };
+    const speedButtons = PACES.map((pace) => {
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = `${speed}×`;
-        button.dataset["speed"] = String(speed);
-        button.addEventListener("click", () => {
-            player.setSpeed(speed, performance.now());
-            speedButtons.forEach((other) => other.classList.toggle("active", other === button));
-        });
+        button.textContent = pace === "auto" ? "自动" : `${pace}×`;
+        if (pace === "auto") button.title = "没有战事时快进，打起来回到原速";
+        button.dataset["speed"] = String(pace);
+        button.addEventListener("click", () => choose(pace));
         return button;
     });
-    speedButtons[0]?.classList.add("active");
+    choose(1);
     speeds.replaceChildren(...speedButtons);
     perspective.replaceChildren(new Option("全知视角", "0"), ...scene.teams.map((team) => new Option(`队伍 ${team.id} 的视野`, String(team.id))));
     perspective.addEventListener("change", () => {
@@ -338,8 +335,7 @@ function setupControls(player: Player, stage: HTMLElement, scene: Scene, map: Mi
         const px = event.clientX - rect.left;
         const marker = event.type === "pointerdown" ? markerNear(timeline, scene, player.timeline, px, event.clientY - rect.top) : undefined;
         if (marker !== undefined) {
-            player.seek(marker.tick - MARKER_LEAD_TICKS, performance.now());
-            player.lookAt(marker.x, marker.y);
+            player.visit(marker.x, marker.y, marker.tick - MARKER_LEAD_TICKS, performance.now());
             return;
         }
         player.seek(tickAt(timeline, scene, px), performance.now());
@@ -377,7 +373,7 @@ function setupControls(player: Player, stage: HTMLElement, scene: Scene, map: Mi
             modes.wake();
         }
     });
-    return modes;
+    return { ...modes, choose };
 }
 
 interface Meter {
@@ -404,8 +400,8 @@ function expose(player: Player, meter: Meter, current: () => View | undefined): 
         selected: player.selected,
         tracking: player.tracking,
         layers: { ...player.layers },
-        director: { enabled: player.director.enabled, following: player.director.following === undefined ? null : { ...player.director.following } },
-        speed: player.clock.speed,
+        director: { enabled: player.director.enabled, following: player.director.following ?? null },
+        speed: player.speed,
         paused: player.clock.paused,
         waiting: player.waiting,
         buffered: player.store.last - player.store.first + 1,
@@ -461,7 +457,7 @@ function expose(player: Player, meter: Meter, current: () => View | undefined): 
     const screen = (x: number, y: number) => player.screen(x, y);
     const markers = () => player.timeline.markers.map((marker) => ({ ...marker }));
     const feed = () => player.timeline.story.map((item) => ({ ...item }));
-    const hotspots = () => player.timeline.hotspots.map((hotspot) => ({ ...hotspot }));
+    const hotspots = () => player.timeline.hotspots.map((hotspot) => ({ ...hotspot, kind: player.timeline.highlights[hotspot.highlight]?.kind }));
     Object.assign(window, { snwPlayer: { state, units, structures, ground, screen, markers, feed, hotspots } });
 }
 
@@ -483,7 +479,7 @@ async function installRenderer(player: Player, first: RendererName): Promise<voi
 }
 
 async function launch(scene: Scene, worker: Worker, settings: Settings): Promise<void> {
-    document.title = `补给网战争 · 回放 · ${scene.map.label}`;
+    document.title = `补给网战争 · 回放 · ${mapTitle(scene.map.label)}`;
     const stage = byId<HTMLElement>("stage");
     const player = new Player(scene, worker, stage, { quality: settings.quality });
     worker.onmessage = (event: MessageEvent<FromWorker>) => player.receive(event.data);
@@ -512,8 +508,8 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
         tooltip.show(lastView.next, player.perspective, player.pick(hover.x, hover.y), hover.x, hover.y, stage.clientWidth, stage.clientHeight);
     };
     const name = byId("map-name");
-    name.textContent = scene.map.label;
-    name.title = scene.map.label;
+    name.textContent = mapTitle(scene.map.label);
+    name.title = `${name.textContent}（最后一项是枢纽的位置）`;
     byId("map-size").textContent = `${scene.map.side}×${scene.map.side}`;
     const modes = setupControls(
         player,
@@ -532,15 +528,15 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
     const income = new Curve(byId<HTMLCanvasElement>("income"), byId<HTMLElement>("income-readout"), scene, (sample) => sample.income);
     const army = new Curve(byId<HTMLCanvasElement>("army"), byId<HTMLElement>("army-readout"), scene, (sample) => sample.army);
     const feed = new Feed(byId<HTMLElement>("feed"), scene, (item) => {
-        player.seek(item.tick - MARKER_LEAD_TICKS, performance.now());
-        if (item.at !== null) {
-            player.lookAt(item.at[0], item.at[1]);
-        }
+        if (item.at === null) player.seek(item.tick - MARKER_LEAD_TICKS, performance.now());
+        else player.visit(item.at[0], item.at[1], item.tick - MARKER_LEAD_TICKS, performance.now());
     });
+    const caption = new Caption(byId<HTMLElement>("caption"), scene);
+    const scoreboard = new Scoreboard(byId<HTMLElement>("score"), scene);
     const objective = byId<HTMLButtonElement>("objective");
     objective.addEventListener("pointerdown", (event) => event.stopPropagation());
     objective.addEventListener("click", () => {
-        const zone = objectiveAt(scene, player.time);
+        const zone = objectiveAt(scene, lastView?.next);
         if (zone) player.steer(zone.at.x, zone.at.y);
     });
     const meter: Meter = { fps: 0, drawMs: 0, frames: 0, since: performance.now(), at: 0 };
@@ -590,7 +586,14 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
         if (starting && view !== undefined) {
             notice.hidden = true;
             starting = false;
-            if (!settings.paused && player.time < player.end()) player.play(performance.now());
+            // Why: 直接播放时由导播带着看；链接指定了暂停或机位，是要看固定的画面。
+            if (!settings.paused && player.time < player.end()) {
+                player.play(performance.now());
+                if (settings.shot === undefined) {
+                    player.director.setEnabled(true);
+                    modes.choose("auto");
+                }
+            }
         } else if (!measuring && !starting) {
             meter.since = real;
             meter.drawMs = 0;
@@ -610,6 +613,10 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
             if (settings.shot) player.compose(settings.shot);
         }
         modes.update();
+        if (lastView !== undefined) {
+            caption.render(lastView, player.timeline, player.shown());
+            if (player.lens.cinematic || panel.hidden) scoreboard.render(lastView);
+        }
         if (player.lens.cinematic) {
             requestAnimationFrame(frame);
             return;
@@ -629,13 +636,15 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
             const pressed = String(active);
             if (toggle.button.getAttribute("aria-pressed") !== pressed) toggle.button.setAttribute("aria-pressed", pressed);
         }
-        if (lastView !== undefined && real - panelAt >= PANEL_EVERY_MS) {
+        if (lastView !== undefined && (real - panelAt >= PANEL_EVERY_MS || (!panel.hidden && teams.childElementCount === 0))) {
             panelAt = real;
-            const zone = objectiveAt(scene, player.time);
+            const zone = objectiveAt(scene, lastView?.next);
             objective.hidden = !zone;
             if (zone) {
                 objective.classList.toggle("live", zone.active);
-                objective.textContent = zone.active ? '争夺据点  ·  剩余 ' + zone.seconds + ' 秒  ·  每秒 +' + zone.rate + ' 分' : '据点预告  ·  ' + zone.seconds + ' 秒后开放';
+                const name = zone.decisive ? "决胜据点" : "争夺据点";
+                const control = zone.controller ? teamName(scene, zone.controller) + " 控制" : "无控制方";
+                objective.textContent = zone.active ? name + " · " + control + " · " + zone.seconds + " 秒 · 每秒 +" + zone.rate + " 分" : name + "预告 · " + zone.seconds + " 秒后开放";
             }
             if (!panel.hidden) {
                 renderTeams(teams, scene, lastView.next);

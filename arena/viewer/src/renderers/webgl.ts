@@ -3,8 +3,10 @@ import { findIndex } from "../frame.js";
 import { css, playerColor, type Rgb } from "../palette.js";
 import { aimAngle, isLit, OUTAGE, powerOf, type Power } from "../power.js";
 import { Pulses, SETTLE_TICKS } from "../pulses.js";
-import { eachRecent, pickAt, pointVisible, unitRadius, visibleTo, supplyRadius, type Pick, type Renderer, type View } from "../renderer.js";
-import type { Scene } from "../scene.js";
+import { DANGER, notices } from "../notices.js";
+import { airborneSeconds, eachRecent, pickAt, pointVisible, unitRadius, visibleTo, supplyRadius, type Pick, type Renderer, type View } from "../renderer.js";
+import { playerName, rankOf } from "../roles.js";
+import { hubRate, objectiveAt, type Scene } from "../scene.js";
 import { CODES } from "../schema.js";
 
 const FLOATS = 14;
@@ -21,6 +23,9 @@ const WARNING: Rgb = [1, 0.55, 0.12];
 const INK: Rgb = [0.06, 0.07, 0.08];
 const WHITE: Rgb = [0.94, 0.95, 0.97];
 const DARKENED: Rgb = [0.5, 0.55, 0.7];
+const PLANKS: Rgb = [0.5, 0.41, 0.3];
+// 没有电也照常起作用的建筑，断了电不变暗。
+const UNPOWERED = new Set(["wall", "house", "fort", "supply_station", "watchtower", "bridge", "power_plant", "radar_station"]);
 
 const SPRITE_VERTEX = `#version 300 es
 layout(location = 0) in vec2 a_corner;
@@ -358,6 +363,11 @@ function halfOf(scene: Scene, kind: number): number {
     return (size * scene.map.cell) / 2;
 }
 
+// Why: 桥的占地是方的，能走的桥面只有一半宽，沿桥面两侧仍是水（规则 5.5）。
+function footprint(deck: number): [number, number] {
+    return deck === CODES.deck.across ? [1, 0.5] : deck === CODES.deck.down ? [0.5, 1] : [1, 1];
+}
+
 function dim(color: Rgb): Rgb {
     return [color[0] * 0.35 + 0.12, color[1] * 0.35 + 0.12, color[2] * 0.35 + 0.12];
 }
@@ -520,7 +530,8 @@ class WebglRenderer implements Renderer {
         const ghosts = next.ghosts;
         for (let index = 0; index < ghosts.rows; index += 1) {
             const half = halfOf(scene, ghosts.kind[index]!);
-            this.under.push(ghosts.x[index]!, ghosts.y[index]!, half, half, 0, SHAPE.box, playerColor(scene, ghosts.owner[index]!), 0.45, half * 0.15, 1, Math.max(pixel * 2, 120), 0);
+            const [w, h] = footprint(ghosts.deck[index]!);
+            this.under.push(ghosts.x[index]!, ghosts.y[index]!, half * w, half * h, 0, SHAPE.box, playerColor(scene, ghosts.owner[index]!), 0.45, half * 0.15, 1, Math.max(pixel * 2, 120), 0);
         }
         for (let index = 0; index < structures.rows; index += 1) {
             if (visibleTo(structures.seen[index]!, structures.owner[index]!, scene, view.perspective)) {
@@ -533,12 +544,47 @@ class WebglRenderer implements Renderer {
                 this.unit(view, index, scene, pixel);
             }
         }
+        this.objective(view, scene, pixel);
+        this.strikes(view, scene, pixel);
         this.effects(view, scene);
         this.order(view, pixel);
         for (const [player, marks] of view.notes.marks) {
             for (const mark of marks) {
                 this.over.push(mark.x, mark.y, 900, 900, 0, SHAPE.ring, playerColor(scene, player), 0.9, Math.max(pixel * 2, 90), 1, 0, 0);
             }
+        }
+    }
+
+    private objective(view: View, scene: Scene, pixel: number): void {
+        const zone = objectiveAt(scene, view.next);
+        if (zone === undefined) return;
+        const holder = scene.teams.find((team) => team.id === zone.controller)?.members[0] ?? 0;
+        const width = Math.max(pixel * 2, zone.decisive ? 260 : 160);
+        this.over.push(zone.at.x, zone.at.y, zone.radius, zone.radius, 0, SHAPE.ring, zone.active ? playerColor(scene, holder) : WHITE, zone.active ? 0.95 : 0.5, width, 1, zone.active ? 0 : 48, 0);
+        if (zone.active) this.glow.push(zone.at.x, zone.at.y, zone.radius, 0, 0, SHAPE.disc, playerColor(scene, holder), 0.08, 0, 1, 0, 0);
+    }
+
+    // 飞行中的导弹：落点的爆炸范围、越收越小的倒计时圈和弹体。
+    private strikes(view: View, scene: Scene, pixel: number): void {
+        const rules = scene.rules.strike;
+        if (rules === undefined) return;
+        const row = view.next.strikes;
+        const flight = rules.flight_ms / 1000;
+        for (let i = 0; i < row.rows; i += 1) {
+            const seconds = airborneSeconds(view, i);
+            if (seconds < 0) continue;
+            const [x, y, fx, fy] = [row.x[i]!, row.y[i]!, row.from_x[i]!, row.from_y[i]!];
+            const progress = Math.min(seconds / flight, 1);
+            const beat = 0.65 + 0.35 * Math.sin(seconds * (flight - seconds < 3 ? 19 : 6.5));
+            const width = Math.max(pixel * 2, 180);
+            this.glow.push(x, y, rules.radius, 0, 0, SHAPE.disc, DANGER, 0.08 + 0.14 * beat, 0, 1, 0, 0);
+            this.over.push(x, y, rules.radius, 0, 0, SHAPE.ring, DANGER, beat, width, 1, 0, 0);
+            this.over.push(x, y, rules.radius * (1 - progress), 0, 0, SHAPE.ring, DANGER, 0.9, width, 1, 0, 0);
+            const at = (part: number): [number, number] => [fx + (x - fx) * part, fy + (y - fy) * part];
+            const [mx, my] = at(progress);
+            const size = Math.max(1100, pixel * 7);
+            this.glow.line(...at(Math.max(progress - 0.16, 0)), mx, my, size * 0.3, [1, 0.7, 0.35], 0.9, 1.5);
+            this.over.push(mx, my, size, size * 0.55, Math.atan2(y - fy, x - fx), SHAPE.pointer, WHITE, 1, 0, 1, 0, 0);
         }
     }
 
@@ -643,6 +689,10 @@ class WebglRenderer implements Renderer {
                 under.push(x, y, size, size, 0, SHAPE.box, body, 1, size * 0.1, 1, 0, 0);
                 under.push(x, y, size * 0.68, size * 0.68, 0, SHAPE.box, INK, 0.85, 0, 1, 0, 0);
                 return;
+            case "watchtower":
+                under.push(x, y, size, size, 0, SHAPE.box, body, 1, size * 0.1, 1, 0, 0);
+                under.push(x, y, size * 0.62, 0, 0, SHAPE.disc, INK, 0.87, 0, 1, 0, 0);
+                return;
             case "supply_station":
                 under.push(x, y, size, size, 0, SHAPE.box, body, 1, size * 0.1, 1, 0, 0);
                 for (const side of [-1, 1]) {
@@ -685,6 +735,53 @@ class WebglRenderer implements Renderer {
                 }
                 return;
             }
+            case "bridge": {
+                const [w, h] = footprint(s.deck[index]!);
+                under.push(x, y, size * w + outline, size * h + outline, 0, SHAPE.box, INK, 0.95, 0, 1, 0, 0);
+                under.push(x, y, size * w, size * h, 0, SHAPE.box, PLANKS, 1, 0, 1, 0, 0);
+                if (!detail) return;
+                for (let k = -3; k <= 3; k += 1) {
+                    const at = (k * size) / 4;
+                    if (w > h) under.line(x + at, y - size * h, x + at, y + size * h, size * 0.05, INK, 0.45, 0);
+                    else under.line(x - size * w, y + at, x + size * w, y + at, size * 0.05, INK, 0.45, 0);
+                }
+                return;
+            }
+            case "airfield":
+                under.push(x, y, size + outline, size + outline, 0, SHAPE.box, INK, 0.95, size * 0.1, 1, 0, 0);
+                under.push(x, y, size, size, 0, SHAPE.box, body, 1, size * 0.1, 1, 0, 0);
+                under.push(x, y, size * 0.74, 0, 0, SHAPE.disc, INK, 0.9, 0, 1, 0, 0);
+                under.push(x, y, size * 0.62, 0, 0, SHAPE.ring, body, 1, size * 0.08, 1, 0, 0);
+                for (const side of [-1, 1]) under.line(x + side * size * 0.22, y - size * 0.32, x + side * size * 0.22, y + size * 0.32, size * 0.11, WHITE, 0.95, 0);
+                under.line(x - size * 0.22, y, x + size * 0.22, y, size * 0.11, WHITE, 0.95, 0);
+                return;
+            case "silo": {
+                const armed = s.arm[index]! / 1000;
+                under.push(x, y, size + outline, size + outline, 0, SHAPE.box, INK, 0.95, size * 0.1, 1, 0, 0);
+                under.push(x, y, size, size, 0, SHAPE.box, body, 1, size * 0.1, 1, 0, 0);
+                under.push(x, y, size * 0.66, 0, 0, SHAPE.disc, INK, 0.95, 0, 1, 0, 0);
+                under.push(x, y - size * 0.05, size * 0.44, size * 0.2, -Math.PI / 2, SHAPE.pointer, armed >= 1 ? DANGER : WHITE, 0.4 + 0.6 * armed, 0, 1, 0, 0);
+                this.over.push(x, y, size * 0.78, 0, 0, SHAPE.ring, DANGER, 0.95, size * 0.14, armed, 0, 0);
+                return;
+            }
+            case "power_plant":
+                under.push(x, y, size + outline, size + outline, 0, SHAPE.box, INK, 0.95, size * 0.1, 1, 0, 0);
+                under.push(x, y, size, size, 0, SHAPE.box, body, 1, size * 0.1, 1, 0, 0);
+                for (const side of [-1, 1]) {
+                    under.push(x + side * size * 0.46, y - size * 0.3, size * 0.4, 0, 0, SHAPE.disc, INK, 0.9, 0, 1, 0, 0);
+                    under.push(x + side * size * 0.46, y - size * 0.3, size * 0.27, 0, 0, SHAPE.disc, WHITE, 0.9, size * 0.1, 1, 0, 0);
+                }
+                under.push(x, y + size * 0.55, size * 0.75, size * 0.2, 0, SHAPE.box, ENERGY, 0.9, size * 0.05, 1, 0, 0);
+                return;
+            case "radar_station": {
+                const turn = (view.time / scene.ticksPerSecond) * 0.7;
+                under.push(x, y, size * 1.04 + outline, 0, 0, SHAPE.disc, INK, 0.95, 0, 1, 0, 0);
+                under.push(x, y, size * 1.04, 0, 0, SHAPE.disc, body, 1, size * 0.1, 1, 0, 0);
+                under.push(x, y, size * 0.72, 0, 0, SHAPE.ring, INK, 0.8, size * 0.07, 1, 0, 0);
+                under.push(x + Math.cos(turn) * size * 0.4, y + Math.sin(turn) * size * 0.4, size * 0.62, size * 0.34, turn + Math.PI, SHAPE.pointer, WHITE, 0.95, 0, 1, 0, 0);
+                under.push(x, y, size * 0.2, 0, 0, SHAPE.disc, INK, 0.95, 0, 1, 0, 0);
+                return;
+            }
             case "outpost": {
                 const spec = scene.rules.structures[kind];
                 under.push(x, y + size * 0.1, size * 1.05 + outline, size * 0.95 + outline, -Math.PI / 2, SHAPE.pointer, INK, 0.95, 0, 1, 0, 0);
@@ -710,9 +807,10 @@ class WebglRenderer implements Renderer {
         const outline = Math.max(pixel * 1.5, size * 0.08);
         if ((state & CODES.structure_state.built) === 0) {
             const corner = size * 0.18;
-            this.under.push(x, y, size, size, 0, SHAPE.box, color, 0.18, corner, 1, 0, 0);
-            this.under.push(x, y, size, size, 0, SHAPE.box, color, 0.55, corner, s.progress[index]! / 1000, 0, 0);
-            this.under.push(x, y, size, size, 0, SHAPE.box, color, 0.9, corner, 1, outline, 0);
+            const [w, h] = footprint(s.deck[index]!);
+            this.under.push(x, y, size * w, size * h, 0, SHAPE.box, color, 0.18, corner, 1, 0, 0);
+            this.under.push(x, y, size * w, size * h, 0, SHAPE.box, color, 0.55, corner, s.progress[index]! / 1000, 0, 0);
+            this.under.push(x, y, size * w, size * h, 0, SHAPE.box, color, 0.9, corner, 1, outline, 0);
             return;
         }
         const lit = this.power !== undefined && isLit(view, this.power, index);
@@ -721,12 +819,17 @@ class WebglRenderer implements Renderer {
             this.glow.push(x, y, size * 1.3, 0, 0, SHAPE.disc, color, 0.07, 0, 1, 0, 0);
         }
         const kind = scene.structure_kinds[s.kind[index]!] ?? "";
-        this.silhouette(view, index, scene, size, lit || kind === "wall" || kind === "house" || kind === "fort" || kind === "supply_station" ? color : dim(color), outline, detail);
+        this.silhouette(view, index, scene, size, lit || UNPOWERED.has(kind) ? color : dim(color), outline, detail);
         if (s.training[index] !== CODES.no_training && detail) {
             const trained = scene.unit_kinds[s.training[index]!] ?? "";
             this.glyph(this.over, trained, x, y, size * 0.3, -Math.PI / 2, INK, 0.95, size * 0.06);
             this.glyph(this.over, trained, x, y, size * 0.24, -Math.PI / 2, WHITE, 0.95, 0);
             this.over.push(x, y, size * 0.74, size * 0.74, 0, SHAPE.ring, WHITE, 0.85, size * 0.08, s.training_progress[index]! / 1000, 0, 0);
+        }
+        const claims = scene.rules.facilities;
+        if (claims !== undefined && s.claim[index]! > 0) {
+            const reach = claims.range + half;
+            this.over.push(x, y, reach, 0, 0, SHAPE.ring, playerColor(scene, s.claimant[index]!), 0.95, Math.max(pixel * 3, 260), s.claim[index]! / 1000, 0, 0);
         }
         const ownTeam = view.perspective === 0 || scene.teamOf.get(owner) === view.perspective;
         if ((state & CODES.structure_state.alert) !== 0 && ownTeam) {
@@ -765,6 +868,20 @@ class WebglRenderer implements Renderer {
             case "truck":
                 batch.push(x, y, r * 1.2, r * 0.78, angle, SHAPE.box, color, alpha, r * 0.22, 1, 0, 0);
                 return;
+            case "flak":
+                for (const side of [-0.5, 0.5]) {
+                    const [sx, sy] = [x - Math.sin(angle) * r * side, y + Math.cos(angle) * r * side];
+                    batch.line(sx, sy, sx + Math.cos(angle) * r * 1.65, sy + Math.sin(angle) * r * 1.65, r * 0.26, color, alpha, 0);
+                }
+                batch.push(x, y, r * 0.84, r * 0.84, angle, SHAPE.box, color, alpha, r * 0.25, 1, 0, 0);
+                return;
+            case "gunship":
+                for (const turn of [Math.PI / 4, -Math.PI / 4]) {
+                    const [dx, dy] = [Math.cos(angle + turn) * r * 1.4, Math.sin(angle + turn) * r * 1.4];
+                    batch.line(x - dx, y - dy, x + dx, y + dy, r * 0.26, color, alpha, 0);
+                }
+                batch.push(x, y, r * 1.25, r * 0.62, angle, SHAPE.pointer, color, alpha, 0, 1, 0, 0);
+                return;
             case "pioneer":
                 batch.push(x, y, r * 1.05, r * 1.05, angle + Math.PI / 6, SHAPE.polygon, color, alpha, 0, 6, 0, 0);
                 return;
@@ -789,6 +906,8 @@ class WebglRenderer implements Renderer {
             return;
         }
         const edge = Math.max(pixel * 1.2, radius * 0.16);
+        // Why: 俯视看不出高度，天上飞的在脚下斜斜地留一块影子。
+        if (scene.rules.units[kind]?.mobility === "air") this.under.push(x + radius * 0.9, y + radius * 1.2, radius * 0.9, 0, 0, SHAPE.disc, INK, 0.4, radius * 0.5, 1, 0, 0);
         this.glyph(this.under, kind, x, y, radius + edge, angle, INK, 0.9, 0);
         this.glyph(this.under, kind, x, y, radius, angle, color, 1, Math.max(pixel * 1.5, radius * 0.18));
         if (kind === "infantry" || kind === "heavy" || kind === "pioneer") {
@@ -801,6 +920,16 @@ class WebglRenderer implements Renderer {
             this.over.push(x, y, radius * 1.35, radius * 1.35, 0, SHAPE.ring, [0.95, 0.25, 0.2], 0.9, Math.max(pixel * 1.5, 80), 1, 0, 0);
         } else if (rationsMax > 0 && rations < rationsMax) {
             this.over.push(x, y, radius * 1.3, radius * 1.3, 0, SHAPE.ring, [0.95, 0.8, 0.3], 0.7, Math.max(pixel, 60), rations / rationsMax, 0, 0);
+        }
+        if ((state & CODES.unit_state.flanked) !== 0) {
+            for (const side of [-1, 1]) this.over.push(x + side * radius * 1.9, y, radius * 0.6, radius * 0.5, side < 0 ? 0 : Math.PI, SHAPE.pointer, DANGER, 0.95, 0, 1, 0, 0);
+        }
+        if ((state & CODES.unit_state.suppressed) !== 0) {
+            this.over.push(x, y, radius * 1.6, 0, 0, SHAPE.ring, [0.75, 0.82, 1], 0.9, Math.max(pixel * 1.5, 90), 1, 8, 0);
+        }
+        const rank = rankOf(u.kills[index]!);
+        for (let k = 0; k < rank; k += 1) {
+            this.over.push(x + (k - (rank - 1) / 2) * radius * 0.7, y - radius * 2.2, radius * 0.24, radius * 0.24, Math.PI / 4, SHAPE.box, ENERGY, 1, 0, 1, 0, 0);
         }
         const cargoMax = scene.rules.units[kind]?.cargo ?? 0;
         if (cargoMax > 0) {
@@ -865,6 +994,19 @@ class WebglRenderer implements Renderer {
                     if (age < 8) {
                         glow.push(x, y, size * 0.7, 0, 0, SHAPE.disc, [1, 0.85, 0.5], 0.9 * (1 - age / 8), 0, 1, 0, 0);
                     }
+                } else if (what === CODES.what.struck) {
+                    const reach = scene.rules.strike?.radius ?? 0;
+                    const t = age / 24;
+                    glow.push(x, y, reach * (0.7 + 0.5 * t), 0, 0, SHAPE.disc, [1, 0.72, 0.36], (1 - t) ** 2, reach * 0.4, 1, 0, 0);
+                    glow.push(x, y, reach * (0.5 + 1.3 * t), 0, 0, SHAPE.ring, [1, 0.55, 0.2], 0.95 * (1 - t), reach * 0.22 * (1 - t) + 80, 1, 0, 0);
+                } else if (what === CODES.what.intercepted) {
+                    const reach = scene.rules.strike?.radius ?? 0;
+                    const t = age / 24;
+                    glow.push(x, y, reach * (1 + 0.4 * t), 0, 0, SHAPE.ring, playerColor(scene, events.value[index]!), 0.95 * (1 - t), reach * 0.18 * (1 - t) + 80, 1, 0, 0);
+                } else if (what === CODES.what.claimed) {
+                    glow.push(x, y, 5000 + age * 260, 0, 0, SHAPE.ring, color, 0.9 * (1 - age / 24), 420, 1, 0, 0);
+                } else if (what === CODES.what.promoted && age < 16) {
+                    glow.push(x, y, 900 + age * 90, 0, 0, SHAPE.ring, ENERGY, 0.95 * (1 - age / 16), 200, 1, 0, 0);
                 } else if (what === CODES.what.completed && age < 16) {
                     glow.push(x, y, 3000 + age * 150, 3000 + age * 150, 0, SHAPE.ring, color, 0.8 * (1 - age / 16), 220, 1, 0, 0);
                 } else if (what === CODES.what.appeared && !structure && age < 10) {
@@ -999,6 +1141,16 @@ class WebglRenderer implements Renderer {
         context.strokeStyle = "rgba(8, 10, 12, 0.75)";
         context.font = "12px system-ui, sans-serif";
         const viewport = { width: this.width, height: this.height };
+        const { occupations, wrecks } = view.next;
+        for (let i = 0; i < occupations.rows; i++) {
+            const [x, y] = toScreen(view.camera, viewport, occupations.x[i]!, occupations.y[i]!);
+            const percent = Math.floor(100 * occupations.held_ms[i]! / (scene.rules.tactics?.occupy_ms ?? 1));
+            this.text(context, "队伍 " + occupations.team[i] + " · " + percent + "%", x, y - 11, "#ffdb75");
+        }
+        for (let i = 0; i < wrecks.rows; i++) {
+            const [x, y] = toScreen(view.camera, viewport, wrecks.x[i]!, wrecks.y[i]!);
+            this.text(context, wrecks.energy[i] ? "◆" : "✚", x, y, wrecks.energy[i] ? "#ffcb55" : "#54efaa");
+        }
         const structures = view.next.structures;
         const core = scene.structure_kinds.indexOf("core");
         for (let index = 0; index < structures.rows; index += 1) {
@@ -1007,7 +1159,12 @@ class WebglRenderer implements Renderer {
             }
             const owner = structures.owner[index]!;
             const [sx, sy] = toScreen(view.camera, viewport, structures.x[index]!, structures.y[index]! + structures.half[index]! * 1.6);
-            this.text(context, scene.players.find((player) => player.id === owner)?.name ?? `选手 ${owner}`, sx, sy + 6, css(playerColor(scene, owner), 1));
+            this.text(context, playerName(scene, owner), sx, sy + 6, css(playerColor(scene, owner), 1));
+        }
+        for (const { row, x, y, text, color } of notices(view)) {
+            const rise = row < 0 ? scene.rules.strike?.radius ?? 0 : Math.max(structures.half[row]!, ICON_HALF_PIXELS * pixel);
+            const [sx, sy] = toScreen(view.camera, viewport, x, y - rise);
+            this.text(context, text, sx, sy - 8, css(color, 1));
         }
         for (const [player, marks] of view.notes.marks) {
             for (const mark of marks) {
@@ -1019,15 +1176,14 @@ class WebglRenderer implements Renderer {
         }
         context.font = "bold 13px system-ui, sans-serif";
         const hub = scene.structure_kinds.indexOf("hubstation");
-        const points = scene.rules.economy.hub_vp;
         eachRecent(view, RISE_TICKS, (frame, age) => {
             if (frame.tick % SETTLE_TICKS !== 0) {
                 return;
             }
             const s = frame.structures;
             for (let index = 0; index < s.rows; index += 1) {
-                const working = (s.state[index]! & CODES.structure_state.working) !== 0;
-                if (s.kind[index] !== hub || !working || s.power[index] !== this.grid || !visibleTo(s.seen[index]!, s.owner[index]!, scene, view.perspective)) {
+                const points = hubRate(scene, frame, index);
+                if (s.kind[index] !== hub || !points || !visibleTo(s.seen[index]!, s.owner[index]!, scene, view.perspective)) {
                     continue;
                 }
                 const [sx, sy] = toScreen(view.camera, viewport, s.x[index]!, s.y[index]! - Math.max(s.half[index]!, ICON_HALF_PIXELS * pixel));

@@ -3,32 +3,36 @@ import {
     BufferAttribute,
     BufferGeometry,
     Float32BufferAttribute,
-    IcosahedronGeometry,
     InstancedBufferAttribute,
     InstancedMesh,
     Matrix4,
     Mesh,
     MeshBasicMaterial,
-    MeshLambertMaterial,
     MeshPhongMaterial,
     Quaternion,
     Vector3,
     type Material,
 } from "three";
 import type { Scene } from "../scene.js";
+import { boulders, scattered, type Rocks } from "./cliffs.js";
 import { crops } from "./crops.js";
 import { meadow, tuftGeometry, herbs, rushes as reedGeometry, type Clump } from "./meadow.js";
+import { outerHeight } from "./environment.js";
+import type { Stand } from "./flora.js";
 import { meadowMaterial } from "./foliage.js";
 import type { Surface } from "./surface.js";
 import { groundShader, type GroundUniforms } from "./ground.js";
 import { bedAt, blendAt, GROUND, groundAt, hash, heightsOf, LEVEL, noise, SAMPLES_PER_CELL, walkable, type Heights } from "./heights.js";
 import { Builder, linear, type Rgb } from "./kit.js";
+import { APRON } from "./mouths.js";
 import type { SkyUniforms } from "./sky.js";
 import { waterShader } from "./water.js";
 
 const BOULDER_CHANCE = 0.1;
 const FOOT_BOULDER_CHANCE = 0.57;
 const TUFT_CHANCE = 0.68;
+const TOR = LEVEL.high + 0.35;
+const OUTER_BANK_REACH = 40;
 
 const TUFT_TONE: Record<number, Rgb> = {
     [GROUND.low]: linear(0x76844a),
@@ -41,20 +45,6 @@ const SOIL_OF_GROUND = [SOIL.grass, SOIL.meadow, SOIL.dirt, SOIL.gravel, SOIL.be
 const OCCLUSION_DIRECTIONS = 8;
 const OCCLUSION_DISTANCES = [0.5, 1.2, 2.5, 5];
 
-function touchesWalkable(heights: Heights, cell: number): boolean {
-    const side = heights.side;
-    const i = cell % side;
-    const j = (cell - i) / side;
-    for (let nj = Math.max(j - 1, 0); nj <= Math.min(j + 1, side - 1); nj += 1) {
-        for (let ni = Math.max(i - 1, 0); ni <= Math.min(i + 1, side - 1); ni += 1) {
-            if (walkable(heights.kinds[nj * side + ni]!)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 function soilOfCells(scene: Scene, heights: Heights): Uint8Array {
     const ore = scene.map.terrain_names.indexOf("ore");
     const hub = scene.map.terrain_names.indexOf("hub");
@@ -62,7 +52,9 @@ function soilOfCells(scene: Scene, heights: Heights): Uint8Array {
     for (let cell = 0; cell < soils.length; cell += 1) {
         const kind = heights.kinds[cell]!;
         const terrain = scene.terrain[cell];
-        soils[cell] = walkable(kind) && terrain === hub ? SOIL.slab : walkable(kind) && terrain === ore ? SOIL.ore : SOIL_OF_GROUND[kind]!;
+        // Why: 台地的草一直长到崖边，断崖陡的地方由地面材质露出岩石；整圈涂成岩石，看着就是一道石墙。
+        const sod = kind === GROUND.cliff && heights.cells[cell]! < TOR;
+        soils[cell] = walkable(kind) && terrain === hub ? SOIL.slab : walkable(kind) && terrain === ore ? SOIL.ore : sod ? SOIL.meadow : SOIL_OF_GROUND[kind]!;
     }
     return soils;
 }
@@ -165,6 +157,7 @@ export function terrainMesh(scene: Scene, heights: Heights, material: Material):
     const positions: number[] = [];
     const buffers: SoilBuffers = { soilA: [], soilB: [], shade: [] };
     const weights = new Float32Array(SOIL_KINDS);
+    const rock = heights.kinds.map(kind => (kind === GROUND.rock ? 1 : 0));
     const vertex = (si: number, sj: number): number => {
         const at = sj * stride + si;
         if (vertexOf[at]! >= 0) {
@@ -173,8 +166,10 @@ export function terrainMesh(scene: Scene, heights: Heights, material: Material):
         const x = si / step;
         const z = sj / step;
         weights.fill(0);
+        const bare = Math.min(1, Math.max(0, (baseline[at]! - 0.12) * 2.2));
         blendAt(side, heights.kinds, heights.cells, x, z, (cell, weight) => {
-            weights[soils[cell]!] += weight;
+            weights[soils[cell]!] += rock[cell] === 1 ? weight * bare : weight;
+            weights[SOIL.grass] += rock[cell] === 1 ? weight * (1 - bare) : 0;
         });
         pushSoil(buffers, weights, occlusionAt(occlusion, side, x, z));
         positions.push(x, samples[at]!, z);
@@ -223,30 +218,27 @@ function wetCell(heights: Heights, cell: number): boolean {
 }
 
 // Why: 水面每格一块，铺满河谷、浅滩和它们周围一圈格子，岸边的地面高出水面的地方把水挡住，水边就是地面和水面的交线；按水深给颜色和透明度，浅处的水浅、看得见底；地面贴图也画在水面上，单位涉水的波纹浮在水上（《引擎实现说明》8.9）。
-export function waterMesh(heights: Heights, uniforms: GroundUniforms, sky: SkyUniforms, reach: number): Mesh {
+export function waterMesh(heights: Heights, surface: Surface, uniforms: GroundUniforms, sky: SkyUniforms): Mesh {
     const side = heights.side;
+    const beyond = new Map<number, number>();
     const positions: number[] = [];
     const colors: number[] = [];
-    const deep = linear(0x173f43);
-    const shallow = linear(0x547669);
+    const deep = linear(uniforms.winter.value ? 0x1b2f38 : 0x1d3a38);
+    const shallow = linear(uniforms.winter.value ? 0x4a5f66 : 0x5b6c50);
+    const bed = (x: number, z: number): number => {
+        if (x >= 0 && z >= 0 && x <= side && z <= side) return bedAt(heights, x, z);
+        const key = (z + APRON) * (side + 2 * APRON + 1) + x;
+        const known = beyond.get(key) ?? outerHeight(heights, x, z);
+        beyond.set(key, known);
+        return known;
+    };
     const corner = (ci: number, cj: number): void => {
-        const depth = Math.max(LEVEL.water - bedAt(heights, ci, cj), 0);
+        const depth = Math.max(LEVEL.water - bed(ci, cj), 0);
         const t = Math.min(depth / 0.55, 1);
         positions.push(ci, LEVEL.water, cj);
-        colors.push(shallow[0] + (deep[0] - shallow[0]) * t, shallow[1] + (deep[1] - shallow[1]) * t, shallow[2] + (deep[2] - shallow[2]) * t, 0.39 + 0.48 * t);
+        colors.push(shallow[0] + (deep[0] - shallow[0]) * t, shallow[1] + (deep[1] - shallow[1]) * t, shallow[2] + (deep[2] - shallow[2]) * t, 0.3 + 0.66 * Math.sqrt(t));
     };
-    for (let cell = 0; cell < side * side; cell += 1) {
-        const i = cell % side;
-        const j = (cell - i) / side;
-        let near = false;
-        for (let nj = Math.max(j - 1, 0); nj <= Math.min(j + 1, side - 1) && !near; nj += 1) {
-            for (let ni = Math.max(i - 1, 0); ni <= Math.min(i + 1, side - 1); ni += 1) {
-                near ||= wetCell(heights, nj * side + ni);
-            }
-        }
-        if (!near) {
-            continue;
-        }
+    const square = (i: number, j: number): void => {
         for (const [ci, cj] of [
             [i, j],
             [i, j + 1],
@@ -257,26 +249,21 @@ export function waterMesh(heights: Heights, uniforms: GroundUniforms, sky: SkyUn
         ] as const) {
             corner(ci, cj);
         }
-    }
-    const far = side + reach;
-    for (const [x0, z0, x1, z1] of [
-        [-reach, -reach, far, 0],
-        [-reach, side, far, far],
-        [-reach, 0, 0, side],
-        [side, 0, far, side],
-    ] as const) {
-        for (const [x, z] of [
-            [x0, z0],
-            [x0, z1],
-            [x1, z1],
-            [x0, z0],
-            [x1, z1],
-            [x1, z0],
-        ] as const) {
-            positions.push(x, LEVEL.water, z);
-            colors.push(deep[0], deep[1], deep[2], 0.88);
+    };
+    for (let cell = 0; cell < side * side; cell += 1) {
+        const i = cell % side;
+        const j = (cell - i) / side;
+        let near = false;
+        for (let nj = Math.max(j - 1, 0); nj <= Math.min(j + 1, side - 1) && !near; nj += 1) {
+            for (let ni = Math.max(i - 1, 0); ni <= Math.min(i + 1, side - 1); ni += 1) {
+                near ||= wetCell(heights, nj * side + ni);
+            }
         }
+        if (near) square(i, j);
     }
+    outside(side, APRON, (i, j) => {
+        if (surface.distanceToWater(i, j) < 2.5) square(i, j);
+    });
     const geometry = new BufferGeometry();
     geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
     geometry.setAttribute("color", new Float32BufferAttribute(colors, 4));
@@ -294,42 +281,24 @@ export function waterMesh(heights: Heights, uniforms: GroundUniforms, sky: SkyUn
     return mesh;
 }
 
+// 图外 reach 格以内的每一格。
+function outside(side: number, reach: number, visit: (i: number, j: number) => void): void {
+    for (let j = -reach; j < side + reach; j += 1) {
+        for (let i = -reach; i < side + reach; i += 1) {
+            if (i < 0 || j < 0 || i >= side || j >= side) visit(i, j);
+        }
+    }
+}
+
 export interface Props {
-    rocks: InstancedMesh;
+    rocks: Stand[];
     tufts: InstancedMesh;
     herbs: InstancedMesh;
     reeds: InstancedMesh;
     crops: InstancedMesh;
 }
 
-export function boulderGeometry(detail: number): BufferGeometry {
-    const shape = new IcosahedronGeometry(1, detail);
-    const position = shape.getAttribute("position");
-    for (let k = 0; k < position.count; k += 1) {
-        const x = position.getX(k);
-        const y = position.getY(k);
-        const z = position.getZ(k);
-        const fault = noise(x * 3.4 + 3, z * 2.3 + y * 0.63);
-        const edge = 0.96 + 0.16 * fault;
-        const px = Math.sign(x) * Math.abs(x) ** 0.65 * edge;
-        const pz = Math.sign(z) * Math.abs(z) ** 0.78 * edge;
-        const py = Math.sign(y) * Math.abs(y) ** 0.5 * (0.48 + 0.11 * fault);
-        position.setXYZ(k, px + 0.18 * py, py + 0.13 * x - 0.09 * z, pz * 0.78 - 0.1 * x);
-    }
-    shape.computeVertexNormals();
-    const count = position.count;
-    const soilA = new Uint8Array(count * 4);
-    const soilB = new Uint8Array(count * 4);
-    for (let k = 0; k < count; k += 1) {
-        soilB[k * 4 + 1] = 255;
-    }
-    shape.setAttribute("soilA", new BufferAttribute(soilA, 4, true));
-    shape.setAttribute("soilB", new BufferAttribute(soilB, 4, true));
-    shape.setAttribute("shade", new BufferAttribute(new Uint8Array(count).fill(225), 1, true));
-    return shape;
-}
-
-export function groundProps(scene: Scene, heights: Heights, uniforms: GroundUniforms, rockMaterial: Material, surface: Surface): Props {
+export function groundProps(scene: Scene, heights: Heights, uniforms: GroundUniforms, rockMaterial: Material, surface: Surface, stones: Rocks["stones"]): Props {
     const side = heights.side;
     const ore = scene.map.terrain_names.indexOf("ore");
     const hub = scene.map.terrain_names.indexOf("hub");
@@ -345,11 +314,13 @@ export function groundProps(scene: Scene, heights: Heights, uniforms: GroundUnif
         const x = i + 0.2 + 0.6 * hash(i * 7 + 3, j * 13 + 5);
         const z = j + 0.2 + 0.6 * hash(i * 17 + 11, j * 3 + 1);
         const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), hash(i * 5 + 2, j * 11 + 9) * Math.PI * 2);
-        const wall = kind === GROUND.rock || kind === GROUND.cliff;
-        const foot = wall && touchesWalkable(heights, cell);
-        if (wall && hash(i * 19 + 4, j * 23 + 6) < (foot ? FOOT_BOULDER_CHANCE : BOULDER_CHANCE)) {
-            const size = foot ? 0.32 + 0.60 * hash(i * 29, j * 31) : 0.45 + 0.65 * hash(i * 29, j * 31);
-            rocks.push(new Matrix4().compose(new Vector3(x, groundAt(heights, x, z) - 0.15 * size, z), turn, new Vector3(size, size * (0.55 + 0.69 * hash(i * 37, j * 41)), size * (0.79 + 0.63 * hash(i, j + 121)))));
+        const wall = surface.rock[cell] === 0;
+        const foot = wall && [cell - 1, cell + 1, cell - side, cell + side].some(near => surface.rock[near] === 1);
+        if (wall && kind === GROUND.rock && hash(i * 19 + 4, j * 23 + 6) < (foot ? FOOT_BOULDER_CHANCE * (1 + 1.4 * noise(i / 6, j / 6)) : BOULDER_CHANCE)) {
+            // Why: 大石头少、碎块多，东倒西歪地半埋在土里；一般大小、平平地摆着，像一排踏脚石。
+            const size = 0.2 + 0.95 * Math.pow(hash(i * 29, j * 31), 2.6);
+            const lean = new Quaternion().setFromAxisAngle(new Vector3(hash(i + 7, j) - 0.5, 0, hash(i, j + 7) - 0.5).normalize(), 0.75 * hash(i * 3, j * 5));
+            rocks.push(new Matrix4().compose(new Vector3(x, groundAt(heights, x, z) - 0.3 * size, z), lean.multiply(turn), new Vector3(size, size * (0.6 + 0.8 * hash(i * 37, j * 41)), size * (0.79 + 0.63 * hash(i, j + 121)))));
             continue;
         }
         const bank = surface.shore[cell]! < 2.5;
@@ -368,14 +339,15 @@ export function groundProps(scene: Scene, heights: Heights, uniforms: GroundUnif
                 rocks.push(new Matrix4().compose(new Vector3(px, base - 0.06 * radius, pz), turn, shape));
             }
         }
-        const plain = (kind === GROUND.low || kind === GROUND.high) && scene.terrain[cell] !== ore && scene.terrain[cell] !== hub;
+        const ledge = kind === GROUND.cliff && heights.cells[cell]! > LEVEL.high - 0.3 && heights.cells[cell]! < TOR;
+        const plain = (kind === GROUND.low || kind === GROUND.high || ledge || (kind === GROUND.rock && !wall)) && scene.terrain[cell] !== ore && scene.terrain[cell] !== hub;
         const rushes = bank && noise(x * 0.65, z * 0.65) > -0.1 && kind !== GROUND.ford && groundAt(heights, x, z) > LEVEL.water - 0.1;
         const grove = noise(x * 0.35, z * 0.35);
         if ((!plain && !rushes) || path < 1.32 || (!rushes && hash(i * 43 + 8, j * 47 + 2) > TUFT_CHANCE + grove * 0.56)) continue;
         const mask = (Math.floor(x * 2) + Math.floor(z * 2) * side * 2) * 4;
         const field = surface.rural.mask[mask + 1]! > 127;
         if (field || (winter && !rushes && hash(i, j + 583) > 0.23 + 0.25 * grove)) continue;
-        const base = winter ? [0.26, 0.174, 0.093] as const : rushes ? TUFT_TONE[GROUND.high]! : TUFT_TONE[kind]!;
+        const base = winter ? [0.26, 0.174, 0.093] as const : TUFT_TONE[rushes || ledge || kind === GROUND.high ? GROUND.high : GROUND.low]!;
         const size = Math.max(0.45, 0.82 + grove * 0.53 + 0.63 * hash(i * 53, j * 59));
         const lift = 0.74 + 0.54 * hash(i * 61, j * 67);
         const pos = new Vector3(x, groundAt(heights, x, z) - 0.018, z);
@@ -384,30 +356,39 @@ export function groundProps(scene: Scene, heights: Heights, uniforms: GroundUnif
         tufts.push({ matrix: new Matrix4().compose(pos, turn, scale), color: [base[0] * lift, base[1] * lift, base[2] * lift] });
         if (rushes) {
             scale.set(size * 0.96, 0.59 + 0.55 * hash(cell, 735), size * 0.96);
+            if (heights.growth) heights.growth[cell] = 187 * scale.y;
             reeds.push({ matrix: new Matrix4().compose(pos, turn, scale), color: [lift, lift * 0.89, lift * 0.74] });
         } else if (!winter && hash(cell, 156) < 0.115 + grove * 0.19 + (surface.rock[cell]! < 3 ? 0.24 : 0)) {
             scale.set(size, 0.57 + 0.88 * hash(cell, 234), size);
             fringe.push({ matrix: new Matrix4().compose(pos, turn, scale), color: [lift * 1.09, lift, lift * 0.97] });
         }
     }
-    const rockMesh = new InstancedMesh(boulderGeometry(1), rockMaterial, Math.max(rocks.length, 1));
-    rockMesh.count = rocks.length;
-    rockMesh.castShadow = true;
-    rockMesh.receiveShadow = true;
-    rockMesh.frustumCulled = false;
-    rocks.forEach((matrix, index) => rockMesh.setMatrixAt(index, matrix));
+    // Why: 图外的河岸也长芦苇、散着石头，岸线的样子不在图边上突然变掉。
+    outside(side, OUTER_BANK_REACH, (i, j) => {
+        if (surface.distanceToWater(i, j) > 1.8) return;
+        for (let p = 0; p < 4; p += 1) {
+            const x = i + hash(i * 7 + p, j * 13 + 473);
+            const z = j + hash(i * 11 + 144, j * 5 + p);
+            const base = outerHeight(heights, x, z);
+            if (base < LEVEL.water - 0.1 || base > 0.7) continue;
+            const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), hash(i + p, j * 11 + 9) * Math.PI * 2);
+            if (p < 3) {
+                const radius = 0.048 + Math.pow(hash(i * 3 + p, j * 7 + 218), 2.8) * 0.29;
+                rocks.push(new Matrix4().compose(new Vector3(x, base - 0.06 * radius, z), turn, new Vector3(radius * 1.22, radius * (0.55 + hash(i, j + 161)), radius)));
+            } else if (noise(x * 0.65, z * 0.65) > -0.1) {
+                const size = 0.96 * Math.max(0.45, 0.82 + noise(x * 0.35, z * 0.35) * 0.53 + 0.63 * hash(i * 53, j * 59));
+                const lift = 0.74 + 0.54 * hash(i * 61, j * 67);
+                reeds.push({ matrix: new Matrix4().compose(new Vector3(x, base - 0.018, z), turn, new Vector3(size, 0.59 + 0.55 * hash(i, j + 735), size)), color: [lift, lift * 0.89, lift * 0.74] });
+            }
+        }
+    });
     return {
-        rocks: rockMesh,
+        rocks: boulders(stones, rockMaterial, scattered(stones.length, rocks)),
         crops: crops(heights, surface.rural, uniforms),
-        tufts: meadow(tuftGeometry(true), meadowMaterial(uniforms, 108), tufts),
-        herbs: meadow(herbs(), meadowMaterial(uniforms, 47), fringe),
-        reeds: meadow(reedGeometry(), meadowMaterial(uniforms, 92), reeds),
+        tufts: meadow(tuftGeometry(true), meadowMaterial(uniforms, 108, false), tufts),
+        herbs: meadow(herbs(), meadowMaterial(uniforms, 47, false), fringe),
+        reeds: meadow(reedGeometry(true), meadowMaterial(uniforms, 92, false), reeds),
     };
-}
-
-export interface Hubs {
-    platform: Mesh;
-    beams: InstancedMesh;
 }
 
 function beaconMaterial(uniforms: GroundUniforms): MeshBasicMaterial {
@@ -428,64 +409,7 @@ diffuseColor.rgb *= 1.25 + 0.52 * beam;`);
     return material;
 }
 
-function landingPad(builder: Builder, half: number): void {
-    const concrete = linear(0x756e62);
-    const steel = linear(0x47505b);
-    const edge = linear(0x8b9292);
-    const seam = linear(0x232930);
-    const bronze = linear(0xbe8442);
-    const light = linear(0xffdf97);
-    const side = half * 2 - 0.12;
-    builder.paint(seam).slab(0, -0.14, 0, side, 0.26, side, 0.1);
-    for (let i = -1; i <= 1; i += 1) {
-        for (let j = -1; j <= 1; j += 1) {
-            builder.paint(concrete).slab(i * side / 3, 0.09, j * side / 3, side / 3 - 0.03, 0.075, side / 3 - 0.03, 0.03);
-        }
-    }
-    const radius = half * 0.75;
-    builder.paint(seam).prism(0, 0.14, 0, radius, radius * 0.97, 0.07, 32, 0);
-    builder.paint(steel).prism(0, 0.20, 0, radius * 0.89, radius * 0.87, 0.06, 32, 0);
-    builder.paint(bronze).prism(0, 0.25, 0, radius * 0.70, radius * 0.69, 0.03, 32, 0);
-    builder.paint(seam).prism(0, 0.26, 0, radius * 0.64, radius * 0.63, 0.05, 32, 0);
-    builder.paint(edge).prism(0, 0.29, 0, 0.85, 0.62, 0.20, 12, 0);
-    builder.paint(light).prism(0, 0.48, 0, 0.47, 0.42, 0.08, 12, 0);
-    for (let k = 0; k < 32; k += 1) {
-        const major = k % 4 === 0;
-        builder.at(0, 0, 0, k * Math.PI / 16);
-        builder.paint(major ? light : bronze).block(0, 0.211, radius * 0.93, major ? 0.24 : 0.13, 0.028, 0.105);
-        builder.paint(major ? bronze : steel).block(0, 0.308, radius * 0.50, 0.12, 0.024, 0.28);
-        builder.pop();
-    }
-    for (let k = 0; k < 4; k += 1) {
-        const foot = half - 0.46;
-        builder.at(0, 0, 0, k * Math.PI / 2);
-        builder.paint(steel).slab(foot, 0.16, foot, 0.72, 0.33, 0.72, 0.11);
-        builder.paint(seam).prism(foot, 0.48, foot, 0.28, 0.20, 0.59, 8, 0);
-        builder.paint(bronze).prism(foot, 0.64, foot, 0.27, 0.24, 0.15, 8, 0);
-        builder.paint(light).prism(foot, 1.07, foot, 0.17, 0.14, 0.20, 8, 0);
-        builder.paint(steel).prism(foot, 1.27, foot, 0.17, 0.12, 0.09, 8, 0);
-        builder.paint(edge).slab(0, 0.15, half - 0.18, side * 0.65, 0.08, 0.22, 0.03);
-        for (let j = -3; j <= 3; j += 1) {
-            builder.paint(j % 2 === 0 ? seam : bronze).block(j * 0.33, 0.23, half - 0.18, 0.32, 0.016, 0.15);
-        }
-        builder.pop();
-    }
-}
-
-export function hubProps(scene: Scene, heights: Heights, uniforms: GroundUniforms): Hubs {
-    const cell = scene.map.cell;
-    const half = (scene.rules.structures["hubstation"]?.size ?? 6) / 2;
-    const builder = new Builder();
-    for (const hub of scene.map.hubs) {
-        const x = hub.x / cell;
-        const z = hub.y / cell;
-        builder.at(x, groundAt(heights, x, z), z, 0);
-        landingPad(builder, half);
-        builder.pop();
-    }
-    const platform = new Mesh(builder.build(), new MeshLambertMaterial({ vertexColors: true }));
-    platform.receiveShadow = true;
-    platform.castShadow = true;
+export function hubBeams(scene: Scene, heights: Heights, uniforms: GroundUniforms): InstancedMesh {
     const beam = new Builder().paint([1, 1, 1])
         .prism(0, 0, 0, 0.42, 0.62, 9, 16, 0)
         .prism(0, 0, 0, 0.13, 0.045, 9, 8, 0).build();
@@ -495,9 +419,9 @@ export function hubProps(scene: Scene, heights: Heights, uniforms: GroundUniform
     beams.frustumCulled = false;
     beams.renderOrder = 2;
     scene.map.hubs.forEach((hub, index) => {
-        const x = hub.x / cell;
-        const z = hub.y / cell;
+        const x = hub.x / scene.map.cell;
+        const z = hub.y / scene.map.cell;
         beams.setMatrixAt(index, new Matrix4().makeTranslation(x, groundAt(heights, x, z) + 0.54, z));
     });
-    return { platform, beams };
+    return beams;
 }

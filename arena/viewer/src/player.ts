@@ -1,6 +1,8 @@
 import { CINEMA_ELEVATION, clampCamera, toScreen, toWorld, zoomAt, type Camera, type Lens, type Shot } from "./camera.js";
 import { Clock } from "./clock.js";
-import { Director } from "./director.js";
+import { COURSE_TICKS, follow } from "./course.js";
+import { Director, type Pose, type Stage } from "./director.js";
+import type { Shown } from "./story.js";
 import { decode, findIndex } from "./frame.js";
 import { emptyMotion, interpolateUnits, type Motion } from "./interpolate.js";
 import type { FromWorker, TimelineData, ToWorker } from "./messages.js";
@@ -8,20 +10,27 @@ import { loadRenderer, visibleTo, type Layers, type Renderer, type RendererName,
 import type { Scene } from "./scene.js";
 import type { Frame } from "./schema.js";
 import { FrameStore } from "./store.js";
+import { steady, varied } from "./tempo.js";
 import { emptyTimeline, mergeTimeline, type TimelineState } from "./timeline.js";
 
-const HISTORY_TICKS = 160;
+// Why: 车辆的行车路线、炮塔提前转向目标都要看显示时刻之后的画面，凑齐这么多个 tick 才画；画得最早的车辙也要它之前这么多个 tick。
+const FORESIGHT_TICKS = COURSE_TICKS;
+const HISTORY_TICKS = 160 + COURSE_TICKS;
 const MIN_LOOKAHEAD_TICKS = 40;
 const LOOKAHEAD_SECONDS = 2;
 const WANT_STEP_TICKS = 8;
 const FIT_STEPS = 40;
 const FIT_GROWTH = 1.05;
+// 抬高的画面中心放回地面时每秒降几格。
+const LOWER_PER_SECOND = 12;
 const MAP_CORNERS = [
     [0, 0],
     [1, 0],
     [1, 1],
     [0, 1],
 ] as const;
+
+export type Pace = number | "auto";
 
 export interface Viewport {
     width: number;
@@ -39,8 +48,10 @@ export class Player {
     selected = 0;
     readonly layers: Layers = { supply: false, network: false };
     readonly director = new Director();
-    readonly lens: Lens = { cinematic: false, bearing: 0, elevation: 0 };
-    private overview: Camera | undefined;
+    readonly lens: Lens = { cinematic: false, bearing: 0, elevation: 0, rise: 0 };
+    private whole: Camera;
+    private covered = 0;
+    private overview: { camera: Camera; elevation: number } | undefined;
     private tracked = 0;
     time = 0;
     waiting = true;
@@ -53,6 +64,7 @@ export class Player {
     private motion: Motion = emptyMotion();
     private viewport: Viewport = { width: 1, height: 1, ratio: 1 };
     private lastReal: number | undefined;
+    pace: Pace = 1;
 
     constructor(
         readonly scene: Scene,
@@ -60,8 +72,9 @@ export class Player {
         private readonly host: HTMLElement,
         private readonly options: RendererOptions,
     ) {
-        this.clock = new Clock(scene.ticksPerSecond);
+        this.clock = new Clock(steady(1, scene.ticksPerSecond));
         this.camera = { x: scene.extent / 2, y: scene.extent / 2, span: scene.extent };
+        this.whole = this.camera;
     }
 
     private post(message: ToWorker): void {
@@ -78,6 +91,7 @@ export class Player {
                 return;
             case "timeline":
                 this.timeline = mergeTimeline(this.timeline, JSON.parse(message.data) as TimelineData);
+                if (this.pace === "auto" && this.timeline.state === "done") this.setPace("auto", performance.now());
                 return;
             case "error":
                 this.error = message.message;
@@ -94,7 +108,7 @@ export class Player {
     }
 
     private async install(name: RendererName): Promise<void> {
-        const next = await loadRenderer(name, this.options);
+        const next = await loadRenderer(name, this.options, this.scene);
         this.renderer?.dispose();
         this.renderer = undefined;
         this.rendererName = undefined;
@@ -108,35 +122,53 @@ export class Player {
         this.renderer = next;
         this.rendererName = name;
         this.setCinema(false);
+        this.whole = this.measure();
+        // Why: 各镜头的俯角由渲染器算，换了渲染器要重排镜头表。
+        this.director.setEnabled(this.director.enabled);
     }
 
     resize(width: number, height: number, ratio: number): void {
         this.viewport = { width, height, ratio };
         this.renderer?.resize(width, height, ratio);
+        this.whole = this.measure();
+    }
+
+    // Why: 战况栏盖住画布右侧，全图和导播的取景都放进左边没被遮住的部分。
+    cover(pixels: number): void {
+        this.covered = Math.min(pixels / this.viewport.width, 0.5);
+        this.whole = this.measure();
     }
 
     private clamp(camera: Camera): Camera {
         return clampCamera(camera, this.scene.extent, this.scene.map.cell, this.lens.cinematic);
     }
 
-    // Why: 3D 镜头斜着看，地图远处窄、近处宽；按渲染器给出的画布位置放大范围直到四角都在画布里，再把地图上下边缘的中点移到画布中央。
-    fit(): void {
+    // Why: 3D 镜头斜着看，地图远处窄、近处宽；按渲染器给出的画布位置放大范围直到四角都在没被遮住的部分里，再把地图的中线移到这部分中央。
+    private measure(): Camera {
         const extent = this.scene.extent;
         const { width, height } = this.viewport;
-        let camera = this.clamp({ x: extent / 2, y: extent / 2, span: extent * Math.max(1, width / height) * 1.04 });
+        const right = width * (1 - this.covered);
+        let camera = clampCamera({ x: extent / 2, y: extent / 2, span: extent * Math.max(1, width / height) * 1.04 }, extent, this.scene.map.cell, false);
         for (let step = 0; step < FIT_STEPS; step += 1) {
             const corners = MAP_CORNERS.map(([x, y]) => this.renderer?.project(camera, x * extent, y * extent) ?? toScreen(camera, this.viewport, x * extent, y * extent));
-            const top = Math.min(...corners.map((point) => point[1]));
-            const bottom = Math.max(...corners.map((point) => point[1]));
-            const inside = corners.every(([px, py]) => px >= 0 && py >= 0 && px <= width && py <= height);
-            const [, middle] = this.ground(camera, width / 2, (top + bottom) / 2);
-            const centered = this.clamp({ x: camera.x, y: middle, span: camera.span });
-            if (inside && Math.abs(centered.y - camera.y) < extent * 0.002) {
+            const across = corners.map((point) => point[0]);
+            const down = corners.map((point) => point[1]);
+            const inside = Math.min(...across, ...down) >= 0 && Math.max(...across) <= right && Math.max(...down) <= height;
+            const [fromX, fromY] = this.ground(camera, right / 2, height / 2);
+            const [toX, toY] = this.ground(camera, (Math.min(...across) + Math.max(...across)) / 2, (Math.min(...down) + Math.max(...down)) / 2);
+            const centered = { x: camera.x + toX - fromX, y: camera.y + toY - fromY };
+            if (inside && Math.hypot(toX - fromX, toY - fromY) < extent * 0.002) {
                 break;
             }
-            camera = this.clamp({ x: centered.x, y: centered.y, span: inside ? camera.span : camera.span * FIT_GROWTH });
+            camera = clampCamera({ ...centered, span: inside ? camera.span : camera.span * FIT_GROWTH }, extent, this.scene.map.cell, false);
         }
-        this.camera = camera;
+        return camera;
+    }
+
+    fit(): void {
+        this.camera = { ...this.whole };
+        this.lens.elevation = 0;
+        this.renderer?.lens?.(this.lens);
     }
 
     ground(camera: Camera, px: number, py: number): [number, number] {
@@ -178,16 +210,17 @@ export class Player {
     setCinema(enabled: boolean): void {
         if (enabled === this.lens.cinematic || (enabled && this.rendererName !== "three")) return;
         if (enabled) {
-            this.overview = { ...this.camera };
+            this.overview = { camera: { ...this.camera }, elevation: this.lens.elevation };
             this.camera = this.closeup();
         } else {
-            this.camera = this.overview ?? this.camera;
-            this.overview = undefined;
+            this.camera = this.overview?.camera ?? this.camera;
             this.tracked = 0;
         }
         this.lens.cinematic = enabled;
         this.lens.bearing = enabled ? -0.48 : 0;
-        this.lens.elevation = enabled ? CINEMA_ELEVATION : 0;
+        this.lens.elevation = enabled ? CINEMA_ELEVATION : this.overview?.elevation ?? 0;
+        this.lens.rise = 0;
+        if (!enabled) this.overview = undefined;
         this.renderer?.lens?.(this.lens);
     }
 
@@ -197,13 +230,19 @@ export class Player {
         const cell = this.scene.map.cell;
         this.tracked = 0;
         this.camera = this.clamp({ x: x * cell, y: y * cell, span: span * cell });
-        this.orbit(shot.bearing - this.lens.bearing, shot.elevation - this.lens.elevation);
+        this.aim(shot.bearing, shot.elevation, 0);
     }
 
     orbit(turn: number, tilt: number): void {
         if (!this.lens.cinematic) return;
-        this.lens.bearing = (this.lens.bearing + turn) % (Math.PI * 2);
-        this.lens.elevation = Math.min(Math.max(this.lens.elevation + tilt, Math.PI / 36), Math.PI / 3);
+        this.director.setEnabled(false);
+        this.aim(this.lens.bearing + turn, this.lens.elevation + tilt, this.lens.rise);
+    }
+
+    private aim(bearing: number, elevation: number, rise: number): void {
+        this.lens.bearing = bearing % (Math.PI * 2);
+        this.lens.elevation = Math.min(Math.max(elevation, Math.PI / 36), Math.PI / 3);
+        this.lens.rise = rise;
         this.renderer?.lens?.(this.lens);
     }
 
@@ -245,7 +284,7 @@ export class Player {
         if (this.perspective === 0) {
             for (const hit of this.timeline.hotspots) {
                 const age = Math.abs(hit.tick - this.time);
-                if (age > this.scene.ticksPerSecond * 3) continue;
+                if (age > this.scene.ticksPerSecond * 3 || this.timeline.highlights[hit.highlight]?.kind !== "fight") continue;
                 const weight = hit.score / (1 + age / this.scene.ticksPerSecond);
                 if (weight <= score) continue;
                 score = weight;
@@ -255,7 +294,7 @@ export class Player {
         return point ?? { x: this.camera.x, y: this.camera.y, span };
     }
 
-    private follow(units: Frame["units"]): void {
+    private track(units: Frame["units"]): void {
         const at = findIndex(units.id, units.rows, this.tracked);
         if (this.director.enabled || at < 0 || !visibleTo(units.seen[at]!, units.owner[at]!, this.scene, this.perspective)) {
             this.tracked = 0;
@@ -271,7 +310,14 @@ export class Player {
         this.camera = this.clamp({ x, y, span: this.camera.span });
     }
 
-    // Why: 手动拖动、缩放或点小地图时导播关闭（《引擎实现说明》8.7）；跳到标记和事件只是换时刻和位置，导播保持。
+    // Why: 点标记或事件是想看那件事：跳到它前面几秒，导播开着时镜头在那里停一会儿再回到镜头表（《引擎实现说明》8.7）。
+    visit(x: number, y: number, tick: number, real: number): void {
+        this.seek(tick, real);
+        this.lookAt(x, y);
+        this.director.hold(x, y, this.time, this.stage());
+    }
+
+    // Why: 手动拖动、缩放、旋转或点小地图时导播关闭（《引擎实现说明》8.7）。
     steer(x: number, y: number): void {
         this.director.setEnabled(false);
         this.lookAt(x, y);
@@ -305,9 +351,17 @@ export class Player {
         this.clock.setPaused(true, real);
     }
 
-    setSpeed(speed: number, real: number): void {
-        this.clock.setSpeed(speed, real);
+    // Why: 自动变速要看完整局的时间线才排得出来，读完之前按原速播放。
+    setPace(pace: Pace, real: number): void {
+        const { scene, timeline } = this;
+        this.pace = pace;
+        const ready = pace === "auto" && timeline.state === "done";
+        this.clock.setTempo(ready ? varied(timeline, scene.last_tick, scene.ticksPerSecond) : steady(pace === "auto" ? 1 : pace, scene.ticksPerSecond), real);
         this.requestFrames();
+    }
+
+    get speed(): number {
+        return this.clock.tempo.rate(this.time) / this.scene.ticksPerSecond;
     }
 
     seek(time: number, real: number): void {
@@ -333,7 +387,8 @@ export class Player {
     }
 
     private requestFrames(): void {
-        const lookahead = Math.max(MIN_LOOKAHEAD_TICKS, Math.ceil(this.clock.speed * this.scene.ticksPerSecond * LOOKAHEAD_SECONDS));
+        const { tempo } = this.clock;
+        const lookahead = Math.max(MIN_LOOKAHEAD_TICKS, Math.ceil(tempo.tick(tempo.seconds(this.time) + LOOKAHEAD_SECONDS) - this.time));
         const upto = Math.min(Math.ceil(this.time) + lookahead, this.scene.last_tick);
         if (upto - this.wanted >= WANT_STEP_TICKS || (upto > this.wanted && upto === this.scene.last_tick)) {
             this.wanted = upto;
@@ -341,21 +396,55 @@ export class Player {
         }
     }
 
+    private stage(): Stage {
+        const { scene, viewport, lens } = this;
+        return {
+            extent: scene.extent,
+            cell: scene.map.cell,
+            lastTick: scene.last_tick,
+            tempo: this.clock.tempo,
+            aspect: viewport.width / viewport.height,
+            covered: lens.cinematic ? 0 : this.covered,
+            whole: this.whole,
+            cinematic: lens.cinematic,
+            perspective: this.perspective,
+            teamOf: scene.teamOf,
+            tilt: (x, y) => this.renderer?.tilt?.(x, y) ?? 0,
+        };
+    }
+
+    // 导播正在拍的地方，字幕按它数兵力、挑事件；导播关着时没有字幕。
+    shown(): Shown | undefined {
+        const { following, take, enabled } = this.director;
+        if (!enabled || following === undefined || this.timeline.state === "running") return undefined;
+        const visible = this.camera.span * (this.lens.cinematic ? 1 : 1 - this.covered);
+        return { take, ...following, radius: visible / 2, speed: this.speed, hurried: this.pace === "auto" && this.speed > 1.5 };
+    }
+
     private direct(real: number): void {
         const seconds = this.lastReal === undefined ? 0 : (real - this.lastReal) / 1000;
         this.lastReal = real;
+        const { bearing, elevation, rise } = this.lens;
         if (!this.director.enabled) {
+            // 观众接过镜头时导播正抬着头，慢慢放回地面。
+            if (rise > 0) this.aim(bearing, elevation, Math.max(0, rise - LOWER_PER_SECOND * seconds));
             return;
         }
-        const stage = { extent: this.scene.extent, cell: this.scene.map.cell, ticksPerSecond: this.scene.ticksPerSecond, aspect: this.viewport.width / this.viewport.height, cinematic: this.lens.cinematic };
-        this.camera = this.director.step(this.camera, this.timeline.hotspots, this.time, seconds, stage);
+        const pose: Pose = this.director.step({ camera: this.camera, bearing, elevation, rise }, this.timeline, this.time, seconds, this.stage());
+        this.camera = pose.camera;
+        this.aim(pose.bearing, pose.elevation, pose.rise);
+    }
+
+    private foreseen(time: number): boolean {
+        const tick = Math.ceil(time);
+        return this.store.has(tick) && this.store.has(Math.min(tick + FORESIGHT_TICKS, this.end()));
     }
 
     update(real: number): View | undefined {
         const end = this.end();
         const proposed = Math.min(Math.max(this.clock.now(real), 0), end);
-        const ready = this.store.has(Math.ceil(proposed));
-        const time = ready ? proposed : Math.max(Math.min(proposed, this.store.last), this.time);
+        const ready = this.foreseen(proposed);
+        const time = ready ? proposed : Math.max(Math.min(proposed, this.store.last - FORESIGHT_TICKS), this.time);
         if (!ready) {
             this.clock.set(time, real);
         }
@@ -368,13 +457,12 @@ export class Player {
         this.direct(real);
         const tick = Math.ceil(time);
         const stored = this.store.get(tick);
-        if (stored === undefined) {
+        if (stored === undefined || !this.foreseen(time)) {
             return undefined;
         }
         const previous = this.store.get(tick - 1)?.frame;
         const alpha = time - (tick - 1);
         this.motion = interpolateUnits(previous, stored.frame, Math.min(alpha, 1), this.motion);
-        if (this.tracked) this.follow(stored.frame.units);
         const view: View = {
             time,
             tick,
@@ -391,7 +479,12 @@ export class Player {
             layers: this.layers,
             scene: this.scene,
         };
-        this.renderer?.draw(view);
+        follow(view);
+        if (this.tracked) {
+            this.track(stored.frame.units);
+            view.camera = this.camera;
+        }
+        this.renderer?.draw(view, real);
         this.store.trim(tick - HISTORY_TICKS);
         return view;
     }

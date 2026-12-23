@@ -1,6 +1,6 @@
 import type { Scene } from "../scene.js";
 import { bedAt, GROUND, type Heights } from "./heights.js";
-import { APPROACH, deckLevel, type Crossing } from "./deck.js";
+import { APPROACH, deckLevel, ruleSpan, type Crossing } from "./deck.js";
 
 function fords(heights: Heights): number[][] {
     const { side, kinds } = heights;
@@ -154,7 +154,9 @@ function span(heights: Heights, cells: number[]): Crossing | undefined {
     return best && widen(heights, best, radius);
 }
 
+// Why: 规则里有桥时只画规则里的桥，画面上能过车的地方和对局里一致；没有桥的旧规则在浅滩上架装饰用的桥。
 export function crossings(scene: Scene, heights: Heights): Crossing[] {
+    if (scene.rules.map.bridges !== undefined) return scene.map.bridges.map(({ x, y, deck }) => ruleSpan(x / scene.map.cell, y / scene.map.cell, deck));
     const groups = fords(heights);
     const spans: Crossing[] = [];
     const limit = Math.ceil(groups.length * 0.5);

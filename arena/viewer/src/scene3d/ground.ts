@@ -1,8 +1,10 @@
 import { DataTexture, LinearFilter, RedFormat, UnsignedByteType, Vector3, Vector4, type Material, type Texture, type WebGLProgramParametersWithUniforms } from "three";
 
+import { APRON } from "./mouths.js";
 import { grainTexture, type Surface } from "./surface.js";
 
-export const SUN = new Vector3(-1, 0.485, 0.285).normalize();
+// Why: 镜头总从南往北看，太阳放在西边略偏南，山的南坡、房屋和车辆朝镜头的一面都有侧光。
+export const SUN = new Vector3(-0.82, 0.5, 0.12).normalize();
 
 const GUSTS = 4;
 
@@ -33,7 +35,6 @@ export interface GroundUniforms {
     gusts: { value: Vector4[] };
     sunWorld: { value: Vector3 };
     grainMap: { value: DataTexture };
-    litterMap: { value: DataTexture };
     biomeMap: { value: DataTexture };
     roadMap: { value: DataTexture };
     coverMap: { value: DataTexture };
@@ -45,6 +46,9 @@ export interface GroundUniforms {
     fowMap: { value: DataTexture };
     fowOn: { value: number };
     side: { value: number };
+    bedMap: { value: DataTexture | null };
+    bendMap: { value: DataTexture | null };
+    bendRect: { value: Vector4 };
     decalMap: { value: Texture | null };
     decalRect: { value: Vector4 };
     decalOn: { value: number };
@@ -62,7 +66,6 @@ export function groundUniforms(side: number, surface: Surface, ground: DataTextu
         gusts: { value: Array.from({ length: GUSTS }, () => new Vector4()) },
         sunWorld: { value: SUN },
         grainMap: { value: grainTexture() },
-        litterMap: { value: surface.litter },
         biomeMap: { value: surface.terrain },
         roadMap: { value: surface.roads },
         coverMap: { value: surface.cover },
@@ -74,6 +77,9 @@ export function groundUniforms(side: number, surface: Surface, ground: DataTextu
         fowMap: { value: fog },
         fowOn: { value: 0 },
         side: { value: side },
+        bedMap: { value: null },
+        bendMap: { value: null },
+        bendRect: { value: new Vector4(0, 0, 0, 0) },
         decalMap: { value: null },
         decalRect: { value: new Vector4(0, 0, 1, 1) },
         decalOn: { value: 0 },
@@ -125,6 +131,9 @@ uniform float range;
 uniform bool cinematic;
 uniform bool winter;
 varying vec2 vAir;
+vec2 biomeUv(vec2 p) {
+    return (p + ${APRON.toFixed(1)}) / (side + ${(2 * APRON).toFixed(1)});
+}
 float groundHash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
     q += dot(q, q.yzx + 33.33);
@@ -140,10 +149,10 @@ float groundFade(float frequency) {
     return clamp(1.0 - groundFootprint() * frequency * 0.5, 0.0, 1.0);
 }
 float cloudShade(vec2 p) {
-    vec2 q = p * 0.0021 + vec2(time * 0.0011, -time * 0.0007);
+    vec2 q = p * 0.0044 + vec2(time * 0.0011, -time * 0.0007);
     vec2 cover = texture2D(grainMap, q).rg;
-    float cloud = smoothstep(0.465, 0.727, cover.x + 0.29 * (cover.y - 0.5));
-    return 1.0 - 0.61 * cloud;
+    float cloud = smoothstep(0.50, 0.66, cover.x + 0.18 * (cover.y - 0.5));
+    return 1.0 - 0.66 * cloud;
 }`;
 
 // Why: 迷雾和地面贴图按世界坐标取样，写进 Three.js 自带材质的着色器里，光照和阴影照常由自带材质算（《引擎实现说明》8.9）。
@@ -209,43 +218,26 @@ reflectedLight.directSpecular *= cloud;
             `#include <opaque_fragment>
 {
 float seen = mix(1.0, texture2D(fowMap, vGround / side).r, fowOn);
-vec2 border = max(abs(vGround - side * 0.5) - side * 0.5, 0.0);
-float outside = length(border);
-float relative = vAir.y / range;
-float behind = smoothstep(0.94, 1.92, relative);
-float veil = smoothstep(7.0, 130.0, outside);
-float distant = smoothstep(36.0, 325.0, outside);
-float mist = texture2D(grainMap, vGround * 0.0031 + vec2(time * 0.00064, 0.0)).r;
-float layer = (1.0 - smoothstep(0.0, 36.0, vAir.x)) * (0.12 + 0.58 * mist);
-float crest = smoothstep(16.0, 64.0, vAir.x);
-float haze = 0.003 + behind * (0.059 + layer * 0.09) + veil * (0.21 + layer) + distant * (0.32 - 0.24 * crest);
-vec3 air = mix(vec3(0.29, 0.36, 0.45), vec3(0.081, 0.107, 0.126), smoothstep(2.0, 64.0, outside));
-if (winter) air = mix(vec3(0.49, 0.57, 0.68), vec3(0.16, 0.217, 0.31), smoothstep(0.0, 85.0, outside));
-air *= 0.8 + 0.38 * mist;
+float outside = length(max(abs(vGround - side * 0.5) - side * 0.5, 0.0));
+vec3 direction = normalize(vec3(vGround.x, vAir.x, vGround.y) - cameraPosition);
+float mist = texture2D(grainMap, vGround * 0.0047 + time * vec2(0.00064, -0.0004)).r;
+float valley = (0.35 + 1.3 * mist) * exp(-max(vAir.x, 0.0) * 0.16);
+float toward = 0.5 + 0.5 * dot(normalize(direction.xz), normalize(sunWorld.xz));
+float glare = pow(max(0.0, dot(direction, sunWorld)), 6.5);
+vec3 scatter = winter ? mix(vec3(0.200, 0.268, 0.372), vec3(0.470, 0.455, 0.440), toward * toward) : mix(vec3(0.180, 0.222, 0.262), vec3(0.500, 0.385, 0.235), toward * toward);
+scatter += (winter ? vec3(0.62, 0.47, 0.34) : vec3(0.80, 0.47, 0.20)) * glare;
+float optical;
 if (cinematic) {
     float depth = max(0.0, (vAir.y - 1.04 * range) / max(range, 18.0));
-    float altitude = smoothstep(2.0, 54.0, vAir.x);
-    float veil = texture2D(grainMap, vGround * vec2(0.0086, 0.0047) - time * vec2(0.00087, -0.00056)).r;
-    float valley = (0.23 + 0.63 * mist + 0.49 * (veil - 0.5)) * (1.0 - smoothstep(0.0, 13.0, vAir.x));
-    float optical = depth * (0.128 + 0.103 * valley - 0.045 * altitude) + behind * (0.061 + 0.191 * valley);
-    optical += smoothstep(39.0, 248.0, vAir.y) * 0.28;
-    vec3 direction = normalize(vec3(vGround.x, vAir.x, vGround.y) - cameraPosition);
-    float sun = max(0.0, dot(direction, sunWorld));
-    vec3 scatter = mix(vec3(0.088, 0.143, 0.204), vec3(0.261, 0.354, 0.473), smoothstep(2.6, 10.7, depth));
-    if (winter) {
-        optical *= 1.13;
-        scatter = mix(vec3(0.159, 0.214, 0.295), vec3(0.445, 0.536, 0.647), smoothstep(1.1, 7.0, depth));
-    }
-    scatter += (winter ? vec3(0.53, 0.41, 0.32) : vec3(0.67, 0.405, 0.188)) * pow(sun, 6.5);
-    scatter += vec3(0.16, 0.122, 0.084) * valley;
-    gl_FragColor.rgb *= 1.0 - 0.35 * smoothstep(0.0, 62.0, outside);
-    gl_FragColor.rgb = mix(scatter, gl_FragColor.rgb, exp(-optical));
+    optical = depth * (0.10 + 0.12 * valley) + 0.09 * smoothstep(0.94, 1.92, vAir.y / range) * valley;
+    optical += smoothstep(39.0, 248.0, vAir.y) * 0.34;
+    if (winter) optical *= 1.2;
 } else {
-    float edge = smoothstep(0.0, 69.0, outside);
-    gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.51, 0.61, 0.73), edge);
-    air *= 1.0 + distant * (0.45 - 0.72 * crest);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, air, min(0.91, haze));
+    float depth = max(0.0, vAir.y / range - 0.93);
+    optical = depth * (0.24 + 0.42 * valley) + smoothstep(4.0, 120.0, outside) * 0.5;
+    scatter *= 0.82;
 }
+gl_FragColor.rgb = mix(scatter, gl_FragColor.rgb, exp(-optical));
 float gray = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
 gl_FragColor.rgb = mix(vec3(gray), gl_FragColor.rgb, clamp(seen * 1.6 - 0.6, 0.0, 1.0)) * (0.037 + 0.963 * seen);
 ${decal}

@@ -1,14 +1,14 @@
 import { MathUtils, PerspectiveCamera, Vector3, type InstancedMesh } from "three";
 import type { Camera, Lens } from "../camera.js";
 import { outerHeight } from "./environment.js";
-import { GROUND, groundAt, referenceAt, type Heights } from "./heights.js";
+import { GROUND, groundAt, referenceAt, SUMMIT, type Heights } from "./heights.js";
 
-// Why: 数值取自《引擎实现说明》8.9 的镜头：垂直视场角 32 度，范围 30 格以内俯角 45 度、300 格以上 72 度，中间按对数插值。
+// Why: 数值取自《引擎实现说明》8.9 的镜头：垂直视场角 32 度，范围 30 格以内俯角 33 度、300 格以上 62 度，中间按对数插值。
 export const FOV_Y = 32;
 const NEAR_SPAN = 30;
 const FAR_SPAN = 300;
-const NEAR_PITCH = 45;
-const FAR_PITCH = 72;
+const NEAR_PITCH = 33;
+const FAR_PITCH = 62;
 
 export interface Viewport {
     width: number;
@@ -39,7 +39,7 @@ export class Clearance {
 
     include(mesh: InstancedMesh, heights: Heights | undefined): void {
         mesh.geometry.computeBoundingBox();
-        const high = mesh.geometry.boundingBox!.max.y;
+        const { x: wide, y: high } = mesh.geometry.boundingBox!.max;
         const m = mesh.instanceMatrix.array;
         const last = this.stride - 1;
         for (let k = 0; k < mesh.count * 16; k += 16) {
@@ -50,7 +50,7 @@ export class Clearance {
             if (heights && i >= 0 && j >= 0 && i < heights.side && j < heights.side && heights.kinds[i + j * heights.side] === GROUND.low) continue;
             const x = m[k + 12]! + this.margin;
             const z = m[k + 14]! + this.margin;
-            const radius = 0.35 + Math.hypot(m[k]!, m[k + 2]!) * 0.91;
+            const radius = 0.35 + Math.hypot(m[k]!, m[k + 2]!) * Math.min(wide, 0.91);
             const reach = radius + 1.9;
             for (let j = Math.max(0, Math.ceil(z - reach)); j <= Math.min(z + reach, last); j++) {
                 for (let i = Math.max(0, Math.ceil(x - reach)); i <= Math.min(x + reach, last); i++) {
@@ -86,14 +86,14 @@ function ridgePitch(heights: Heights, focus: Vector3, distance: number, angle: n
     const dz = Math.cos(bearing);
     const reach = distance * Math.cos(angle);
     let slope = Math.tan(angle);
-    const steps = Math.max(1, Math.ceil((reach - 2) / 0.55));
+    const steps = Math.max(1, Math.ceil((reach - 1.4) / 0.55));
     for (let k = 0; k <= steps; k += 1) {
-        const r = Math.min(reach, 2 + 0.55 * k);
+        const r = Math.min(reach, 1.4 + 0.55 * k);
         if (r < 1) break;
         const x = focus.x + dx * r;
         const z = focus.z + dz * r;
         const edge = Math.max(-x, -z, x - heights.side, z - heights.side);
-        if (edge <= 0 && r * slope + focus.y > 11.5) continue;
+        if (edge <= 0 && r * slope + focus.y > SUMMIT) continue;
         const terrain = edge > 0 ? outerHeight(heights, x, z) : groundAt(heights, x, z);
         const trees = Math.max(MathUtils.smoothstep(terrain, 1.5, 3.5), MathUtils.smoothstep(edge, 0, 4));
         const margin = MathUtils.lerp(Math.min(1.6, 0.12 * r), Math.min(6.5, 0.25 * r), trees);
@@ -107,7 +107,13 @@ function ridgePitch(heights: Heights, focus: Vector3, distance: number, angle: n
     return Math.min(Math.atan(slope), MathUtils.degToRad(72));
 }
 
-export function place(camera: PerspectiveCamera, view: Camera, cell: number, viewport: Viewport, heights: Heights, lens: Lens, clearance: Clearance | undefined): Placement {
+// 战术视角下看得见这一点的最小俯角；离开 40 格以外的地形在这个俯角下挡不到视线。
+export function sightPitch(heights: Heights, x: number, z: number, clearance: Clearance | undefined): number {
+    return ridgePitch(heights, new Vector3(x, groundAt(heights, x, z) + 0.5, z), 40, MathUtils.degToRad(NEAR_PITCH), 0, clearance);
+}
+
+// hover 是近景时焦点再抬高几格，拍飞着的直升机用。
+export function place(camera: PerspectiveCamera, view: Camera, cell: number, viewport: Viewport, heights: Heights, lens: Lens, clearance: Clearance | undefined, hover: number): Placement {
     const aspect = viewport.width / Math.max(viewport.height, 1);
     const span = view.span / cell;
     const focus = new Vector3(view.x / cell, 0, view.y / cell);
@@ -119,8 +125,9 @@ export function place(camera: PerspectiveCamera, view: Camera, cell: number, vie
         const close = 1 - MathUtils.smoothstep(span, 10.5, 25);
         focus.y += close * Math.max(0, ground - focus.y);
         focus.y += near * MathUtils.lerp(0.64, 1.45, MathUtils.smoothstep(span, 6, 20));
+        focus.y += hover * (1 - MathUtils.smoothstep(span, 14, 32)) + near * lens.rise;
     }
-    const angle = MathUtils.lerp(pitchOf(span), lens.elevation, near);
+    const angle = lens.cinematic ? MathUtils.lerp(pitchOf(span), lens.elevation, near) : Math.max(pitchOf(span), lens.elevation);
     const bearing = lens.cinematic ? lens.bearing : 0;
     const pitch = near > 0 ? ridgePitch(heights, focus, distance, angle, bearing, clearance) : angle;
     camera.fov = FOV_Y;

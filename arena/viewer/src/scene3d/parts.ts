@@ -3,7 +3,7 @@ import type { Fragment } from "./ruins.js";
 import { Builder, linear, type Rgb } from "./kit.js";
 
 export type Tint = "body" | "team" | "light";
-export type Motion = "fixed" | "aim" | "recoil" | "spin" | "fill" | "torso" | "head" | "hands" | "shoulder" | "elbow" | "fingers" | "thigh" | "shin" | "foot" | "roll" | "track" | "pads" | "flex" | "rotor" | "sweep" | "lift" | "stroke" | "door" | "dock";
+export type Motion = "fixed" | "aim" | "recoil" | "spin" | "fill" | "torso" | "head" | "hands" | "shoulder" | "elbow" | "fingers" | "thigh" | "shin" | "foot" | "roll" | "track" | "flex" | "rotor" | "sweep" | "lift" | "stroke" | "door" | "dock";
 
 interface Part {
     geometry: BufferGeometry;
@@ -44,7 +44,11 @@ export const P = {
     hazard: paint(0xd6a13c, 0.1, 0.6),
     crate: paint(0x8a6a42, 0, 0.85),
     canvas: paint(0x66674c, 0, 0.95),
+    sack: paint(0x8d7c5c, 0, 0.95),
+    earth: paint(0x54432f, 0, 1),
     olive: paint(0x4f5641, 0.25, 0.62),
+    armor: paint(0x59604b, 0.3, 0.62),
+    plate: paint(0x3d4338, 0.3, 0.66),
     skin: paint(0xb3896a, 0, 0.7),
     pale: paint(0xaea692, 0.07, 0.65),
     black: paint(0x242626, 0.12, 0.55),
@@ -63,7 +67,7 @@ export const P = {
 } as const;
 
 export function coat(builder: Builder, color: Paint): Builder {
-    const fabric = color === P.cloth ? 1 : color === P.canvas || color === P.webbing ? 0.4 : 0;
+    const fabric = color === P.cloth ? 1 : color === P.canvas || color === P.webbing ? 0.4 : color === P.sack ? 0.12 : 0;
     return builder.paint(color.rgb).finish(color.metal, color.rough, fabric);
 }
 
@@ -94,6 +98,29 @@ export class Maker {
             }
         }
         return { pieces, height, anchor };
+    }
+}
+
+// 四条腿的塔架，braces 是横撑所在的高度。
+export function tower(builder: Builder, base: number, top: number, y0: number, y1: number, thickness: number, braces: readonly number[]): void {
+    const at = (y: number): number => base + ((top - base) * (y - y0)) / (y1 - y0);
+    for (const [sx, sz] of [
+        [1, 1],
+        [1, -1],
+        [-1, -1],
+        [-1, 1],
+    ] as const) {
+        builder.beam([sx * base, y0, sz * base], [sx * top, y1, sz * top], thickness, 4);
+    }
+    for (let k = 0; k < braces.length; k += 1) {
+        const y = braces[k]!;
+        const r = at(y);
+        builder.beam([-r, y, -r], [r, y, -r], thickness * 0.7, 4).beam([r, y, -r], [r, y, r], thickness * 0.7, 4);
+        builder.beam([r, y, r], [-r, y, r], thickness * 0.7, 4).beam([-r, y, r], [-r, y, -r], thickness * 0.7, 4);
+        const below = k === 0 ? y0 : braces[k - 1]!;
+        const rb = at(below);
+        builder.beam([-rb, below, -rb], [r, y, -r], thickness * 0.5, 4).beam([rb, below, rb], [-r, y, r], thickness * 0.5, 4);
+        builder.beam([rb, below, -rb], [r, y, r], thickness * 0.5, 4).beam([-rb, below, rb], [-r, y, -r], thickness * 0.5, 4);
     }
 }
 

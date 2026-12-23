@@ -1,6 +1,19 @@
-import { InstancedBufferAttribute, InstancedMesh, type BufferGeometry, type Material, type Matrix4 } from "three";
+import { Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, type BufferGeometry, type Material, type Matrix4 } from "three";
 import { hash } from "./heights.js";
 import { Builder, linear, shade, type Rgb } from "./kit.js";
+
+export class Stems extends Builder {
+    private readonly roots: number[] = [];
+
+    anchor(x: number, z: number): void {
+        while (this.roots.length < this.vertexCount * 2) this.roots.push(x, z);
+    }
+
+    override build(): BufferGeometry {
+        if (this.roots.length !== this.vertexCount * 2) throw new Error("植被顶点缺少茎秆根部坐标");
+        return super.build().setAttribute("stemRoot", new Float32BufferAttribute(this.roots, 2));
+    }
+}
 
 export interface Clump {
     matrix: Matrix4;
@@ -22,7 +35,7 @@ export function meadow(geometry: BufferGeometry, material: Material, instances: 
 }
 
 export function tuftGeometry(detail: boolean): BufferGeometry {
-    const grass = new Builder();
+    const grass = new Stems();
     const count = detail ? 52 : 23;
     for (let k = 0; k < count; k++) {
         const a = k * 2.39996;
@@ -46,6 +59,7 @@ export function tuftGeometry(detail: boolean): BufferGeometry {
         grass.paint(shade([0.76 + 0.58 * hue, 1, 0.78 - 0.16 * hue], 0.55 + hash(k, 25) * 0.88));
         if (!detail) {
             grass.triangle(l, r, tip);
+            grass.anchor(x, z);
             continue;
         }
         const midX = x + 0.29 * bx;
@@ -54,11 +68,12 @@ export function tuftGeometry(detail: boolean): BufferGeometry {
         const left = [midX - dx * 0.77, midY, midZ - dz * 0.77];
         const right = [midX + dx * 0.77, midY, midZ + dz * 0.77];
         grass.quad(l, r, right, left).triangle(left, right, tip);
+        grass.anchor(x, z);
     }
     return grass.build();
 }
 
-function leaves(builder: Builder, x: number, z: number, spread: number, count: number): void {
+function leaves(builder: Stems, x: number, z: number, spread: number, count: number): void {
     const olive = linear(0x748043);
     const viridian = linear(0x475c2b);
     for (let k = 0; k < count; k++) {
@@ -76,10 +91,11 @@ function leaves(builder: Builder, x: number, z: number, spread: number, count: n
         builder.paint(shade(tone, 1.39)).triangle([0, 0, 0], b, mid).triangle(mid, b, tip);
         builder.pop();
     }
+    builder.anchor(x, z);
 }
 
 export function herbs(): BufferGeometry {
-    const field = new Builder();
+    const field = new Stems();
     const stalk = linear(0x878345);
     const seed = linear(0xb6a068);
     const petals = linear(0xece5c3);
@@ -109,12 +125,13 @@ export function herbs(): BufferGeometry {
             field.triangle(end, [dx * 1.13, height + 0.042, dz * 1.12 + 0.014], high);
         }
         field.pop();
+        field.anchor(dx * 3.2, dz * 3.8);
     }
     return field.build();
 }
 
-export function rushes(): BufferGeometry {
-    const reeds = new Builder();
+export function rushes(detail: boolean): BufferGeometry {
+    const reeds = new Stems();
     const cane = linear(0x9c8e58);
     const husk = linear(0x765031);
     for (let k = 0; k < 17; k++) {
@@ -124,15 +141,48 @@ export function rushes(): BufferGeometry {
         const stem = 0.052 + 0.06 * hash(k, 39);
         const color = shade(cane, 0.54 + hash(k, 986) * 0.65);
         reeds.at(Math.cos(a) * r, 0, Math.sin(a) * r, -a);
-        reeds.paint(color).quad([0, 0, -0.008], [0, 0, 0.008], [stem, height, 0.005], [stem, height, -0.005]);
-        for (const side of [-1, 1]) {
-            reeds.paint(shade(color, 0.75 + 0.29 * side)).at(0, 0, 0, side * 1.06);
-            const l = [0.081, height * 0.61, -0.011];
-            const h = [0.066, height * 0.59, 0.014];
-            reeds.quad([0, 0, -0.016], [0, 0, 0.016], h, l).triangle(h, l, [0.285, height * 0.77, 0.037]).pop();
+        const w = detail ? 0.0048 : 0.008;
+        const bend = stem * (0.22 + 0.14 * hash(k, 378));
+        const top = height * 0.91;
+        if (detail) {
+            const mid = height * 0.54;
+            reeds.paint(color).quad([0, 0, -w], [0, 0, w], [bend, mid, w], [bend, mid, -w]);
+            reeds.paint(shade(color, 1.29)).quad([bend, mid, -w], [bend, mid, w],
+                [stem, height, w * 0.75], [stem, height, -w * 0.75]);
+        } else {
+            reeds.paint(color).quad([0, 0, -w], [0, 0, w], [stem, height, w * 0.71], [stem, height, -w * 0.71]);
         }
-        if (k % 3 === 0) reeds.paint(husk).beam([stem * 0.85, height * 0.89, 0], [stem * 1.21, height + 0.065, 0], 0.032, 4);
+        for (const side of [-1, 1]) {
+            const size = hash(k, 813 + side);
+            const tip = 0.111 + 0.225 * size;
+            const rise = height * (0.66 + 0.29 * hash(k, 511 + side));
+            const width = 0.0079 + 0.0061 * hash(k + side, 132);
+            const droop = 1 - 0.43 * size * size;
+            reeds.at(0, 0, 0, side * (0.88 + 0.57 * hash(k, 222)));
+            const leaf = shade(color, 0.87 + 0.17 * side);
+            const left = [tip * 0.23, rise * 0.65, -width];
+            const right = [tip * 0.23, rise * 0.65, width];
+            reeds.paint(leaf).quad([0, 0, -width], [0, 0, width], right, left);
+            if (detail) {
+                const u = [tip * 0.56, rise * 0.93, -width * 0.49];
+                const v = [tip * 0.56, rise * 0.94, width * 0.62];
+                reeds.paint(shade(leaf, 1.17)).quad(left, right, v, u);
+                reeds.paint(shade(leaf, 1.36)).triangle(u, v, [tip, rise * droop, width * 1.98]);
+            } else reeds.triangle(left, right, [tip, rise * droop, width * 1.98]);
+            reeds.pop();
+        }
+        if (k % 3 === 0) {
+            const high = height + 0.041 + 0.051 * hash(k, 527);
+            const start = [stem * 0.86, top, 0];
+            const end = [stem * 1.28, high, 0];
+            reeds.paint(shade(husk, 0.58 + 0.42 * hash(k, 731))).beam(start, end, 0.024, detail ? 6 : 3);
+            if (detail) {
+                reeds.paint(shade(cane, 0.914)).gem(end[0]!, high, 0, 0.009, 0.014, 0.009, 4, 0);
+                reeds.triangle([end[0]! - 0.003, high, 0], [end[0]! + 0.003, high, 0], [stem * 1.45, high + 0.052, 0]);
+            }
+        }
         reeds.pop();
+        reeds.anchor(Math.cos(a) * r, Math.sin(a) * r);
     }
     return reeds.build();
 }

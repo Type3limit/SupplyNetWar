@@ -14,10 +14,11 @@ import {
     type WebGLRenderer,
 } from "three";
 import { Quads } from "./quads.js";
+import { Trampling } from "./trample.js";
 
 export const DECAL = { disc: 0, ring: 1, line: 2, soft: 3, pad: 4, scar: 5 } as const;
 
-export const PRINT = { tire: 2, belt: 3, boot: 4 } as const;
+export const PRINT = { tire: 2, belt: 3, boot: 4, drag: 5 } as const;
 
 const VERTEX = `
 uniform vec4 rect;
@@ -138,7 +139,12 @@ void main() {
             float groove = cos(alongTrack * tread + (vShape.y > 2.5 ? 0.56 : 2.36) * abs(side));
             float press = 0.85 + 0.16 * fade * groove + 0.48 * rough;
             float edge = d - radius * (1.0 + 0.47 * rough);
-            if (vShape.y > 3.5) {
+            if (vShape.y > 4.5) {
+                float furrow = d / radius;
+                edge += radius * (rough - 0.18);
+                press = (1.0 - smoothstep(0.57, 1.15, furrow)) * (0.82 + rough);
+                color *= 1.0 + 2.2 * smoothstep(0.59, 0.91, furrow);
+            } else if (vShape.y > 3.5) {
                 float sole = 1.0 - smoothstep(0.02, 0.18, abs(t - 0.34));
                 press *= 1.0 - 0.41 * sole;
                 edge += radius * 0.21 * sole;
@@ -167,6 +173,7 @@ function material(rect: { value: Vector4 }, texel: { value: number }, max: boole
 
 // Why: 补给范围、射程圈、选中圈和指令线画在一张覆盖视口的地面贴图上，地形着色器按世界坐标取样，贴图随地形起伏（《引擎实现说明》8.9）。
 export class Decals {
+    readonly pressure = new Trampling();
     readonly target: WebGLRenderTarget;
     readonly rect = { value: new Vector4(0, 0, 1, 1) };
     private readonly texel = { value: 0.1 };
@@ -250,6 +257,11 @@ export class Decals {
 
     imprint(x0: number, z0: number, x1: number, z1: number, width: number, kind: number, alpha: number): void {
         if (alpha < 0.008) return;
+        if (this.pressure.rect.w) {
+            const boot = kind === PRINT.boot;
+            const radius = boot ? 0.215 : 0.67 * width + (kind === PRINT.drag ? 0.14 : 0.12);
+            this.pressure.press(x0, z0, x1, z1, radius, alpha * (boot ? 1.04 : 1.96));
+        }
         const { x, y, z, w } = this.rect.value;
         if (Math.max(x0, x1) < x - width || Math.min(x0, x1) > x + z + width ||
             Math.max(z0, z1) < y - width || Math.min(z0, z1) > y + w + width) return;
@@ -277,6 +289,8 @@ export class Decals {
     }
 
     dispose(): void {
+        this.pressure.map.dispose();
+        this.pressure.bed.dispose();
         this.fills.dispose();
         this.marks.dispose();
         this.target.dispose();

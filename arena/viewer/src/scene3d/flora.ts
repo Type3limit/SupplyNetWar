@@ -1,130 +1,138 @@
-import { BufferGeometry, Color, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from "three";
+import { BufferGeometry, Color, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Quaternion, Vector3, type MeshLambertMaterial } from "three";
 import { outerHeight } from "./environment.js";
-import { foliageMaterial, leafCards } from "./foliage.js";
+import { foliageMaterial } from "./foliage.js";
 import { type GroundUniforms } from "./ground.js";
 import { GROUND, groundAt, hash, noise, walkable, type Heights } from "./heights.js";
-import { Builder, linear } from "./kit.js";
+import { offStream } from "./mouths.js";
+import { ATLAS_SIZE, loadAtlas, type Atlas } from "./scans.js";
 import { screenedDepth } from "./screening.js";
+import type { Season } from "./surface.js";
 import type { Planting } from "./woods.js";
 
 const TREE_HEIGHT = 2.65;
 export const OUTER_FOREST_REACH = 72;
 const OUTER_SPACING = 2.35;
-const NEEDLE = linear(0x405642);
-const LEAF = linear(0x6f773b);
-const BARK = linear(0x564a3d);
+
+type Row = readonly number[];
+
+// Why: 扫描的树按枝叶簇压成面片，每行是中心、两条半轴、图集矩形和四角的树冠开阔度；远景只剩整棵树的几个剪影面。
+export interface Shape {
+    cards: readonly Row[];
+    far?: readonly Row[];
+    trunk?: { position: Row; normal: Row; open: Row; index: Row };
+}
+
+type Shapes = Record<string, Shape>;
+
+export interface Flora {
+    needles: Atlas;
+    leaves: Atlas;
+    shapes: { needles: Shapes; leaves: Shapes };
+}
+
+export interface Stand {
+    mesh: InstancedMesh;
+    distant: BufferGeometry;
+}
 
 export interface Forest {
-    conifers: InstancedMesh;
-    broadleaves: InstancedMesh;
+    stands: Stand[];
+    bushes: InstancedMesh[];
 }
 
-export function crown(broad: boolean, distant: boolean): BufferGeometry {
-    const builder = new Builder();
-    builder.paint(BARK);
-    if (!distant) {
-        builder.loft(0, 0, [[-0.12, 0.17, 0.149, 0], [0.24, 0.066, 0.075, -0.024],
-            [0.65, 0.052, 0.062, 0.004], [broad ? 1.65 : 2.37, 0.013, 0.015, broad ? 0.103 : 0.024]], 5);
-    } else if (broad) {
-        builder.triangle([-0.091, -0.16, 0], [0.091, -0.16, 0], [0, 1.36, 0]);
-        builder.triangle([0, -0.16, -0.091], [0, -0.16, 0.091], [0, 1.36, 0]);
-    }
-    if (broad && !distant) {
-        for (let i = 0; i < 5; i++) {
-            const y = 0.57 + 0.14 * i;
-            builder.at(0.075 * (y - 0.62), y, 0, i * 2.39996).beam([0, 0, 0], [0.058, 0.498 + 0.21 * hash(i, 8), 0.55], 0.065, 3).pop();
-        }
-    }
-    const stem = builder.vertexCount;
-    builder.paint(broad ? LEAF : NEEDLE);
-    if (distant) {
-        const base = broad ? 0.24 : 0.12;
-        const w = broad ? 0.912 : 0.991;
-        const t = broad ? 2.46 : 2.76;
-        const cap = broad ? 1.88 : 1.6;
-        for (let k = 0; k < 3; k++) {
-            const h = base + 0.11 * k;
-            builder.at(0, 0, 0, k * Math.PI * 2 / 3)
-                .quad([-w, h, 0.81], [-w, t - 0.2, -0.269], [w, t, -0.269], [w, h + 0.23, 0.81]).pop();
-        }
-        builder.quad([-w, cap - 0.437, w], [-w, cap, -w], [w, cap + 0.341, -w], [w, cap - 0.132, w]);
-        return leafCards(builder.build(), stem, true);
-    }
-    const count = broad ? 41 : 45;
-    for (let i = 0; i < count; i += 1) {
-        const t = (i + 0.5) / count;
-        const c = i * 2.39996 + 0.52 * hash(i, 33);
-        const turn = (hash(i, 18) - 0.5) * (broad ? 1.35 : 1.13);
-        const size = 0.75 + 0.45 * hash(i, 17);
-        if (broad) {
-            const y = 0.944 + 1.12 * t + 0.19 * (hash(i, 903) - 0.5);
-            const reach = (0.608 - 0.89 * (t - 0.38) ** 2) * size;
-            const width = 0.43 * size;
-            const w = width * Math.cos(turn);
-            const h = width * Math.sin(turn);
-            const tilt = 1.53 * (hash(i, 126) - 0.51) + 0.61 * t;
-            const dy = Math.cos(tilt) * width;
-            const dz = Math.sin(tilt) * width;
-            const angle = 1.57 * (hash(i, 117) - 0.5);
-            builder.at(0, y, 0, c).at(0, 0, reach, angle);
-            builder.quad([-w, -dy - h, dz], [-w, dy - h, -dz], [w, dy + h, -dz], [w, -dy + h, dz]);
-            builder.pop();
-        } else {
-            const y = 0.73 + 1.76 * t;
-            const length = (0.15 + 0.77 * (1 - t)) * size;
-            const width = length * 0.53;
-            const w = width * Math.cos(turn);
-            const h = width * Math.sin(turn);
-            const drop = (0.33 + 0.39 * hash(i, 11)) * (1 - t) - 0.11;
-            builder.at(0, y, 0, c);
-            builder.quad([-w, -h, 0], [-w, -drop - h, length], [w, -drop + h, length], [w, h, 0]);
-            if (i % 3 === 0) {
-                const rise = 0.28 * length;
-                builder.quad([0, -rise, 0], [0, -drop - rise, length], [0, -drop + rise, length], [0, rise, 0]);
-            }
-        }
-        builder.pop();
-    }
-    return leafCards(builder.build(), stem, false);
+const TREES = [["needles", "spruce"], ["needles", "young"], ["needles", "tall"], ["leaves", "oak"], ["leaves", "ash"]] as const;
+const BUSHES: Record<Season, readonly string[]> = {
+    autumn: ["thicket", "bush", "brush", "heather"],
+    winter: ["thicket", "brush", "heather"],
+};
+
+export async function loadFlora(season: Season): Promise<Flora> {
+    const broad = season === "winter" ? "twigs" : "leaves";
+    const [needles, leaves, response] = await Promise.all([loadAtlas("needles", ATLAS_SIZE), loadAtlas(broad, ATLAS_SIZE), fetch(new URL("../models/flora.json", import.meta.url))]);
+    const shapes = await response.json() as Record<string, Shapes>;
+    return { needles, leaves, shapes: { needles: shapes.needles!, leaves: shapes[broad]! } };
 }
 
-function bareCrown(): BufferGeometry {
-    const builder = new Builder();
-    builder.paint(BARK);
-    builder.loft(0, 0, [[-0.12, 0.145, 0.143, 0], [0.274, 0.077, 0.071, -0.024],
-        [0.65, 0.057, 0.061, 0.004], [1.58, 0.019, 0.016, 0.08]], 6);
-    const limbs = [];
-    for (let i = 0; i < 10; i++) {
-        const angle = i * 2.39996;
-        const y = 0.436 + 0.116 * i;
-        const x = 0.076 * (y - 0.62);
-        const rise = 0.29 + 0.28 * hash(i, 511);
-        const reach = 0.36 + hash(i, 703) * 0.21 - 0.22 * (i / 9) ** 2;
-        builder.at(x, y, 0, angle)
-            .beam([0, 0, 0], [0, rise, reach], 0.064 - 0.003 * i, 3).pop();
-        limbs.push({ x, y: y + rise, reach, angle });
-    }
-    const stem = builder.vertexCount;
-    for (const [i, limb] of limbs.entries()) {
-        const { x, y, reach, angle } = limb;
-        builder.at(x, y, 0, angle).at(0, 0, reach, 0);
-        for (let j = 0; j < 3; j++) {
-            const h = (0.44 + 0.29 * hash(i, j + 382)) * (1 + 0.04 * i);
-            const w = h * (0.49 + 0.23 * hash(i, j + 289));
-            const r = h * (0.86 - i * 0.058);
-            const a = j * 2.094 + 0.31 * hash(i, j);
-            const dx = w * Math.cos(a);
-            const dz = w * Math.sin(a);
-            const bend = (j - 1) * h * 0.46;
-            builder.quad([-dx, -0.019, -dz], [bend - dx, h, r - dz], [bend + dx, h, r + dz], [dx, -0.019, dz]);
+// Why: 树冠朝外的柔和法线和面片自身的朝向分开存，着色器按比例混合，叶簇既有体积又有枝叶的细碎明暗。
+export function plant(shape: Shape, distant: boolean): BufferGeometry {
+    const cards = distant ? shape.far! : shape.cards;
+    const position: number[] = [];
+    const normal: number[] = [];
+    const facing: number[] = [];
+    const sprig: number[] = [];
+    const uv: number[] = [];
+    const index: number[] = [];
+    const center = new Vector3();
+    const heart = new Vector3();
+    const across = new Vector3();
+    const up = new Vector3();
+    const front = new Vector3();
+    const corner = new Vector3();
+    for (const card of cards) heart.add(center.fromArray(card));
+    heart.divideScalar(cards.length).y *= 0.72;
+    for (const card of cards) {
+        center.fromArray(card, 0);
+        across.fromArray(card, 3);
+        up.fromArray(card, 6);
+        front.crossVectors(across, up).normalize();
+        const [u0, v0, u1, v1, ...open] = card.slice(9) as [number, number, number, number, ...number[]];
+        const base = position.length / 3;
+        for (const [k, [a, b]] of ([[-1, 1], [1, 1], [1, -1], [-1, -1]] as const).entries()) {
+            corner.copy(center).addScaledVector(across, a).addScaledVector(up, b);
+            position.push(corner.x, corner.y, corner.z);
+            corner.sub(heart).normalize();
+            normal.push(corner.x, corner.y, corner.z);
+            facing.push(front.x, front.y, front.z);
+            sprig.push(...across.clone().normalize().toArray(), open[k]!);
+            uv.push(a < 0 ? u0 : u1, b > 0 ? v0 : v1);
         }
-        builder.pop().pop();
+        index.push(base + 3, base + 2, base + 1, base + 3, base + 1, base);
     }
-    return leafCards(builder.build(), stem, false);
+    if (shape.trunk && !distant) {
+        const { trunk } = shape;
+        const base = position.length / 3;
+        for (const [i, open] of trunk.open.entries()) {
+            corner.fromArray(trunk.normal, i * 3);
+            const turn = Math.atan2(corner.z, corner.x) / Math.PI;
+            const y = trunk.position[i * 3 + 1]!;
+            sprig.push(-Math.sin(turn * Math.PI), 0, Math.cos(turn * Math.PI), open);
+            uv.push(0.942 + 0.054 * Math.abs(turn), 0.942 + 0.054 * Math.abs(1 - (Math.abs(y) * 1.9) % 2));
+        }
+        position.push(...trunk.position);
+        normal.push(...trunk.normal);
+        facing.push(...trunk.normal);
+        index.push(...trunk.index.map(i => i + base));
+    }
+    return new BufferGeometry().setAttribute("position", new Float32BufferAttribute(position, 3))
+        .setAttribute("normal", new Float32BufferAttribute(normal, 3))
+        .setAttribute("facing", new Float32BufferAttribute(facing, 3))
+        .setAttribute("sprig", new Float32BufferAttribute(sprig, 4))
+        .setAttribute("uv", new Float32BufferAttribute(uv, 2))
+        .setIndex(index);
+}
+
+export function species(broad: boolean, chance: number, size: number): number {
+    if (broad) return chance < 0.63 ? 3 : 4;
+    if (size < 0.54 || chance > 0.79) return 1;
+    return chance < 0.52 ? 0 : 2;
+}
+
+// Why: 秋天的阔叶树从橄榄绿过渡到金黄，少数转成锈红；针叶树只有偏蓝和偏黄的差别。
+export function foliageTint(target: Color, broad: boolean, tone: number, winter: boolean): Color {
+    const shade = 0.83 + 0.39 * ((tone * 7.31) % 1);
+    if (!broad || winter) return target.setRGB(0.88 + 0.36 * tone, 1.02 + 0.09 * tone, 1.38 - 0.55 * tone).multiplyScalar(shade);
+    const gold = Math.min(1, Math.max(0, (tone - 0.24) / 0.34));
+    const rust = Math.min(1, Math.max(0, (tone - 0.68) / 0.23));
+    return target.setRGB(1.16 + 2.18 * gold + 0.34 * rust, 1.08 + 0.74 * gold - 0.81 * rust, 0.92 - 0.31 * gold).multiplyScalar(shade);
 }
 
 function density(x: number, z: number): number {
     return 0.6 * noise(x / 17 + 3, z / 17 - 11) + 0.4 * noise(x / 6.5 - 9, z / 6.5 + 2);
+}
+
+// Why: 镜头总从南边往北看，台地北缘和地图南边的高树会把背后的部队整队挡住；离能走的地面越近树越矮，紧挨着的地方只留灌木。
+function headroom(gap: number, base: number): number {
+    return (1.19 * gap + 0.5 - base) / 3.9;
 }
 
 function plantings(heights: Heights): Planting[] {
@@ -136,19 +144,18 @@ function plantings(heights: Heights): Planting[] {
         }
         const i = cell % side;
         const j = (cell - i) / side;
-        let inner = true;
-        for (let nj = Math.max(j - 1, 0); nj <= Math.min(j + 1, side - 1); nj += 1) {
-            for (let ni = Math.max(i - 1, 0); ni <= Math.min(i + 1, side - 1); ni += 1) {
-                const kind = heights.kinds[nj * side + ni]!;
-                inner &&= !walkable(kind) && kind !== GROUND.cliff && kind !== GROUND.river;
-            }
-        }
-        if (!inner || density(i, j) < -0.15 || hash(i * 3 + 7, j * 5 + 1) > 0.75) {
-            continue;
-        }
         const x = i + 0.15 + 0.7 * hash(i * 11 + 2, j * 7 + 9);
         const z = j + 0.15 + 0.7 * hash(i * 5 + 13, j * 17 + 4);
-        found.push({ x, y: groundAt(heights, x, z) - 0.1, z, size: 0.66 + 0.74 * hash(i * 23, j * 29), turn: hash(i * 31, j * 37) * Math.PI * 2, tone: hash(i * 41, j * 43), broad: hash(i * 47, j * 53) < 0.25 });
+        const y = groundAt(heights, x, z) - 0.1;
+        // Why: 树长在山脚和沟里的缓坡上，往上越来越稀；山脊和陡坡露出岩石，看得出山的形状。
+        const fall = Math.hypot(groundAt(heights, x + 0.7, z) - groundAt(heights, x - 0.7, z), groundAt(heights, x, z + 0.7) - groundAt(heights, x, z - 0.7)) / 1.4;
+        const chance = 0.86 * MathUtils.smoothstep(density(i, j), -0.22, 0.2) * (1 - MathUtils.smoothstep(fall, 0.45, 0.95)) * (1 - MathUtils.smoothstep(y, 1.5, 5));
+        if (hash(i * 3 + 7, j * 5 + 1) > chance) continue;
+        let gap = 1;
+        while (gap < 9 && j >= gap && !walkable(heights.kinds[cell - gap * side]!)) gap += 1;
+        const size = Math.min(0.66 + 0.74 * hash(i * 23, j * 29), headroom(gap, y));
+        if (size < 0.3) continue;
+        found.push({ x, y, z, size, turn: hash(i * 31, j * 37) * Math.PI * 2, tone: hash(i * 41, j * 43), broad: hash(i * 47, j * 53) < 0.25 });
     }
     const steps = Math.ceil((side + 2 * OUTER_FOREST_REACH) / OUTER_SPACING);
     for (let b = 0; b < steps; b += 1) {
@@ -156,49 +163,56 @@ function plantings(heights: Heights): Planting[] {
             const x = -OUTER_FOREST_REACH + (a + 0.2 + 0.6 * hash(a * 3 + 1, b * 7 + 5)) * OUTER_SPACING;
             const z = -OUTER_FOREST_REACH + (b + 0.2 + 0.6 * hash(a * 13 + 2, b * 3 + 11)) * OUTER_SPACING;
             const away = Math.hypot(x - Math.min(Math.max(x, 0), side), z - Math.min(Math.max(z, 0), side));
-            if (away < 1.5 + 4.5 * hash(a, b) || density(x, z) < 0.08 + 0.17 * noise(x / 35, z / 35) - away * 0.003) {
+            // Why: 林缘跟着噪声进退，有的地方逼到地图边上，有的地方退出去十几格留成草坡；沿着地图边齐齐地长，看得出方形的边界。
+            const meadow = 4 + 17 * Math.max(0, noise(x / 27 + 5, z / 27 - 8) + 0.35 * noise(x / 9, z / 9) + 0.25);
+            const threshold = 0.05 + 0.17 * noise(x / 35, z / 35) - away * 0.003 + 0.55 * Math.max(0, 1 - away / meadow);
+            if (away < 1.5 || density(x, z) + 0.12 * (hash(a, b) - 0.5) < threshold) {
                 continue;
             }
             const y = outerHeight(heights, x, z);
             const slope = Math.abs(outerHeight(heights, x + 1, z) - y) + Math.abs(outerHeight(heights, x, z + 1) - y);
-            if (y < 0.2 || slope > 1.6) {
+            if (slope > 1.6 || offStream(heights.mouths, x, z) < 2.4) {
                 continue;
             }
-            found.push({ x, y: y - 0.1, z, size: 0.87 + 0.93 * hash(a * 17, b * 19), turn: hash(a * 23, b * 29) * Math.PI * 2, tone: hash(a * 31, b * 37), broad: hash(a * 41, b * 43) < 0.35 });
+            const size = Math.min(0.87 + 0.93 * hash(a * 17, b * 19), z > side ? headroom(z - side, y) : Infinity);
+            if (size < 0.3) continue;
+            found.push({ x, y: y - 0.1, z, size, turn: hash(a * 23, b * 29) * Math.PI * 2, tone: hash(a * 31, b * 37), broad: hash(a * 41, b * 43) < 0.35 });
         }
     }
     return found;
 }
 
-function instanced(geometry: BufferGeometry, material: MeshLambertMaterial, trees: Planting[]): InstancedMesh {
-    const mesh = new InstancedMesh(geometry, material, Math.max(trees.length, 1));
-    mesh.count = trees.length;
+function instanced(geometry: BufferGeometry, material: MeshLambertMaterial, uniforms: GroundUniforms, plants: Planting[], stretch: number): InstancedMesh {
+    const mesh = new InstancedMesh(geometry, material, Math.max(plants.length, 1));
+    mesh.count = plants.length;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
-    mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(Math.max(trees.length, 1) * 3), 3);
+    mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(Math.max(plants.length, 1) * 3), 3);
+    mesh.customDepthMaterial = screenedDepth(uniforms, false);
     const matrix = new Matrix4();
     const turn = new Quaternion();
     const up = new Vector3(0, 1, 0);
     const tint = new Color();
-    trees.forEach((tree, index) => {
-        const scale = (tree.size * TREE_HEIGHT) / 2.2;
-        matrix.compose(new Vector3(tree.x, tree.y, tree.z), turn.setFromAxisAngle(up, tree.turn), new Vector3(scale, scale * (0.9 + 0.25 * tree.tone), scale));
+    plants.forEach((plant, index) => {
+        const scale = plant.size * stretch;
+        matrix.compose(new Vector3(plant.x, plant.y, plant.z), turn.setFromAxisAngle(up, plant.turn), new Vector3(scale, scale * (0.9 + 0.25 * plant.tone), scale));
         mesh.setMatrixAt(index, matrix);
-        const amber = tree.broad ? Math.max(0, tree.tone - 0.48) * 2.2 : 0;
-        tint.setRGB(0.78 + 0.64 * tree.tone + 1.48 * amber, 0.82 + 0.64 * tree.tone, 1.12 - 0.51 * tree.tone);
-        mesh.setColorAt(index, tint);
+        mesh.setColorAt(index, foliageTint(tint, plant.broad, plant.tone, uniforms.winter.value));
     });
     return mesh;
 }
 
-export function forest(heights: Heights, uniforms: GroundUniforms, groves: readonly Planting[]): Forest {
-    const trees = plantings(heights).concat(groves);
-    const result = {
-        conifers: instanced(crown(false, false), foliageMaterial("fir", uniforms), trees.filter((tree) => !tree.broad)),
-        broadleaves: instanced(uniforms.winter.value ? bareCrown() : crown(true, false), foliageMaterial("leaf", uniforms), trees.filter((tree) => tree.broad)),
-    };
-    result.conifers.customDepthMaterial = screenedDepth(uniforms, false);
-    result.broadleaves.customDepthMaterial = screenedDepth(uniforms, false);
-    return result;
+export function forest(heights: Heights, uniforms: GroundUniforms, flora: Flora, groves: readonly Planting[], scrub: readonly Planting[]): Forest {
+    const kinds = TREES.map((): Planting[] => []);
+    for (const tree of plantings(heights).concat(groves)) kinds[species(tree.broad, (tree.turn * 1.71) % 1, tree.size)]!.push(tree);
+    const materials = { needles: foliageMaterial("needles", uniforms, flora.needles), leaves: foliageMaterial("leaves", uniforms, flora.leaves) };
+    const stands = TREES.map(([group, name], i) => {
+        const shape = flora.shapes[group][name]!;
+        return { mesh: instanced(plant(shape, false), materials[group], uniforms, kinds[i]!, TREE_HEIGHT / 2.2), distant: plant(shape, true) };
+    });
+    const names = BUSHES[uniforms.winter.value ? "winter" : "autumn"];
+    const bushes = names.map((name, i) => instanced(plant(flora.shapes.leaves[name]!, false), materials.leaves, uniforms,
+        scrub.filter(bush => Math.floor((bush.turn * 3.37) % 1 * names.length) === i), 1));
+    return { stands, bushes };
 }

@@ -1,6 +1,6 @@
 import { DataTexture, LinearFilter, MathUtils, MeshDepthMaterial, RedFormat, RGBADepthPacking, type PerspectiveCamera, type Vector3, type WebGLProgramParametersWithUniforms } from "three";
 import { CODES } from "../schema.js";
-import { eachRecent, pointVisible, unitRadius, visibleTo, type View } from "../renderer.js";
+import { eachRecent, pointVisible, unitRadius, visibleTo, visibleUnit, type View } from "../renderer.js";
 import type { Crossing } from "./deck.js";
 import { REST_TICKS } from "./impacts.js";
 import type { GroundUniforms } from "./ground.js";
@@ -125,13 +125,16 @@ export class Screening {
         const { scene, perspective, next } = view;
         const cell = scene.map.cell;
         const s = next.structures;
+        // 桥自己的栏杆不避让桥。
+        const bridge = scene.structure_kinds.indexOf("bridge");
         for (let i = 0; i < s.rows; i++) {
-            if (visibleTo(s.seen[i]!, s.owner[i]!, scene, perspective)) {
+            if (s.kind[i] !== bridge && visibleTo(s.seen[i]!, s.owner[i]!, scene, perspective)) {
                 this.clear(s.x[i]! / cell, s.y[i]! / cell, s.half[i]! / cell + 0.5, true, 0, 0, 1);
             }
         }
         const g = next.ghosts;
         for (let i = 0; i < g.rows; i++) {
+            if (g.kind[i] === bridge) continue;
             const kind = scene.structure_kinds[g.kind[i]!]!;
             this.clear(g.x[i]! / cell, g.y[i]! / cell, (scene.rules.structures[kind]?.size ?? 4) / 2, true, 0, 0, 1);
         }
@@ -143,7 +146,7 @@ export class Screening {
         const dxEye = (eye.x - focus.x) / distance;
         const dzEye = (eye.z - focus.z) / distance;
         for (let i = 0; i < u.rows; i++) {
-            if (!visibleTo(u.seen[i]!, u.owner[i]!, scene, perspective)) continue;
+            if (!visibleUnit(u, i, scene, perspective)) continue;
             const radius = unitRadius(scene, u.kind[i]!) / cell;
             const x = view.units.x[i]! / cell;
             const z = view.units.y[i]! / cell;
@@ -157,6 +160,7 @@ export class Screening {
                 if (events.what[i] !== CODES.what.vanished || !pointVisible(view, events.x[i]!, events.y[i]!)) continue;
                 const type = events.kind[i]!;
                 const structure = events.class[i] === CODES.class.structure;
+                if (structure && type === bridge) continue;
                 const unit = scene.unit_kinds[type]!;
                 const radius = structure ? (scene.rules.structures[scene.structure_kinds[type]!]!.size ?? 4) / 2 + 0.5 : unitRadius(scene, type) / cell + 0.37;
                 const end = !structure && unit === "infantry" ? REST_TICKS : 130;

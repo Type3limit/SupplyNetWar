@@ -46,7 +46,7 @@
                     <button id="fit" type="button" title="全图（Home）" aria-label="全图">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3Zm7-3v15m6-12v15"/></svg><span>全图</span>
                     </button>
-                    <button id="stats" type="button" title="显示或收起战况栏（B）" aria-label="战况栏" aria-controls="panel" aria-expanded="true">
+                    <button id="stats" type="button" title="显示或收起战况栏（B）" aria-label="战况栏" aria-controls="panel" aria-expanded="false">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V4h18v16Zm12-16v16M6 15h6m-6-4h6m-6-4h6"/></svg><span>战况</span>
                     </button>
                 </div>
@@ -63,10 +63,14 @@
                     </div>
                     <canvas id="minimap" aria-label="小地图"></canvas>
                 </div>
-                <button id="objective" type="button" hidden title="定位据点。仅一方有补给的作战单位在范围内时，该队每秒得分。"></button>
+                <div id="story">
+                    <div id="caption" aria-live="off" hidden></div>
+                    <button id="objective" type="button" hidden title="定位据点。仅一方有补给的作战单位在范围内时，该队每秒得分。"></button>
+                </div>
+                <div id="score"></div>
                 <div id="tooltip" hidden></div>
                 <section id="selection" hidden></section>
-                <aside id="panel">
+                <aside id="panel" hidden>
                     <section id="teams"></section>
                     <section id="trends">
                         <h3>能量收入 <small>每秒</small></h3>

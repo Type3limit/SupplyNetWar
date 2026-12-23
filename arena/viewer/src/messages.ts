@@ -11,7 +11,7 @@ export type FromWorker =
 
 export interface TimelineMarker {
     tick: number;
-    kind: "battle" | "outage" | "core" | "eliminated";
+    kind: "battle" | "outage" | "core" | "eliminated" | "strike";
     team: number;
     count: number;
     x: number;
@@ -42,11 +42,12 @@ export interface TimelineData {
     feed: FeedItem[];
     hotspots_from: number;
     hotspots: Hotspot[];
+    highlights: Highlight[];
 }
 
 export interface FeedItem {
     tick: number;
-    kind: "built" | "destroyed" | "outage" | "battle" | "brownout" | "first_unit" | "lead" | "eliminated";
+    kind: "built" | "destroyed" | "outage" | "battle" | "brownout" | "first_unit" | "lead" | "eliminated" | "claimed" | "armed" | "launched" | "struck" | "intercepted" | "storm" | "promoted";
     player: number;
     team: number;
     subject: number;
@@ -61,7 +62,25 @@ export interface FeedItem {
 
 export interface Hotspot {
     tick: number;
+    highlight: number;
     x: number;
     y: number;
+    reach: number;
     score: number;
+}
+
+export interface Highlight {
+    kind: "fight" | "march" | "build" | "zone" | "launch" | "strike" | "plan" | "ace";
+    from: number;
+    to: number;
+    peak: number;
+    x: number;
+    y: number;
+    player: number;
+    owner: number;
+    place: "core" | "zone" | "hub" | "field";
+    host: number;
+    subject: number;
+    aim: [number, number];
+    note: string;
 }

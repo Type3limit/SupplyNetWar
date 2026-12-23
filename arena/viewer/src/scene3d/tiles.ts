@@ -44,7 +44,7 @@ class Tiles {
         private readonly detailRange: number,
     ) {
         const meadow = reach > 0;
-        const span = meadow || distant ? 16 : BLOCK;
+        const span = meadow && distant && detailRange < 32 ? 8 : meadow || distant ? 16 : BLOCK;
         const ids = new Uint32Array(count);
         const lookup = new Map<number, number>();
         for (let i = 0; i < count; i += 1) {
@@ -86,9 +86,7 @@ class Tiles {
         const base = Math.min(-1.5, box.min.y);
         const span = (box.max.y - base) / SUN.y;
         box.min.y = base;
-        box.max.x -= SUN.x * span;
-        box.min.z -= SUN.z * span;
-        return box;
+        return box.union(box.clone().translate(new Vector3(-SUN.x * span, 0, -SUN.z * span)));
     }
 
     static land(mesh: Mesh, outer: boolean): Tiles {

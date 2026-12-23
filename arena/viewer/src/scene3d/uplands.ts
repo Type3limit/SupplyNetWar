@@ -29,21 +29,13 @@ function contours(scene: Scene, heights: Heights, surface: Surface): Float32Arra
     const { side, kinds } = heights;
     const n = side + 1;
     const hills = new Float32Array(n * n);
-    const peaks = new Float32Array(n * n);
     const plain = scene.map.terrain_names.indexOf("plain");
+    const soft = (cell: number): boolean => kinds[cell] === GROUND.rock || (kinds[cell] === GROUND.low && scene.terrain[cell] === plain);
     for (let z = 1; z < side; z++) {
         for (let x = 1; x < side; x++) {
             const k = z * side + x;
             const at = z * n + x;
-            const kind = kinds[k]!;
-            if (kinds[k - 1] !== kind || kinds[k - side] !== kind || kinds[k - side - 1] !== kind) continue;
-            if (kind === GROUND.rock) {
-                const fold = 1 - Math.abs(noise(0.17 * x - 0.06 * z, 0.09 * z + 0.12 * x));
-                peaks[at] = 1.2 + 1.45 * fold * fold;
-                continue;
-            }
-            if (kind !== GROUND.low || scene.terrain[k] !== plain || scene.terrain[k - 1] !== plain
-                || scene.terrain[k - side] !== plain || scene.terrain[k - side - 1] !== plain) continue;
+            if (!soft(k) || !soft(k - 1) || !soft(k - side) || !soft(k - side - 1)) continue;
             const u = x * 0.83 + z * 0.55 + 4.2 * noise(x / 17, z / 24);
             const v = z * 0.83 - x * 0.55 + 5.7 * noise(x / 28 + 92, z / 31);
             const massif = 0.52 + 0.48 * noise(u / 41, v / 28);
@@ -72,8 +64,6 @@ function contours(scene: Scene, heights: Heights, surface: Surface): Float32Arra
         }
     }
     slopes(hills, n, 0.115);
-    slopes(peaks, n, 0.64);
-    for (let i = 0; i < hills.length; i++) hills[i] += peaks[i]!;
     return hills;
 }
 
@@ -103,5 +93,5 @@ export function uplands(scene: Scene, base: Heights, surface: Surface): Heights 
             }
         }
     }
-    return { ...base, samples, reference: referenceHeights(side, centers), bridges: surface.bridges };
+    return { ...base, samples, reference: referenceHeights(side, centers), bridges: surface.bridges, growth: new Uint8Array(side * side) };
 }

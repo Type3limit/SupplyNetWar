@@ -10,13 +10,16 @@ const { Box3, Matrix4, MeshBasicMaterial, Object3D, Vector3 } = await import("th
 const { infantry, structureModel, unitModel, closeModel } = await load("scene3d/models.js");
 const { siteModel } = await load("scene3d/industry.js");
 const { fractured } = await load("scene3d/ruins.js");
+const { pad, salvage } = await load("scene3d/outworks.js");
 const { fieldKit } = await load("scene3d/infantry.js");
 const { cadence, ARMS, Gesture } = await load("scene3d/stride.js");
 const { Actors, pose } = await load("scene3d/actors.js");
 
-const UNITS = ["infantry", "raider", "heavy", "siege", "truck", "pioneer"];
-const STRUCTURES = { core: 8, relay: 4, extractor: 4, hubstation: 6, factory: 6, turret: 4, battery: 4, depot: 4, outpost: 4, wall: 2, fort: 4, supply_station: 4 };
-const TINTS = { body: [1, 1, 1], team: [1, 1, 1], light: [1, 1, 1] };
+const UNITS = ["infantry", "raider", "heavy", "siege", "truck", "pioneer", "scout", "sapper", "flak"];
+const STRUCTURES = { core: 8, relay: 4, extractor: 4, hubstation: 6, factory: 6, turret: 4, battery: 4, depot: 4, outpost: 4, wall: 2, fort: 4, supply_station: 4, watchtower: 2, bunker: 4, lance: 4 };
+// 这几种的细节都在造型里，没有另外的场地件。
+const PLAIN = new Set(["fort", "supply_station", "watchtower", "bunker", "lance"]);
+const TINTS = { body: [1, 1, 1], team: [1, 1, 1], light: [1, 1, 1], burn: 0 };
 const EPSILON = 1e-5;
 const MUZZLE_REACH = 0.25;
 const MUZZLE_HEIGHT = 0.3;
@@ -149,7 +152,7 @@ test("车辆各轮轴按行驶距离旋转，悬架起伏时轮轴保持接地",
             assert.ok(far.clone().applyMatrix4(before).distanceTo(far.clone().applyMatrix4(after)) > 0.05, `${kind} 的部件没有随步伐或行驶距离转动`);
         });
     }
-    assert.equal(joints, 15);
+    assert.equal(joints, 21);
     actors.dispose();
     material.dispose();
 });
@@ -187,7 +190,7 @@ test("空载和零蓄能时省略填充网格，混合载量、扩容与下一�
             actors.begin();
             values.forEach((fill, slot) => {
                 const tint = [slot / 8, 1, 1];
-                pool.add({ ...pose(), x: slot, fill }, { body: tint, team: tint, light: tint });
+                pool.add({ ...pose(), x: slot, fill }, { body: tint, team: tint, light: tint, burn: slot % 2 });
             });
             actors.commit();
             const mesh = pool.meshes[index];
@@ -202,6 +205,8 @@ test("空载和零蓄能时省略填充网格，混合载量、扩容与下一�
                 assert.equal(transform.determinant(), values[slot]);
                 assert.equal(mesh.instanceColor.getX(i), slot / 8);
             });
+            const burnt = pool.meshes[0].geometry.getAttribute("burnt");
+            values.forEach((_, slot) => assert.equal(burnt.getX(slot), slot % 2, "烧焦只标在自己那一格"));
         }
     }
     actors.dispose();
@@ -252,9 +257,12 @@ test("全部单位两档、背负物和全部建筑的顶点、材质、法线�
     }
     check("radio", () => fieldKit(true));
     check("bedroll", () => fieldKit(false));
+    check("pad", () => pad(3));
+    for (const rations of [false, true]) check("salvage:" + rations, () => salvage(rations));
     for (const [kind, size] of Object.entries(STRUCTURES)) {
         const original = check(kind, () => structureModel(kind, size));
-        check("site:" + kind, () => siteModel(kind));
+        if (PLAIN.has(kind)) assert.equal(siteModel(kind).pieces.length, 0);
+        else check("site:" + kind, () => siteModel(kind));
         check("ruin:" + kind, () => fractured(original));
     }
     actors.dispose();
@@ -294,6 +302,31 @@ test("同一栋建筑的碎块在倒塌中保持尺寸、落地后稳定，倒�
     }
     actors.dispose();
     mat.dispose();
+});
+
+// 每种颜色的面积；颜色取三位小数。
+function areas(model) {
+    const total = new Map();
+    const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+    for (const { geometry } of model.pieces) {
+        const p = geometry.getAttribute("position");
+        const color = geometry.getAttribute("color");
+        for (let i = 0; i < p.count; i += 3) {
+            a.fromBufferAttribute(p, i);
+            const area = b.fromBufferAttribute(p, i + 1).sub(a).cross(c.fromBufferAttribute(p, i + 2).sub(a)).length() / 2;
+            const key = [color.getX(i), color.getY(i), color.getZ(i)].map((v) => v.toFixed(3)).join();
+            total.set(key, (total.get(key) ?? 0) + area);
+        }
+    }
+    return total;
+}
+
+test("塔架断开后仍是一根根杆件，厂房断开后露出掏空的内部", () => {
+    const [masonry, soot] = ["0.285,0.233,0.188", "0.045,0.039,0.035"];
+    const tower = areas(fractured(structureModel("relay", 4)));
+    assert.ok(tower.get(masonry) > 0 && tower.get(masonry) < 6, `塔架断面共 ${tower.get(masonry)?.toFixed(2)} 平方格，几条腿之间不能连成实心板`);
+    const hall = areas(fractured(structureModel("factory", 6)));
+    assert.ok(hall.get(soot) > hall.get(masonry), `厂房内壁 ${hall.get(soot)?.toFixed(1)} 平方格，断面 ${hall.get(masonry)?.toFixed(1)}`);
 });
 
 test("单兵停步、转头、抬臂和低身时肩肘腕保持连接，双脚支撑且背包随上身移动", () => {

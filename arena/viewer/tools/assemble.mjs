@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,13 +13,9 @@ mkdirSync(dist, { recursive: true });
 for (const name of ["index.html", "style.css"]) {
     copyFileSync(join(root, "src", name), join(dist, name));
 }
-const textures = join(dist, "textures");
-mkdirSync(textures, { recursive: true });
-for (const id of ["Ground037", "Ground110", "Rock051"]) {
-    for (const map of ["Color", "Displacement"]) {
-        const name = id + "_1K-JPG_" + map + ".jpg";
-        copyFileSync(join(root, "src", "textures", name), join(textures, name));
-    }
+for (const folder of ["textures", "models"]) {
+    mkdirSync(join(dist, folder), { recursive: true });
+    for (const name of readdirSync(join(root, "src", folder))) copyFileSync(join(root, "src", folder, name), join(dist, folder, name));
 }
 copyFileSync(wasm, join(dist, "snw_viewer.wasm"));
 // Why: 播放器不打包，Three.js 原样放进 vendor 目录，页面用导入映射按名字加载（《引擎实现说明》8.8）。

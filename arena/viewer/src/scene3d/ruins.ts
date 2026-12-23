@@ -35,7 +35,7 @@ function slice(poly: Point[], axis: 0 | 1 | 2, edge: number, sign: number): Poin
 }
 
 type Axis = 0 | 1 | 2;
-type Polygon = { points: Point[]; color: Point; metal: number; rough: number };
+type Polygon = { points: Point[]; color: Point; metal: number; rough: number; cap: boolean };
 
 function solids(geometry: BufferGeometry): Polygon[][] {
     const p = geometry.getAttribute("position");
@@ -62,7 +62,7 @@ function solids(geometry: BufferGeometry): Polygon[][] {
         const key = root(i / 3);
         const part = parts.get(key) ?? [];
         part.push({ points: [point(i), point(i + 1), point(i + 2)], color: [color.getX(i), color.getY(i), color.getZ(i)],
-            metal: finish.getX(i), rough: Math.max(0.61, finish.getY(i)) });
+            metal: finish.getX(i), rough: Math.max(0.61, finish.getY(i)), cap: false });
         parts.set(key, part);
     }
     return [...parts.values()];
@@ -87,10 +87,28 @@ function perimeter(points: Point[], axis: Axis): Point[] {
     return outline;
 }
 
+// Why: 一个构件可能在切面上断成几处（塔架的几条腿），合起来求轮廓会在中间多出一整块实心板，所以先按相接的线段分开。
+function outlines(edges: Point[][]): Point[][] {
+    const groups: { points: Point[]; keys: Set<string> }[] = [];
+    for (const edge of edges) {
+        const keys = edge.map(p => p.map(v => Math.round(v * 4096)).join());
+        const joined = { points: edge.slice(), keys: new Set(keys) };
+        for (let i = groups.length - 1; i >= 0; i--) {
+            const group = groups[i]!;
+            if (!keys.some(key => group.keys.has(key))) continue;
+            joined.points.push(...group.points);
+            for (const key of group.keys) joined.keys.add(key);
+            groups.splice(i, 1);
+        }
+        groups.push(joined);
+    }
+    return groups.map(group => group.points);
+}
+
 function split(faces: Polygon[], axis: Axis, boundary: number): [Polygon[], Polygon[]] {
     const low: Polygon[] = [];
     const high: Polygon[] = [];
-    const rim: Point[] = [];
+    const edges: Point[][] = [];
     for (const face of faces) {
         let lo = false;
         let hi = false;
@@ -102,23 +120,70 @@ function split(faces: Polygon[], axis: Axis, boundary: number): [Polygon[], Poly
         else if (!lo) high.push(face);
         else {
             const points = slice(face.points, axis, boundary, -1);
-            for (const p of points) if (Math.abs(p[axis] - boundary) < 1e-7) rim.push(p);
+            const edge = points.filter(p => Math.abs(p[axis] - boundary) < 1e-7);
+            if (edge.length) edges.push(edge);
             low.push({ ...face, points });
             high.push({ ...face, points: slice(face.points, axis, boundary, 1) });
         }
     }
-    if (rim.length < 3) return [low, high];
-    const points = perimeter(rim, axis);
-    if (points.length >= 3) {
-        const cap = { points, color: [0.285, 0.233, 0.188] as Point, metal: 0.064, rough: 0.98 };
+    for (const rim of outlines(edges)) {
+        const points = perimeter(rim, axis);
+        if (points.length < 3) continue;
+        const cap = { points, color: MASONRY, metal: 0.064, rough: 0.98, cap: true };
         low.push(cap);
         high.push({ ...cap, points: points.slice().reverse() });
     }
     return [low, high];
 }
 
+const MASONRY: Point = [0.285, 0.233, 0.188];
+const SOOT: Point = [0.045, 0.039, 0.035];
+const GIRDER: Point = [0.128, 0.094, 0.072];
+const WALL = 0.085;
+
+// Why: 厂房、主基地这类大块在造型里是实心的，切面直接封平会露出一整面光秃秃的断面。大的断面往里掏空，留一圈墙厚，里面是熏黑的空壳和几根断梁。
+function hollow(points: Point[], builder: Builder): boolean {
+    const corners = points.map(p => new Vector3(...p));
+    const count = corners.length;
+    const center = corners.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(count);
+    const normal = new Vector3();
+    let around = 0;
+    corners.forEach((p, i) => {
+        const next = corners[(i + 1) % count]!;
+        normal.add(new Vector3().subVectors(p, center).cross(new Vector3().subVectors(next, center)));
+        around += p.distanceTo(next);
+    });
+    const room = normal.length() / around;
+    if (room < 0.2) return false;
+    normal.normalize();
+    const depth = Math.min(0.85, room * 1.15);
+    const inner = corners.map(p => p.clone().lerp(center, WALL / room));
+    const back = inner.map(p => p.clone().addScaledVector(normal, -depth));
+    const at = (p: Vector3): Point => [p.x, p.y, p.z];
+    for (let i = 0; i < count; i++) {
+        const n = (i + 1) % count;
+        builder.paint(MASONRY).finish(0.064, 0.98, -1).quad(at(corners[i]!), at(corners[n]!), at(inner[n]!), at(inner[i]!));
+        builder.paint(SOOT).finish(0, 1, -1).quad(at(inner[i]!), at(inner[n]!), at(back[n]!), at(back[i]!));
+        if (i > 0 && n > 0) builder.triangle(at(back[0]!), at(back[i]!), at(back[n]!));
+    }
+    builder.paint(GIRDER).finish(0.32, 0.86, -1);
+    const seed = Math.round(center.x * 97 + center.y * 57 + center.z * 31);
+    for (let k = 0; k < Math.min(7, 2 + room * 5); k++) {
+        const a = hash(seed + k, 311) * count;
+        const b = a + count * (0.3 + 0.4 * hash(seed + k, 317));
+        const spot = (t: number): Vector3 => inner[Math.floor(t) % count]!.clone().lerp(inner[(Math.floor(t) + 1) % count]!, t % 1);
+        const from = spot(a).addScaledVector(normal, -depth * (0.12 + 0.6 * hash(seed + k, 331)));
+        const to = spot(b).addScaledVector(normal, -depth * (0.05 + 0.8 * hash(seed + k, 337)));
+        // 有的梁中间断开，断头朝外翘。
+        if (k % 3 === 2) to.lerp(from, 0.45).addScaledVector(normal, depth * 0.55);
+        builder.beam(at(from), at(to), 0.045 + 0.05 * hash(seed + k, 347), 4);
+    }
+    return true;
+}
+
 function emit(faces: Polygon[], builder: Builder): void {
-    for (const { points, color, metal, rough } of faces) {
+    for (const { points, color, metal, rough, cap } of faces) {
+        if (cap && points.length > 2 && hollow(points, builder)) continue;
         builder.paint(color).finish(metal, rough, -1);
         const a = points[0]!;
         for (let j = 2; j < points.length; j++) {

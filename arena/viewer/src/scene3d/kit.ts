@@ -13,12 +13,14 @@ export function shade(color: Rgb, factor: number): Rgb {
 }
 
 const UP = new Vector3(0, 1, 0);
+export const STRAIGHT = 8;
 
 export class Builder {
     private readonly positions: number[] = [];
     private readonly normals: number[] = [];
     private readonly colors: number[] = [];
     private readonly finishes: number[] = [];
+    private readonly gears: { from: number; gear: Rgb }[] = [];
     private readonly stack: Matrix4[] = [];
     private matrix = new Matrix4();
     private color: Rgb = [1, 1, 1];
@@ -40,6 +42,12 @@ export class Builder {
         this.fabric = fabric;
         this.metal = metal;
         this.rough = rough;
+        return this;
+    }
+
+    // Why: 负重轮和履带跟着行驶距离转，每种车只有一个部件，转动写在顶点上由着色器算：轮子是圆心 x、y 和半径，直线段上的链节是前进方向和 STRAIGHT；第三个数的符号分左右两侧。
+    gear(x: number, y: number, reach: number): this {
+        this.gears.push({ from: this.vertexCount, gear: [x, y, reach] });
         return this;
     }
 
@@ -279,6 +287,28 @@ export class Builder {
         return this;
     }
 
+    // Why: 炮塔这类俯视是多边形、上小下大的块，按俯视轮廓 (x, z) 从下往上连接，上下两个轮廓的点一一对应。
+    taper(bottom: readonly (readonly [number, number])[], y0: number, top: readonly (readonly [number, number])[], y1: number): this {
+        let area = 0;
+        for (let k = 0; k < bottom.length; k += 1) {
+            const [xa, za] = bottom[k]!;
+            const [xb, zb] = bottom[(k + 1) % bottom.length]!;
+            area += xa * zb - xb * za;
+        }
+        const order = bottom.map((_, k) => (area < 0 ? bottom.length - 1 - k : k));
+        const low = order.map((k) => [bottom[k]![0], y0, bottom[k]![1]]);
+        const high = order.map((k) => [top[k]![0], y1, top[k]![1]]);
+        for (let k = 0; k < low.length; k += 1) {
+            const n = (k + 1) % low.length;
+            this.quad(low[k]!, high[k]!, high[n]!, low[n]!);
+        }
+        for (let k = 1; k + 1 < low.length; k += 1) {
+            this.triangle(high[0]!, high[k + 1]!, high[k]!);
+            this.triangle(low[0]!, low[k]!, low[k + 1]!);
+        }
+        return this;
+    }
+
     get vertexCount(): number {
         return this.positions.length / 3;
     }
@@ -293,6 +323,14 @@ export class Builder {
         geometry.setAttribute("normal", new Float32BufferAttribute(this.normals, 3));
         geometry.setAttribute("color", new Float32BufferAttribute(this.colors, 3));
         geometry.setAttribute("finish", new Float32BufferAttribute(this.finishes, 3));
+        if (this.gears.length > 0) {
+            const gears = new Float32Array(this.positions.length);
+            this.gears.forEach(({ from, gear }, i) => {
+                const to = this.gears[i + 1]?.from ?? this.vertexCount;
+                for (let k = from; k < to; k += 1) gears.set(gear, k * 3);
+            });
+            geometry.setAttribute("gear", new Float32BufferAttribute(gears, 3));
+        }
         geometry.computeBoundingSphere();
         return geometry;
     }

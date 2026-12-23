@@ -1,3 +1,5 @@
+import { CODES } from "../schema.js";
+
 export interface Crossing {
     x: number;
     z: number;
@@ -11,6 +13,15 @@ export const APPROACH = 2.05;
 export const DECK = 0.32;
 export const BANK = 1.42;
 export const DROP = 1.41;
+
+// Why: 规则里的桥（5.5）占 8 格，桥面宽 4 格；两头的引桥比占地各多伸出半格多，搭在岸上。
+const RULE_HALF = 4.6;
+const RULE_WIDTH = 2;
+
+export function ruleSpan(x: number, z: number, deck: number): Crossing {
+    const down = deck === CODES.deck.down;
+    return { x, z, dx: down ? 0 : 1, dz: down ? 1 : 0, half: RULE_HALF, width: RULE_WIDTH };
+}
 
 export function deckLevel(b: Crossing, along: number): number {
     return DECK * Math.min(1, Math.max(0, (b.half - Math.abs(along)) / APPROACH));

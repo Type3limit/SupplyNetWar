@@ -1,9 +1,12 @@
 import { toScreen, toWorld, type Camera } from "../camera.js";
 import { bit } from "../frame.js";
 import { css, playerColor } from "../palette.js";
-import { eachRecent, pickAt, pointVisible, unitRadius, visibleTo, supplyRadius, type Pick, type Renderer, type View } from "../renderer.js";
+import { airborneSeconds, eachRecent, pickAt, pointVisible, unitRadius, visibleTo, supplyRadius, type Pick, type Renderer, type View } from "../renderer.js";
 import { paletteKey, type Scene } from "../scene.js";
 import { CODES } from "../schema.js";
+
+// 没有电也照常起作用的建筑，断了电不变淡。
+const UNPOWERED = new Set(["wall", "tree", "house", "fort", "supply_station", "watchtower", "bridge", "power_plant", "radar_station"]);
 
 const TERRAIN_RGB: Record<string, [number, number, number]> = {
     plain: [34, 39, 46],
@@ -156,9 +159,22 @@ class CanvasRenderer implements Renderer {
             context.stroke();
         }
         for (let index = 0; index < next.ghosts.rows; index += 1) {
-            const half = this.halfOf(scene, next.ghosts.kind[index]!);
+            const [w, h] = this.halves(this.halfOf(scene, next.ghosts.kind[index]!), next.ghosts.deck[index]!);
             context.strokeStyle = css(playerColor(scene, next.ghosts.owner[index]!), 0.5);
-            context.strokeRect(next.ghosts.x[index]! - half, next.ghosts.y[index]! - half, half * 2, half * 2);
+            context.strokeRect(next.ghosts.x[index]! - w, next.ghosts.y[index]! - h, w * 2, h * 2);
+        }
+        const { occupations, wrecks } = next;
+        for (let i = 0; i < occupations.rows; i++) {
+            const player = scene.teams.find(team => team.id === occupations.team[i])?.members[0] ?? 0;
+            context.strokeStyle = css(playerColor(scene, player), 1);
+            context.lineWidth = 2 * line;
+            context.beginPath();
+            context.arc(occupations.x[i]!, occupations.y[i]!, scene.rules.tactics?.occupy_radius ?? 0, 0, 2 * Math.PI * occupations.held_ms[i]! / (scene.rules.tactics?.occupy_ms ?? 1));
+            context.stroke();
+        }
+        for (let i = 0; i < wrecks.rows; i++) {
+            context.fillStyle = wrecks.energy[i] ? "#ffcb55" : "#54efaa";
+            context.fillRect(wrecks.x[i]! - 500, wrecks.y[i]! - 500, 1000, 1000);
         }
         const structures = next.structures;
         for (let index = 0; index < structures.rows; index += 1) {
@@ -169,13 +185,23 @@ class CanvasRenderer implements Renderer {
             const built = (structures.state[index]! & CODES.structure_state.built) !== 0;
             const powered = structures.power[index]! !== scene.power_names.indexOf("none");
             const kind = scene.structure_kinds[structures.kind[index]!];
-            const passive = kind === "wall" || kind === "tree" || kind === "house" || kind === "fort" || kind === "supply_station";
+            const passive = kind !== undefined && UNPOWERED.has(kind);
             const color = playerColor(scene, structures.owner[index]!);
+            const [w, h] = this.halves(half, structures.deck[index]!);
             context.fillStyle = css(color, built ? (powered || passive ? 0.9 : 0.35) : 0.25);
-            context.fillRect(structures.x[index]! - half, structures.y[index]! - half, half * 2, half * 2);
+            context.fillRect(structures.x[index]! - w, structures.y[index]! - h, w * 2, h * 2);
             context.strokeStyle = css(color, 1);
             context.lineWidth = 2 * line;
-            context.strokeRect(structures.x[index]! - half, structures.y[index]! - half, half * 2, half * 2);
+            context.strokeRect(structures.x[index]! - w, structures.y[index]! - h, w * 2, h * 2);
+            // 发射井的充能和设施的占领进度，都从正上方顺时针走。
+            const [share, by] = structures.claim[index]! > 0 ? [structures.claim[index]!, structures.claimant[index]!] : [structures.arm[index]!, 0];
+            if (share > 0) {
+                context.strokeStyle = by === 0 ? "#ff5c38" : css(playerColor(scene, by), 1);
+                context.lineWidth = 3 * line;
+                context.beginPath();
+                context.arc(structures.x[index]!, structures.y[index]!, half * 1.5, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * share) / 1000);
+                context.stroke();
+            }
             if (kind === "fort" || kind === "supply_station") {
                 context.fillStyle = "rgba(25,32,37,0.83)";
                 const x = structures.x[index]!, y = structures.y[index]!;
@@ -199,10 +225,17 @@ class CanvasRenderer implements Renderer {
             const x = view.units.x[index]!;
             const y = view.units.y[index]!;
             const angle = view.units.angle[index]!;
-            context.fillStyle = css(playerColor(scene, units.owner[index]!), 1);
+            // 天上飞的画成空心圆。
+            const aloft = scene.rules.units[scene.unit_kinds[units.kind[index]!]!]?.mobility === "air";
+            context.fillStyle = css(playerColor(scene, units.owner[index]!), aloft ? 0.3 : 1);
             context.beginPath();
             context.arc(x, y, radius, 0, Math.PI * 2);
             context.fill();
+            if (aloft) {
+                context.strokeStyle = css(playerColor(scene, units.owner[index]!), 1);
+                context.lineWidth = 3 * line;
+                context.stroke();
+            }
             context.strokeStyle = "#0d1014";
             context.lineWidth = 2 * line;
             context.beginPath();
@@ -215,6 +248,18 @@ class CanvasRenderer implements Renderer {
                 context.arc(x, y, radius, 0, Math.PI * 2);
                 context.stroke();
             }
+        }
+        const reach = scene.rules.strike?.radius ?? 0;
+        context.strokeStyle = "#ff5c38";
+        context.lineWidth = 2.5 * line;
+        for (let index = 0; index < next.strikes.rows; index += 1) {
+            const { x, y, from_x, from_y } = next.strikes;
+            const progress = Math.max(airborneSeconds(view, index) * 1000 / (scene.rules.strike?.flight_ms ?? 1), 0);
+            context.beginPath();
+            context.arc(x[index]!, y[index]!, reach, 0, Math.PI * 2);
+            context.moveTo(from_x[index]!, from_y[index]!);
+            context.lineTo(from_x[index]! + (x[index]! - from_x[index]!) * progress, from_y[index]! + (y[index]! - from_y[index]!) * progress);
+            context.stroke();
         }
         eachRecent(view, 4, (frame, age) => {
             context.lineWidth = 2 * line;
@@ -231,13 +276,14 @@ class CanvasRenderer implements Renderer {
         });
         eachRecent(view, 16, (frame, age) => {
             for (let index = 0; index < frame.events.rows; index += 1) {
-                if (frame.events.what[index] !== CODES.what.vanished || !pointVisible(view, frame.events.x[index]!, frame.events.y[index]!)) {
+                const struck = frame.events.what[index] === CODES.what.struck || frame.events.what[index] === CODES.what.intercepted;
+                if ((!struck && frame.events.what[index] !== CODES.what.vanished) || !pointVisible(view, frame.events.x[index]!, frame.events.y[index]!)) {
                     continue;
                 }
                 context.strokeStyle = `rgba(255, 140, 60, ${1 - age / 16})`;
                 context.lineWidth = 3 * line;
                 context.beginPath();
-                context.arc(frame.events.x[index]!, frame.events.y[index]!, 600 + age * 120, 0, Math.PI * 2);
+                context.arc(frame.events.x[index]!, frame.events.y[index]!, struck ? reach * (0.4 + age / 16) : 600 + age * 120, 0, Math.PI * 2);
                 context.stroke();
             }
         });
@@ -252,6 +298,11 @@ class CanvasRenderer implements Renderer {
             }
         }
         return 0;
+    }
+
+    // 桥面只有占地的一半宽（规则 5.5）。
+    private halves(half: number, deck: number): [number, number] {
+        return deck === CODES.deck.across ? [half, half / 2] : deck === CODES.deck.down ? [half / 2, half] : [half, half];
     }
 
     private halfOf(scene: Scene, kind: number): number {

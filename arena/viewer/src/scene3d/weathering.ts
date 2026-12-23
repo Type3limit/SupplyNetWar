@@ -1,5 +1,6 @@
 import { MeshPhongMaterial, type WebGLProgramParametersWithUniforms } from "three";
 import { groundShader, type GroundUniforms } from "./ground.js";
+import { FACADE_GLSL, facadeUniforms, type Scans } from "./scans.js";
 import { railShader, screenShader } from "./screening.js";
 
 export const FINISH = { plaster: 0, tiles: 1, panel: 2, timber: 3, metal: 4, roof: 4.25, glass: 5, window: 5.25, masonry: 6, straw: 7, sails: 8, deck: 9, boards: 10 } as const;
@@ -9,6 +10,11 @@ varying vec3 vLocal;
 varying vec3 vFace;
 varying float vFinish;
 varying float vHouse;
+vec2 facadeAt = vec2(0.0);
+vec2 facadeBend = vec2(0.0);
+#ifdef SNW_FACADES
+${FACADE_GLSL}
+#endif
 float courses(float axis, float line) {
     float pixel = max(fwidth(axis), 0.006);
     return (1.0 - smoothstep(line - pixel, line + pixel, abs(fract(axis) - 0.5))) * (1.0 - smoothstep(0.22, 0.93, pixel));
@@ -24,13 +30,34 @@ vec3 weather(vec3 color, inout float specularStrength) {
     float scale = 0.40 + 0.36 * stain.r + 0.51 * grit.b + 0.315 * grit.g;
     float rough = 0.025;
     float sheen = 0.0;
+    // Why: 有扫描面材时，砖缝、瓦楞和板缝都来自扫描；没有时退回按坐标画的纹路。
+    float drawn = 1.0;
+#ifdef SNW_FACADES
+    float layer = -1.0;
+    vec2 slope = face.y > 0.3 ? vec2(vLocal.x, length(vec2(vLocal.y, vLocal.z)) * sign(vLocal.z)) : uv;
+    if (vFinish < 0.5) { layer = PLASTER; facadeAt = uv * 0.47; }
+    else if (vFinish < 1.5) { layer = TILES; facadeAt = vec2(vLocal.x, -abs(slope.y)) * 1.05; }
+    else if (vFinish < 2.5) { layer = CONCRETE; facadeAt = uv * 0.41; }
+    else if (vFinish < 3.5 || vFinish > 9.5) { layer = PLANKS; facadeAt = (face.y > 0.8 ? uv : uv.yx) * 0.71; }
+    else if (vFinish < 4.6) { layer = vFinish < 4.1 ? STEEL : COAT; facadeAt = uv * 0.53; }
+    else if (abs(vFinish - 6.0) < 0.45) { layer = MASONRY; facadeAt = uv * 0.62; }
+    else if (vFinish > 6.5 && vFinish < 7.5) { layer = THATCH; facadeAt = slope * 0.58; }
+    else if (vFinish > 8.5) { layer = PLANKS; facadeAt = vLocal.zx * 0.36; }
+    if (layer >= 0.0) {
+        facadeAt += fract(vHouse * vec2(0.37, 0.71));
+        Facade skin = facade(layer, facadeAt);
+        color *= vFinish > 8.5 && vFinish < 9.5 ? skin.tint * vec3(0.52, 0.55, 0.60) : skin.tint;
+        facadeBend = skin.bend;
+        drawn = 0.0;
+    }
+#endif
     if (vFinish < 0.5 || abs(vFinish - 6.0) < 0.45) {
         bool wall = vFinish < 0.5;
         float height = uv.y * (wall ? 9.1 : 4.75);
         float width = uv.x * (wall ? 4.0 : 2.0) + floor(height + 0.5) * 0.5;
-        float seam = max(courses(height, 0.047), courses(width, 0.023));
+        float seam = max(courses(height, 0.047), courses(width, 0.023)) * (wall ? 1.0 : drawn);
         float brick = groundHash(floor(vec2(width, height) + 0.5));
-        float exposed = wall ? smoothstep(0.535, 0.762, stain.g + wet * 0.23 + 0.34 * (grit.b - 0.5)) : 1.0;
+        float exposed = wall ? smoothstep(0.535, 0.762, stain.g + wet * 0.23 + 0.34 * (grit.b - 0.5) - 0.09 * (1.0 - drawn)) : drawn;
         float variation = (brick - 0.5) * groundFade(5.0);
         scale *= mix(1.0, 0.96 + variation * 0.38 - 0.36 * seam, exposed);
         if (wall) color = mix(color, vec3(0.27, 0.126, 0.079), exposed * 0.79);
@@ -41,7 +68,7 @@ vec3 weather(vec3 color, inout float specularStrength) {
         float tile = vLocal.x * 9.3 + 0.5 * floor(row + 0.5);
         float ridges = cos(tile * 6.28318) * groundFade(11.0);
         float variation = groundHash(floor(vec2(tile, row) + 0.5)) - 0.5;
-        scale *= 0.95 + 0.15 * ridges + 0.42 * variation * groundFade(8.5) - 0.48 * courses(row, 0.049);
+        scale *= 0.95 + drawn * (0.15 * ridges + 0.42 * variation * groundFade(8.5) - 0.48 * courses(row, 0.049));
         rough = 0.085;
     } else if (vFinish < 2.5) {
         vec2 panel = (uv - vec2(0.0, 0.257)) / vec2(1.093, 1.318);
@@ -55,7 +82,7 @@ vec3 weather(vec3 color, inout float specularStrength) {
     } else if (vFinish < 3.5 || vFinish > 9.5) {
         float axis = (face.y > 0.8 ? uv.y : uv.x) * 7.8;
         float grain = texture2D(grainMap, vec2(axis * 0.046, uv.y * 0.086)).g;
-        scale *= 0.77 + 0.47 * grain - 0.35 * courses(axis, 0.034) - 0.33 * wet;
+        scale *= 0.77 + 0.47 * grain - 0.35 * drawn * courses(axis, 0.034) - 0.33 * wet;
         rough = 0.035;
     } else if (vFinish < 4.5) {
         float rust = smoothstep(0.57, 0.79, 0.25 * grit.b + 0.60 * stain.g + 0.15 * stain.r + 0.12 * wet);
@@ -84,7 +111,7 @@ vec3 weather(vec3 color, inout float specularStrength) {
         }
     } else if (vFinish > 8.5) {
         float ruts = 1.0 - smoothstep(0.09, 0.28, abs(abs(vLocal.z) - 0.57) + (stain.g - 0.5) * 0.19);
-        float gaps = courses(vLocal.x * 5.0, 0.023);
+        float gaps = drawn * courses(vLocal.x * 5.0, 0.023);
         scale *= 1.0 - 0.26 * ruts - 0.51 * gaps;
         float splinters = texture2D(grainMap, vLocal.xz * vec2(0.74, 0.077)).g;
         scale *= 0.66 + 0.71 * splinters;
@@ -111,7 +138,8 @@ vec3 weather(vec3 color, inout float specularStrength) {
     return surface;
 }`;
 
-function weatherShader(shader: WebGLProgramParametersWithUniforms, uniforms: GroundUniforms, building: boolean, mill: boolean): void {
+function weatherShader(shader: WebGLProgramParametersWithUniforms, uniforms: GroundUniforms, facades: Scans | undefined, building: boolean, mill: boolean): void {
+    if (facades) Object.assign(shader.uniforms, facadeUniforms(facades));
     groundShader(shader, uniforms, { decals: building ? false : "deck", detail: false });
     if (building) screenShader(shader, uniforms, mill);
     else railShader(shader, uniforms);
@@ -142,12 +170,17 @@ if (finish.z == 1.0) {
     vColor.rgb *= mix(vec3(0.62, 0.87, 1.61), vec3(1.57, 0.79, 0.54), house);
 }`);
     shader.fragmentShader = shader.fragmentShader.replace("void main() {", WEATHER + "\nvoid main() {")
-        .replace("#include <specularmap_fragment>", "#include <specularmap_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb, specularStrength);");
+        .replace("#include <specularmap_fragment>", "#include <specularmap_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb, specularStrength);")
+        .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+#ifdef SNW_FACADES
+    if (facadeAt != vec2(0.0)) normal = facadeNormal(normal, -vViewPosition, facadeAt, facadeBend);
+#endif`);
 }
 
-export function weathered(uniforms: GroundUniforms, building: boolean, mill: boolean): MeshPhongMaterial {
+export function weathered(uniforms: GroundUniforms, facades: Scans | undefined, building: boolean, mill: boolean): MeshPhongMaterial {
     const material = new MeshPhongMaterial({ vertexColors: true, specular: 0xb4b3a4, shininess: 32 });
-    material.onBeforeCompile = shader => weatherShader(shader, uniforms, building, mill);
-    material.customProgramCacheKey = () => "snw-weather-" + building + "-" + mill;
+    if (facades) material.defines = { SNW_FACADES: "" };
+    material.onBeforeCompile = shader => weatherShader(shader, uniforms, facades, building, mill);
+    material.customProgramCacheKey = () => "snw-weather-" + building + "-" + mill + "-" + (facades !== undefined);
     return material;
 }

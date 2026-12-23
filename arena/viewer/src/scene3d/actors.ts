@@ -19,6 +19,7 @@ export interface Pose {
     spin: number;
     fill: number;
     kick: number;
+    raise: number;
     stride: number;
     gait: number;
     sway: number;
@@ -37,10 +38,11 @@ export interface Tints {
     body: Rgb;
     team: Rgb;
     light: Rgb;
+    burn: number;
 }
 
 export function pose(): Pose {
-    return { x: 0, y: 0, z: 0, yaw: 0, width: 1, rise: 1, aim: 0, spin: 0, fill: 1, kick: 0, stride: 0, gait: 0, sway: 0, travel: 0, suspension: 0, fall: 0, rubble: null, fallen: null, gesture: null, drive: null, pivot: null, machine: null };
+    return { x: 0, y: 0, z: 0, yaw: 0, width: 1, rise: 1, aim: 0, spin: 0, fill: 1, kick: 0, raise: 0, stride: 0, gait: 0, sway: 0, travel: 0, suspension: 0, fall: 0, rubble: null, fallen: null, gesture: null, drive: null, pivot: null, machine: null };
 }
 
 // Why: 只有绕竖轴转、横向缩放、竖向缩放三种变换，矩阵按列直接写进实例缓冲，每帧不新建对象。
@@ -92,6 +94,51 @@ function writeTurned(target: Float32Array, at: number, pose: Pose, pivot: readon
     target[at + 15] = 1;
 }
 
+// Why: 炮管绕耳轴抬高，后坐沿炮管自己的方向退；piece.pivot 是耳轴位置，piece.rate 是造型里炮管本来的仰角。
+function writeBarrel(target: Float32Array, at: number, pose: Pose, piece: Piece): void {
+    const { x, y, z, width, rise } = pose;
+    const [px, py] = piece.pivot;
+    const c = Math.cos(pose.yaw + pose.aim) * width;
+    const s = Math.sin(pose.yaw + pose.aim) * width;
+    const ce = Math.cos(pose.raise);
+    const se = Math.sin(pose.raise);
+    const bx = px + pose.kick * Math.cos(piece.rate);
+    const by = py + pose.kick * Math.sin(piece.rate);
+    const lx = px - ce * bx + se * by;
+    const ly = py - se * bx - ce * by;
+    target[at] = c * ce;
+    target[at + 1] = rise * se;
+    target[at + 2] = -s * ce;
+    target[at + 3] = 0;
+    target[at + 4] = -c * se;
+    target[at + 5] = rise * ce;
+    target[at + 6] = s * se;
+    target[at + 7] = 0;
+    target[at + 8] = s;
+    target[at + 9] = 0;
+    target[at + 10] = c;
+    target[at + 11] = 0;
+    target[at + 12] = x + c * lx;
+    target[at + 13] = y + rise * ly;
+    target[at + 14] = z - s * lx;
+    target[at + 15] = 1;
+}
+
+// Why: 履带左右两侧走过的路程差出转弯半径：转弯时一侧快一侧慢，原地掉头时一侧前进一侧倒退。路程只留下不满一个节距的部分；轮距按节距取整，车头转过整圈后链节仍对得上。
+function treads(target: Float32Array, at: number, pose: Pose, piece: Piece): void {
+    const step = piece.rate;
+    const gauge = (step * Math.round((2 * Math.PI * piece.pivot[2]) / step)) / (2 * Math.PI);
+    for (const side of [0, 1]) {
+        const steps = (pose.travel + (side ? gauge : -gauge) * pose.yaw) / step;
+        target[at + side] = (steps - Math.round(steps)) * step;
+    }
+}
+
+function paint(mesh: InstancedMesh, slot: number, tint: Tint, tints: Tints): void {
+    (mesh.instanceColor!.array as Float32Array).set(tints[tint], slot * 3);
+    if (tint !== "light") (mesh.geometry.getAttribute("burnt").array as Float32Array)[slot] = tints.burn;
+}
+
 class Fingers {
     private readonly axis = new Vector3(0, 1, 0);
     private readonly aim = new Vector3();
@@ -103,11 +150,15 @@ class Fingers {
     pose(local: Matrix4, pivot: readonly [number, number, number], gesture: Gesture | null): void {
         if (!gesture) return;
         const { wave, listen, guard, wade, signal, touch, palmDown, adjust, recover } = gesture;
-        const amount = Math.max(wave, listen, guard, wade, touch, palmDown, adjust, recover);
+        const amount = Math.max(wave, listen, guard, wade, touch, palmDown, adjust, recover, gesture.counter, gesture.urge, gesture.brush);
         if (amount <= 0) return;
         this.aim.set(0.13 + 0.9 * signal + 0.41 * touch, 1 - 0.73 * signal - wade - 1.73 * touch, -0.31 - wade);
+        this.aim.lerp(this.hinge.set(-0.58 * gesture.sweepWater, -0.27 - 0.47 * gesture.sweepWater, -0.84), wade);
+        this.aim.lerp(this.hinge.set(0.59, -0.089, -0.81), gesture.counter);
+        this.aim.lerp(this.hinge.set(0.231, 0.87 - 1.24 * gesture.sweep, -0.81), gesture.urge);
         this.aim.lerp(this.hinge.set(-0.46, 0.125, 0.76), adjust);
         this.aim.lerp(this.hinge.set(0.63, -0.63, 0.09), recover);
+        this.aim.lerp(this.hinge.set(0.81 - 0.92 * gesture.part, -0.14, -0.91), gesture.brush);
         this.aim.lerp(this.hinge.set(1, -0.06, -0.17), palmDown);
         this.aim.normalize().applyQuaternion(this.turn.setFromRotationMatrix(local).invert());
         this.reach.setFromUnitVectors(this.axis, this.aim);
@@ -140,8 +191,7 @@ export class Figure {
         if (g.touch + g.palmDown + g.recover <= 0) return;
         const world = this.segment.multiplyMatrices(this.torso.matrix, this.root);
         const arm = this.stride.leftArm;
-        if (g.touch > 0) arm.touch(world, g);
-        else if (g.palmDown > 0) arm.plant(world, g.target, g.palmDown);
+        if (g.touch + g.palmDown > 0) arm.plant(world, g.target, g.touch || g.palmDown);
         else {
             const knee = this.stride.left.shin;
             this.thigh.set(knee.x * 0.84 + torso.x * 0.16, knee.y + 0.109, knee.z - 0.101).applyMatrix4(this.root);
@@ -242,10 +292,13 @@ export class Pool {
     private capacity: number;
     private readonly figure: Figure | null;
     private readonly hinge = new Joint();
+    private carryPose: Matrix4 | undefined;
     private collapse: Collapse | undefined;
     private readonly hand: number;
     private readonly chest: number;
     private readonly head: number;
+    private readonly gun: number;
+    private readonly rest = new Matrix4();
 
     constructor(
         readonly model: Model,
@@ -258,6 +311,8 @@ export class Pool {
         this.hand = model.pieces.findIndex(p => p.motion === "hands");
         this.chest = model.pieces.findIndex(p => p.motion === "torso");
         this.head = model.pieces.findIndex(p => p.motion === "head");
+        const barrel = model.pieces.findIndex(p => p.motion === "recoil");
+        this.gun = barrel < 0 ? model.pieces.findIndex(p => p.motion === "aim") : barrel;
         this.figure = this.chest >= 0 ? new Figure() : null;
         this.capacity = capacity;
         this.meshes = model.pieces.map((piece) => this.make(piece.tint, piece.geometry, capacity));
@@ -267,6 +322,8 @@ export class Pool {
         const mesh = new InstancedMesh(geometry, this.materials[tint], capacity);
         mesh.instanceMatrix.setUsage(DynamicDrawUsage);
         mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage);
+        if (tint !== "light") geometry.setAttribute("burnt", new InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(DynamicDrawUsage));
+        if (geometry.hasAttribute("gear")) geometry.setAttribute("run", new InstancedBufferAttribute(new Float32Array(capacity * 2), 2).setUsage(DynamicDrawUsage));
         mesh.count = 0;
         mesh.frustumCulled = false;
         mesh.castShadow = this.shadows && tint !== "light";
@@ -279,7 +336,11 @@ export class Pool {
         const capacity = this.capacity * 2;
         this.meshes = this.meshes.map((old, index) => {
             const piece = this.model.pieces[index]!;
+            const extras = ["run", "burnt"].map(name => piece.geometry.getAttribute(name));
             const mesh = this.make(piece.tint, piece.geometry, capacity);
+            for (const [i, name] of ["run", "burnt"].entries()) {
+                if (extras[i]) (piece.geometry.getAttribute(name).array as Float32Array).set(extras[i].array as Float32Array);
+            }
             mesh.count = old.count;
             (mesh.instanceMatrix.array as Float32Array).set(old.instanceMatrix.array as Float32Array);
             (mesh.instanceColor!.array as Float32Array).set(old.instanceColor!.array as Float32Array);
@@ -326,13 +387,15 @@ export class Pool {
             const at = slot * 16;
             switch (piece.motion) {
                 case "aim":
-                    write(matrices, at, where.x, where.y, where.z, where.yaw + where.aim, where.width, where.rise, 0);
-                    break;
-                case "recoil": {
-                    const turn = where.yaw + where.aim;
-                    write(matrices, at, where.x - where.kick * where.width * Math.cos(turn), where.y, where.z + where.kick * where.width * Math.sin(turn), turn, where.width, where.rise, 0);
+                case "spin": {
+                    const mount = piece.pivot[0] * where.width;
+                    const turn = where.yaw + where[piece.motion];
+                    write(matrices, at, where.x + mount * (Math.cos(where.yaw) - Math.cos(turn)), where.y, where.z - mount * (Math.sin(where.yaw) - Math.sin(turn)), turn, where.width, where.rise, 0);
                     break;
                 }
+                case "recoil":
+                    writeBarrel(matrices, at, where, piece);
+                    break;
                 case "rotor":
                 case "sweep": {
                     const { machine, yaw, width } = where;
@@ -359,9 +422,6 @@ export class Pool {
                     write(matrices, at, where.x + slide * Math.cos(where.yaw), where.y, where.z - slide * Math.sin(where.yaw), where.yaw, where.width, where.rise, 0);
                     break;
                 }
-                case "spin":
-                    write(matrices, at, where.x, where.y, where.z, where.yaw + where.spin, where.width, where.rise, 0);
-                    break;
                 case "fill":
                     write(matrices, at, where.x, where.y, where.z, where.yaw, where.width, where.rise * where.fill, where.rise * piece.pivot[1] * (1 - where.fill));
                     break;
@@ -383,12 +443,10 @@ export class Pool {
                 case "fall":
                     (this.collapse ??= new Collapse()).write(matrices, at, piece, where);
                     break;
-                case "track":
+                case "track": {
                     write(matrices, at, where.x, where.y - where.suspension, where.z, where.yaw, where.width, where.rise, 0);
-                    break;
-                case "pads": {
-                    const offset = (where.travel / piece.rate - Math.round(where.travel / piece.rate)) * piece.rate;
-                    write(matrices, at, where.x - offset * Math.cos(where.yaw), where.y - where.suspension, where.z + offset * Math.sin(where.yaw), where.yaw, where.width, where.rise, 0);
+                    const run = piece.geometry.getAttribute("run");
+                    if (run) treads(run.array as Float32Array, slot * 2, where, piece);
                     break;
                 }
                 case "flex":
@@ -410,16 +468,33 @@ export class Pool {
                     break;
                 }
             }
-            where.drive?.apply(matrices, at, piece.motion === "track" || piece.motion === "pads" || piece.motion === "roll");
+            where.drive?.apply(matrices, at, piece.motion === "track" || piece.motion === "roll");
             if (piece.motion === "roll") where.drive?.wheel(matrices, at, piece.pivot);
             where.pivot?.apply(matrices, at);
-            const color = tints[piece.tint];
-            (mesh.instanceColor!.array as Float32Array).set(color, slot * 3);
+            paint(mesh, slot, piece.tint, tints);
         });
+    }
+
+    carry(wearer: Pool, local: Matrix4, tints: Tints): void {
+        if (this.count === this.capacity) this.grow();
+        const slot = this.count++;
+        const chest = wearer.meshes[wearer.chest]!;
+        const matrix = this.carryPose ??= new Matrix4();
+        matrix.fromArray(chest.instanceMatrix.array, (chest.count - 1) * 16).multiply(local);
+        for (let i = 0; i < this.meshes.length; i++) {
+            const mesh = this.meshes[i]!;
+            mesh.count++;
+            mesh.setMatrixAt(slot, matrix);
+            paint(mesh, slot, this.model.pieces[i]!.tint, tints);
+        }
     }
 
     headPose(out: Matrix4): void {
         out.fromArray(this.meshes[this.head]!.instanceMatrix.array, (this.count - 1) * 16);
+    }
+
+    palm(point: Vector3): void {
+        this.figure!.palm(point);
     }
 
     attachment(out: Attachment): void {
@@ -431,6 +506,13 @@ export class Pool {
         out.y = hand[i + 1]! * x + hand[i + 5]! * y + hand[i + 9]! * 0.054 + hand[i + 13]!;
         out.z = hand[i + 2]! * x + hand[i + 6]! * y + hand[i + 10]! * 0.054 + hand[i + 14]!;
         out.chest = body[i + 1]! * 0.047 + body[i + 5]! * 0.716 + body[i + 13]!;
+    }
+
+    // 刚加进来的这一个的炮口在哪里。
+    muzzle(out: Vector3): void {
+        const mesh = this.meshes[this.gun]!;
+        const [reach, lift] = this.model.muzzle!;
+        out.set(reach, lift, 0).applyMatrix4(this.rest.fromArray(mesh.instanceMatrix.array, (mesh.count - 1) * 16));
     }
 
     commit(): void {
@@ -445,6 +527,10 @@ export class Pool {
             mesh.instanceColor!.clearUpdateRanges();
             mesh.instanceColor!.addUpdateRange(0, mesh.count * 3);
             mesh.instanceColor!.needsUpdate = true;
+            for (const name of ["run", "burnt"]) {
+                const extra = mesh.geometry.getAttribute(name) as InstancedBufferAttribute | undefined;
+                if (extra) extra.needsUpdate = true;
+            }
         }
     }
 

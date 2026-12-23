@@ -1,5 +1,7 @@
 import type { Scene } from "../scene.js";
 import { onDeck, type Crossing } from "./deck.js";
+import { massif, nodeAt, type Massif } from "./massif.js";
+import { mouths, type Mouth } from "./mouths.js";
 
 // Why: 数值取自《引擎实现说明》8.9 的地面高度，单位是格。
 export const LEVEL = {
@@ -7,21 +9,22 @@ export const LEVEL = {
     high: 3,
     river: -0.9,
     ford: -0.5,
-    cliff: 3.6,
-    rockEdge: 2.2,
-    rock: 3.8,
-    rockNoise: 0.5,
     water: -0.35,
 } as const;
+
+// 山顶低于这个高度，镜头避让时只看它以下的地形。
+export const SUMMIT = 11.5;
+const SHOULDER = 8;
 
 export const GROUND = { low: 0, high: 1, ramp: 2, ford: 3, river: 4, cliff: 5, rock: 6 } as const;
 
 const REFERENCE_REACH = 12;
 // Why: 每格中心的高度不变，格子之间按各自的核函数加权混合：能走的平地核最尖，交界处的坡只占边界两侧很窄的一条，四周同高的格子整格是平的；河谷和浅滩的核较宽，河岸是缓坡；坡道的核最宽，坡面连续。阶梯状排列的岩壁和河谷混合后轮廓变成斜线和圆角（《引擎实现说明》8.9）。
-const SHARPNESS = [5, 5, 1.2, 2, 1.7, 1.6, 1.6];
-const ROCK_RELIEF = 0.75;
+const SHARPNESS = [5, 5, 1.2, 2, 1.7, 1.6, 5];
+const CLIFF_RELIEF = 0.75;
 const BED_RELIEF = 0.06;
-const NOISE_CELLS = 5;
+const LAYER = 1.5;
+const SCREE = 1.2;
 const FAR = 0xffff;
 
 export const SAMPLES_PER_CELL = 4;
@@ -34,6 +37,9 @@ export interface Heights {
     stride: number;
     samples: Float32Array;
     bridges: readonly Crossing[];
+    growth: Uint8Array | null;
+    massif: Massif;
+    mouths: Mouth[];
 }
 
 export function hash(i: number, j: number): number {
@@ -57,10 +63,6 @@ export function noise(x: number, y: number): number {
     const c = hash(i, j + 1);
     const d = hash(i + 1, j + 1);
     return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 2 - 1;
-}
-
-function rockNoise(i: number, j: number): number {
-    return 0.7 * noise(i / NOISE_CELLS, j / NOISE_CELLS) + 0.3 * (hash(i, j) * 2 - 1);
 }
 
 function eachNeighbor(side: number, cell: number, visit: (near: number) => void): void {
@@ -126,8 +128,15 @@ export function walkable(kind: number): boolean {
     return kind !== GROUND.river && kind !== GROUND.cliff && kind !== GROUND.rock;
 }
 
-function isWall(kind: number): boolean {
-    return kind === GROUND.cliff || kind === GROUND.rock;
+// Why: 台地的边沿朝外塌下去一截，草从台面一直长到崖边，只有几处拱起一段石梁；整圈都高出台面就成了城墙。
+function rim(side: number, kinds: Uint8Array, cell: number): number {
+    const i = cell % side;
+    const j = (cell - i) / side;
+    let brink = false;
+    eachNeighbor(side, cell, (near) => {
+        brink ||= kinds[near] === GROUND.low || kinds[near] === GROUND.ford || kinds[near] === GROUND.river;
+    });
+    return (brink ? -0.7 : 0) + 1.7 * Math.max(0, noise(i / 6.5 + 11, j / 6.5 - 3) - 0.05) + 0.12 * noise(i / 1.9, j / 1.9 + 5);
 }
 
 // Why: 坡道格按只经过坡道格走到两头的步数在低地和台地之间插值，从低地一侧走上台地时高度一格一格地升（《引擎实现说明》8.9）。
@@ -136,8 +145,6 @@ function cellHeights(side: number, kinds: Uint8Array, ramp: Uint8Array): Float32
     const towardHigh = rampSteps(side, ramp, (cell) => kinds[cell] === GROUND.high);
     const heights = new Float32Array(side * side);
     for (let cell = 0; cell < side * side; cell += 1) {
-        const i = cell % side;
-        const j = (cell - i) / side;
         switch (kinds[cell]) {
             case GROUND.high:
                 heights[cell] = LEVEL.high;
@@ -149,16 +156,8 @@ function cellHeights(side: number, kinds: Uint8Array, ramp: Uint8Array): Float32
                 heights[cell] = LEVEL.river;
                 break;
             case GROUND.cliff:
-                heights[cell] = LEVEL.cliff;
+                heights[cell] = LEVEL.high + rim(side, kinds, cell);
                 break;
-            case GROUND.rock: {
-                let edge = false;
-                eachNeighbor(side, cell, (near) => {
-                    edge ||= walkable(kinds[near]!);
-                });
-                heights[cell] = (edge ? LEVEL.rockEdge : LEVEL.rock) + rockNoise(i, j) * LEVEL.rockNoise;
-                break;
-            }
             case GROUND.ramp: {
                 const a = towardLow[cell]!;
                 const b = towardHigh[cell]!;
@@ -204,7 +203,7 @@ function ridged(x: number, y: number): number {
 
 // Why: 岩壁按岩壁占比加上脊状噪声的起伏，越靠岩壁中间越嶙峋；河谷的河床加一层很浅的起伏，浅滩能走，不加。起伏只由世界坐标决定，相邻格子共用的边上取值相同，网格没有裂缝。
 function relief(x: number, y: number, wall: number, wet: number): number {
-    const rock = wall > 0 ? wall * wall * ROCK_RELIEF * (ridged(x / 1.9, y / 1.9) - 0.35 + 0.35 * noise(x / 0.7 + 41, y / 0.7 - 17)) : 0;
+    const rock = wall > 0 ? wall * wall * CLIFF_RELIEF * (ridged(x / 1.9, y / 1.9) - 0.35 + 0.35 * noise(x / 0.7 + 41, y / 0.7 - 17)) : 0;
     const bed = wet > 0 ? wet * BED_RELIEF * noise(x / 0.9 - 5, y / 0.9 + 23) : 0;
     return rock + bed;
 }
@@ -240,7 +239,7 @@ export function blendAt(side: number, kinds: Uint8Array, cells: Float32Array, x:
             visit(cell, weight);
             sum += weight * cells[cell]!;
             total += weight;
-            walls += isWall(kind) ? weight : 0;
+            walls += kind === GROUND.cliff ? weight : 0;
             wets += kind === GROUND.river ? weight : 0;
         }
     }
@@ -303,7 +302,7 @@ function escarpment(side: number, kinds: Uint8Array, cells: Float32Array, x: num
             if (falloff <= 0) continue;
             const w = falloff * falloff;
             const k = j * side + i;
-            if (isWall(kinds[k]!)) {
+            if (kinds[k] === GROUND.cliff) {
                 wall += w;
                 peak += w * cells[k]!;
             } else {
@@ -315,7 +314,7 @@ function escarpment(side: number, kinds: Uint8Array, cells: Float32Array, x: num
     if (wall === 0 || land === 0) return original;
     const f = wall / (wall + land);
     const cut = 0.115 * noise(x * 0.86, z * 0.86) + 0.049 * noise(x * 2.8, z * 2.8);
-    const blend = smooth(Math.max(0, Math.min(1, (f - 0.10 + cut) * 1.67)));
+    const blend = smooth(Math.max(0, Math.min(1, (f - 0.27 + cut) * 2.3)));
     const lip = 0.18 * noise(x * 1.23 - 9, z * 1.23 + 7) + 0.16 * (ridged(x * 2, z * 2) - 0.55);
     const y = base / land * (1 - blend) + (peak / wall + lip) * blend;
     return original * 0.15 + y * 0.85;
@@ -356,6 +355,45 @@ function surfaceSamples(side: number, kinds: Uint8Array, cells: Float32Array): F
     return samples;
 }
 
+// Why: 岩层软硬相间，坡面一截陡、一截平地交替；平台上存得住雪和草，陡处露出岩石。山脚往外摊成碎石坡，不是从平地上直着立起来。
+function bedded(rise: number, x: number, z: number): number {
+    const layer = (rise + 0.12 * x - 0.07 * z + 0.9 * noise(x / 9 + 2, z / 9) + 0.3 * noise(x / 2.3, z / 2.3 - 8)) / LAYER;
+    const part = layer - Math.floor(layer);
+    const step = smooth(Math.max(0, Math.min(1, (part - 0.42) / 0.5))) - part;
+    const firm = Math.min(1, Math.max(0, (rise - 0.7) / 1.1)) * (0.52 + 0.4 * noise(x / 13 - 6, z / 13 + 3));
+    const foot = rise < SCREE ? rise * rise / (2 * SCREE) : rise - SCREE / 2;
+    return foot + step * LAYER * firm;
+}
+
+// 山在 (x, z) 处的高度；这里没有山时返回负无穷。
+export function mountainAt(side: number, { height, inside }: Massif, x: number, z: number): number {
+    const a = nodeAt(side, x, z);
+    const b = nodeAt(side, x + 0.25, z + 0.25);
+    if (!inside[a] && !inside[b]) return -Infinity;
+    const level = bedded((height[a]! + height[b]!) / 2, x, z);
+    return level < SHOULDER ? level : SUMMIT - (SUMMIT - SHOULDER) * Math.exp((SHOULDER - level) / (SUMMIT - SHOULDER));
+}
+
+function raise(side: number, kinds: Uint8Array, cells: Float32Array, samples: Float32Array): Massif {
+    const stride = side * SAMPLES_PER_CELL + 1;
+    // Why: 台地的断崖也算进山的占地，山挨着台地时一直长到崖上，中间没有沟；单独的台地只有两格宽的断崖，长出来的山低于断崖，不起作用。
+    const solid = kinds.map(kind => (kind === GROUND.rock || kind === GROUND.cliff ? 1 : 0));
+    const found = massif(side, solid, (x, z) => (x < 0 || z < 0 || x > side || z > side ? 0 : samples[(z * stride + x) * SAMPLES_PER_CELL]!));
+    for (let sj = 0; sj < stride; sj += 1) {
+        for (let si = 0; si < stride; si += 1) {
+            const at = sj * stride + si;
+            samples[at] = Math.max(samples[at]!, mountainAt(side, found, si / SAMPLES_PER_CELL, sj / SAMPLES_PER_CELL));
+        }
+    }
+    for (let cell = 0; cell < side * side; cell += 1) {
+        if (kinds[cell] !== GROUND.rock) continue;
+        const i = cell % side;
+        const j = (cell - i) / side;
+        cells[cell] = samples[(j + 0.5) * SAMPLES_PER_CELL * stride + (i + 0.5) * SAMPLES_PER_CELL]!;
+    }
+    return found;
+}
+
 const cache = new WeakMap<Scene, Heights>();
 
 export function heightsOf(scene: Scene): Heights {
@@ -366,14 +404,20 @@ export function heightsOf(scene: Scene): Heights {
     const side = scene.map.side;
     const kinds = classify(scene);
     const cells = cellHeights(side, kinds, scene.relief.ramp);
+    // Why: 岩壁的格子先当成平地，山体再长在上面；留出来的山脚和四周的平地连成一片。
+    const samples = surfaceSamples(side, kinds.map(kind => (kind === GROUND.rock ? GROUND.low : kind)), cells);
+    const found = raise(side, kinds, cells, samples);
     const heights = {
         side,
         kinds,
         cells,
         reference: referenceHeights(side, cells),
         stride: side * SAMPLES_PER_CELL + 1,
-        samples: surfaceSamples(side, kinds, cells),
+        samples,
         bridges: [],
+        growth: null,
+        massif: found,
+        mouths: mouths(side, kinds),
     };
     cache.set(scene, heights);
     return heights;
@@ -399,6 +443,19 @@ export function groundAt(heights: Heights, x: number, z: number): number {
     const bed = bedAt(heights, x, z);
     const deck = onDeck(heights.bridges, x, z);
     return deck === undefined ? bed : Math.max(deck, bed);
+}
+
+export function grassHeight(heights: Heights, x: number, z: number): number {
+    const { side, growth } = heights;
+    if (!growth || x < 0.5 || z < 0.5 || x >= side - 0.5 || z >= side - 0.5) return 0;
+    const i = Math.floor(x - 0.5);
+    const j = Math.floor(z - 0.5);
+    const k = j * side + i;
+    const u = x - i - 0.5;
+    const v = z - j - 0.5;
+    const a = growth[k]! * (1 - u) + growth[k + 1]! * u;
+    const b = growth[k + side]! * (1 - u) + growth[k + side + 1]! * u;
+    return (a * (1 - v) + b * v) / 255;
 }
 
 export function submerged(heights: Heights, x: number, z: number): boolean {

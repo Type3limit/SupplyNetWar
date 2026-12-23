@@ -1,17 +1,18 @@
+import type { Tempo } from "./tempo.js";
+
 export class Clock {
     private anchorTime = 0;
     private anchorReal = 0;
-    speed = 1;
     paused = true;
 
-    constructor(private readonly ticksPerSecond: number) {}
+    constructor(public tempo: Tempo) {}
 
     now(real: number): number {
         // Why: 同一帧的输入事件可能晚于 requestAnimationFrame 的时间戳。
         if (this.paused || real <= this.anchorReal) {
             return this.anchorTime;
         }
-        return this.anchorTime + ((real - this.anchorReal) / 1000) * this.ticksPerSecond * this.speed;
+        return this.tempo.tick(this.tempo.seconds(this.anchorTime) + (real - this.anchorReal) / 1000);
     }
 
     set(time: number, real: number): void {
@@ -19,9 +20,9 @@ export class Clock {
         this.anchorReal = real;
     }
 
-    setSpeed(speed: number, real: number): void {
+    setTempo(tempo: Tempo, real: number): void {
         this.set(this.now(real), real);
-        this.speed = speed;
+        this.tempo = tempo;
     }
 
     setPaused(paused: boolean, real: number): void {

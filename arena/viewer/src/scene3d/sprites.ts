@@ -1,9 +1,10 @@
-import { AdditiveBlending, CustomBlending, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, Vector2, type Object3D, type Texture } from "three";
+import { AdditiveBlending, CustomBlending, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, Vector2, type Object3D } from "three";
 import { Quads } from "./quads.js";
 import { SOFT_DEPTH, type Aerosol } from "./aerosol.js";
-import { SUN } from "./ground.js";
+import type { Atlas } from "./scans.js";
+import { VOLUME_GLSL, volumeUniforms } from "./volumes.js";
 
-export const BADGE = { disc: 0, square: 1, bar: 2, ring: 3 } as const;
+export const BADGE = { disc: 0, square: 1, bar: 2, ring: 3, rank: 4, pincer: 5, pinned: 6 } as const;
 
 const BADGE_VERTEX = `
 uniform vec2 viewport;
@@ -57,6 +58,27 @@ void main() {
         float t = (vLocal.x + vHalf.x) / (2.0 * vHalf.x);
         color = t <= vShape.y ? vTone : INK;
         alpha = inside(max(q.x, q.y));
+    } else if (kind == 4) {
+        // 军衔：一到三道人字杠。
+        float d = 99.0;
+        for (int i = 0; i < 3; i++) {
+            if (float(i) >= vShape.y) break;
+            float level = (float(i) - 0.5 * (vShape.y - 1.0)) * 4.4;
+            d = min(d, max(abs(vLocal.y - level - 1.9 + 0.62 * abs(vLocal.x)) - 1.05, abs(vLocal.x) - vHalf.x));
+        }
+        color = mix(INK, vTone, inside(d));
+        alpha = inside(d - 1.4);
+    } else if (kind == 5) {
+        // 夹击：两个箭头从两边指向中间。
+        float x = abs(vLocal.x);
+        float d = max(0.78 * (abs(vLocal.y) - 0.8 * (x - 1.4)), x - vHalf.x);
+        color = mix(INK, vTone, inside(d));
+        alpha = inside(d - 1.4);
+    } else if (kind == 6) {
+        // 压制：朝下的箭头。
+        float d = max(0.8 * (abs(vLocal.x) - 0.75 * (vLocal.y + vHalf.y)), vLocal.y - vHalf.y);
+        color = mix(INK, vTone, inside(d));
+        alpha = inside(d - 1.4);
     } else {
         float r = length(vLocal);
         float band = abs(r - vHalf.x + vOutline) - vOutline;
@@ -98,109 +120,124 @@ void main() {
     float fade = max(1.0 - r, 0.0);
     float core = 1.0 - smoothstep(0.0, 0.27, r);
     float star = (1.0 - smoothstep(0.0, 0.022 + 0.03 * fade, abs(vLocal.y))) * fade;
-    gl_FragColor = vec4(vTone.rgb * (0.62 * fade * fade * fade + 2.07 * core + 0.56 * star) * vTone.a, 1.0);
+    gl_FragColor = vec4(vTone.rgb * (0.62 * fade * fade * fade + 2.07 * core + 0.205 * star) * vTone.a, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }`;
 
-// Why: 烟团和火团的纹理由噪声按粒子的种子和年龄算出，不用贴图；同一种子同一年龄画出来一样，跳转和暂停时不变（《引擎实现说明》8.5）。
-const SPRITE_NOISE = `
-${SOFT_DEPTH}
-varying float vRadius;
-uniform sampler2D eddies;
-vec3 plume(vec2 local, vec2 phase) {
-    vec2 p = local * 0.23 + phase.x * vec2(9.3, 2.7);
-    vec2 wind = vec2(0.013, -0.09) * phase.y;
-    vec3 a = texture2D(eddies, p + wind).rgb;
-    vec3 b = texture2D(eddies, p.yx * vec2(1.82, -1.82) + a.rg * 0.14 + wind.yx * 0.62).rgb;
-    vec3 c = texture2D(eddies, p * 3.2 - b.rg * 0.15 + wind * 1.94).rgb;
-    return vec3(dot(a, vec3(0.60, 0.26, 0.14)), b.r * 0.73 + b.g * 0.27, c.r * 0.56 + c.g * 0.44);
-}`;
-
-const GRAIN_VERTEX = `
-varying float vRadius;
-uniform float gain;
+// Why: 烟团绕自身中心按种子转一个角度、左右翻转，同一套序列帧叠在一起看不出重复；太阳和天顶的方向跟着转进贴图里。
+const PUFF_VERTEX = `
+uniform vec3 sunWorld;
 attribute vec2 corner;
 attribute vec4 center;
 attribute vec4 tone;
 attribute vec4 grain;
 varying vec2 vLocal;
+varying vec2 vAtlas;
+varying vec3 vSun;
+varying vec3 vUp;
 varying vec4 vTone;
 varying vec4 vGrain;
+varying float vRadius;
 ${SRGB_TO_LINEAR}
 void main() {
     vec4 clip = projectionMatrix * viewMatrix * vec4(center.xyz, 1.0);
     clip.xy += corner * center.w * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
     gl_Position = clip;
+    float turn = grain.x * 43.0 + grain.y * (fract(grain.x * 13.7) - 0.5) * 0.7;
+    float flip = fract(grain.x * 7.31) < 0.5 ? -1.0 : 1.0;
+    mat2 spin = mat2(cos(turn) * flip, -sin(turn), sin(turn) * flip, cos(turn));
+    vec3 sun = mat3(viewMatrix) * sunWorld;
+    vec3 up = viewMatrix[1].xyz;
     vLocal = corner;
-    vTone = vec4(srgbToLinear(tone.rgb) * gain, tone.a);
+    vAtlas = spin * corner;
+    vSun = vec3(spin * sun.xy, sun.z);
+    vUp = vec3(spin * up.xy, up.z);
+    vTone = vec4(srgbToLinear(tone.rgb), tone.a);
     vRadius = center.w;
     vGrain = vec4(grain.xyz, grain.w + corner.y * viewMatrix[1][1]);
 }`;
 
-// Why: 烟团的边缘按噪声起伏，上半部受光、下半部偏暗，看起来是一团有体积的烟，不是圆片。
 const PUFF_FRAGMENT = `
-uniform vec3 sunWorld;
+${SOFT_DEPTH}
+${VOLUME_GLSL}
 varying vec2 vLocal;
+varying vec2 vAtlas;
+varying vec3 vSun;
+varying vec3 vUp;
 varying vec4 vTone;
 varying vec4 vGrain;
-${SPRITE_NOISE}
+varying float vRadius;
 void main() {
-    float r = length(vLocal);
+    float r = length(vAtlas);
     if (r >= 1.0) discard;
     float gap = clearanceAtPixel() / vRadius;
     if (gap < -0.45) discard;
-    vec2 coord = vLocal;
-    coord += 0.11 * sin(coord.yx * 3.7 + vec2(vGrain.y * 2.07, vGrain.x * 8.5));
-    vec3 cloud = plume(coord, vGrain.xy);
-    float turbulence = dot(cloud - 0.5, vec3(0.91, 0.65, 0.33));
-    float body = 1.0 - smoothstep(0.16, 0.93, r - turbulence);
-    float alpha = vTone.a * body * (1.0 - smoothstep(0.78, 1.0, r)) * smoothstep(0.0, 0.31, vGrain.w);
-    alpha *= smoothstep(-0.46 * (1.0 - r * r), 0.28, gap);
+    volumeAt(vAtlas, 62.99 * vGrain.y / (vGrain.y + 1.1));
+    float alpha = volumeSide.a * (1.0 - smoothstep(0.86, 1.0, r)) * smoothstep(0.0, 0.31, vGrain.w);
+    alpha = clamp(alpha * vTone.a * (0.72 + 0.62 * alpha), 0.0, 1.0) * smoothstep(-0.46 * (1.0 - r * r), 0.28, gap);
     if (alpha < 0.004) discard;
-    vec2 sun = (mat3(viewMatrix) * sunWorld).xy;
-    float toward = dot(sun, vLocal);
-    float back = clamp(0.28 + toward * 0.72 + turbulence * 1.64, 0.0, 1.0);
-    float edge = (1.0 - body) * smoothstep(0.30, 0.71, cloud.y);
-    vec3 lit = vTone.rgb * (0.27 + back * 1.37 + 0.49 * edge);
-    lit += vec3(0.157, 0.148, 0.123) * smoothstep(0.13, 0.6, toward) * (1.0 - body * 0.8);
-    lit += vec3(0.011, 0.015, 0.019) * (1.0 - back);
-    float fire = vGrain.z * max(0.0, 0.47 - 0.62 * vLocal.y + 0.72 * (cloud.z - 0.45));
-    lit += vec3(0.83, 0.153, 0.021) * fire * fire;
+    vec3 lit = vTone.rgb * volumeShade(vSun, vUp);
+    // Why: 火光从烟团里面透出来，褶皱里亮、受光的外壳暗，不是整团染成橙色。
+    float fire = vGrain.z * max(0.0, 0.6 - 0.55 * vLocal.y) * (0.22 + 1.1 * smoothstep(0.62, 0.18, volumeHeart.r));
+    lit += vec3(0.95, 0.27, 0.045) * fire * fire;
     gl_FragColor = vec4(lit, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }`;
 
-// Why: 火团是一团翻滚的噪声：越靠中心越热，热度按白、黄、橙、暗红的顺序取色；按预乘透明度混合，几团火重叠时是一团浓密的火球，亮度不会累加到过曝，亮的部分进泛光。
-const FLAME_FRAGMENT = `
-varying vec2 vLocal;
+// Why: 地上烧的火用循环的火舌序列，底边落在地面；爆炸里翻滚的火团取爆炸序列开头还亮着的那一段，绕中心转个角度。
+const FLAME_VERTEX = `
+attribute vec2 corner;
+attribute vec4 center;
+attribute vec4 tone;
+attribute vec4 grain;
+varying vec2 vAtlas;
 varying vec4 vTone;
 varying vec4 vGrain;
-${SPRITE_NOISE}
+varying float vRadius;
 void main() {
-    vec2 p = vLocal;
-    float rim = length(p);
-    if (rim >= 1.0) discard;
+    vec4 eye = viewMatrix * vec4(center.xyz, 1.0);
+    float flip = fract(grain.x * 7.31) < 0.5 ? -1.0 : 1.0;
+#ifdef TONGUES
+    vRadius = center.w * 1.9;
+    eye.xy += (corner + vec2(0.0, 0.8)) * vRadius - vec2(0.0, center.w * 0.62);
+    vAtlas = corner * vec2(flip, 1.0);
+#else
+    float turn = grain.x * 43.0;
+    vRadius = center.w * 1.15;
+    eye.xy += corner * vRadius;
+    vAtlas = mat2(cos(turn) * flip, -sin(turn), sin(turn) * flip, cos(turn)) * corner;
+#endif
+    gl_Position = projectionMatrix * eye;
+    vTone = tone;
+    vGrain = vec4(grain.xyz, grain.w + corner.y * viewMatrix[1][1]);
+}`;
+
+const FLAME_FRAGMENT = `
+${SOFT_DEPTH}
+${VOLUME_GLSL}
+varying vec2 vAtlas;
+varying vec4 vTone;
+varying vec4 vGrain;
+varying float vRadius;
+void main() {
+    float strength = min(vTone.a, 1.3);
     float gap = clearanceAtPixel() / vRadius;
-    if (gap < -0.23) discard;
-    p.x += 0.095 * sin(2.1 * p.y + vGrain.y * 3.69 + 17.33 * vGrain.x) + 0.09 * p.y;
-    p.x *= 1.36 + p.y * 0.55;
-    p.y += 0.17;
-    vec3 field = plume(p * vec2(1.44, 0.97), vGrain.xy);
-    float curl = dot(field - 0.5, vec3(0.90, 0.61, 0.33));
-    float turbulence = 0.77 * curl + 0.54 * (field.x - 0.5);
-    p.y += 0.15 * (field.y - 0.31);
-    float thickness = 0.77 - length(p) + turbulence;
-    float body = smoothstep(0.01, 0.33, thickness) * (1.0 - smoothstep(0.72, 1.0, rim));
-    float heat = clamp((thickness * 0.76 + 0.37 * (field.z - 0.41) + 0.24 * curl) * (0.75 + 0.60 * vTone.a), 0.0, 1.0);
-    vec3 color = mix(vec3(0.17, 0.011, 0.002), vec3(0.95, 0.083, 0.002), smoothstep(0.0, 0.37, heat));
-    color = mix(color, vec3(1.62, 0.39, 0.019), smoothstep(0.31, 0.72, heat));
-    color = mix(color, vec3(3.12, 1.43, 0.37), smoothstep(0.71, 1.0, heat));
-    float alpha = body * min(1.0, 1.27 * vTone.a) * smoothstep(0.0, 0.22, vGrain.w);
-    alpha *= smoothstep(-0.24 * (1.0 - rim), 0.08, gap);
+#ifdef TONGUES
+    if (gap < -0.9) discard;
+    volumeAt(vAtlas, mod(vGrain.y * 17.0 + vGrain.x * 640.0, 64.0));
+    float body = smoothstep(-0.9, -0.4, gap);
+#else
+    float r = length(vAtlas);
+    if (r >= 1.0 || gap < -0.23) discard;
+    volumeAt(vAtlas * 0.5 + vec2(0.0, -0.14), 3.0 + 9.0 * min(vGrain.y, 2.7));
+    float body = (1.0 - smoothstep(0.72, 1.0, r)) * smoothstep(0.0, 0.22, vGrain.w) * smoothstep(-0.24 * (1.0 - r), 0.08, gap);
+#endif
+    float heat = volumeHeart.g * 1.42 * (0.45 + 0.55 * strength) - 0.34 * (1.0 - min(strength, 1.0));
+    float alpha = volumeSide.a * body * smoothstep(0.0, 0.22, strength) * smoothstep(0.0, 0.16, heat);
     if (alpha < 0.005) discard;
-    gl_FragColor = vec4(color * vTone.rgb * alpha, alpha);
+    gl_FragColor = vec4(volumeGlow(heat) * gain * alpha, alpha * 0.82);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }`;
@@ -290,16 +327,15 @@ export class Glows {
     }
 }
 
-// Why: 爆炸后的烟按世界尺寸画，普通混合压暗背后的画面，画在火光之前、被地形挡住时看不见；种子和年龄决定烟团的纹理。
+// Why: 爆炸后的烟按世界尺寸画，普通混合压暗背后的画面，画在火光之前、被地形挡住时看不见；种子和年龄决定取哪一帧、转多少角度。
 export class Puffs {
     private readonly quads: Quads<typeof GRAIN_LAYOUT>;
-    readonly eddies: { value: Texture | null } = { value: null };
 
-    constructor(parent: Aerosol) {
+    constructor(parent: Aerosol, atlas: Atlas) {
         const material = new ShaderMaterial({
-            vertexShader: GRAIN_VERTEX,
+            vertexShader: PUFF_VERTEX,
             fragmentShader: PUFF_FRAGMENT,
-            uniforms: { gain: { value: 1 }, eddies: this.eddies, ...parent.softDepth, sunWorld: { value: SUN } },
+            uniforms: { ...parent.softDepth, ...parent.daylight, ...volumeUniforms(atlas) },
             transparent: true,
             depthWrite: false,
             blending: NormalBlending,
@@ -328,16 +364,16 @@ export class Puffs {
     }
 }
 
-// Why: 爆炸和燃烧的火团按世界尺寸画，画在烟之后；heat 决定颜色从暗红到白热，年龄让火团翻滚。
+// Why: 火按世界尺寸画，画在烟之后；按预乘透明度混合，几团火重叠时是一团浓密的火，亮度不会累加到过曝。
 export class Flames {
     private readonly quads: Quads<typeof GRAIN_LAYOUT>;
-    readonly eddies: { value: Texture | null } = { value: null };
 
-    constructor(parent: Aerosol, gain: number) {
+    constructor(parent: Aerosol, atlas: Atlas, gain: number, tongues: boolean) {
         const material = new ShaderMaterial({
-            vertexShader: GRAIN_VERTEX,
-            fragmentShader: FLAME_FRAGMENT,
-            uniforms: { gain: { value: gain }, eddies: this.eddies, ...parent.softDepth },
+            defines: tongues ? { TONGUES: "" } : {},
+            vertexShader: FLAME_VERTEX,
+            fragmentShader: "uniform float gain;" + FLAME_FRAGMENT,
+            uniforms: { gain: { value: gain }, ...parent.softDepth, ...parent.daylight, ...volumeUniforms(atlas) },
             transparent: true,
             depthWrite: false,
             blending: CustomBlending,

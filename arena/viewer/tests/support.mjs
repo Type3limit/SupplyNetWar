@@ -34,15 +34,28 @@ export function removeDir(dir) {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-export function recordMatch(dir, { players, teams, seed, maxMinutes, legacyMap, strategy }) {
+// legacyMap 是还没有树木、民居、工事和中立设施的规则，formerMap 只换回旧的地形生成，旧的生成器不架桥，车辆能涉水。
+// endless 把胜利点门槛抬到够不着，对局打满时限。
+export function recordMatch(dir, { players, teams, seed, maxMinutes, legacyMap, formerMap, strategy, endless }) {
     const rules = JSON.parse(readFileSync(join(packDir, "rules.json"), "utf8"));
     if (legacyMap) {
-        delete rules.engineering;
+        for (const key of ["engineering", "tactics", "strike", "facilities"]) delete rules[key];
+        delete rules.economy.hub_worth;
         for (const key of ["trees_per_player", "houses_per_player", "garrison_capacity", "garrison_range_bonus", "evacuate_hp_pct"]) delete rules.map[key];
-        for (const kind of ["tree", "house", "bunker", "lance", "fort", "supply_station"]) delete rules.structures[kind];
+        for (const kind of ["tree", "house", "bunker", "lance", "fort", "supply_station", "watchtower", "silo", "power_plant", "radar_station"]) delete rules.structures[kind];
+    }
+    if (legacyMap || formerMap) {
+        delete rules.map.natural_terrain;
+        delete rules.map.bridges;
+        delete rules.structures.bridge;
+        for (const unit of Object.values(rules.units)) if (unit.mobility === "vehicle") delete unit.mobility;
+        Object.assign(rules.map, { wall_pct_min: 4, wall_pct_max: 14, river_count_min: 0, ford_count_min: 2, ford_count_max: 3 });
     }
     for (const count of Object.keys(rules.match.max_time_ms_by_players)) {
         rules.match.max_time_ms_by_players[count] = maxMinutes * 60 * 1000;
+    }
+    if (endless) {
+        for (const count of Object.keys(rules.match.vp_goal_factor_by_teams)) rules.match.vp_goal_factor_by_teams[count] *= 100;
     }
     const rulesPath = join(dir, "rules.json");
     writeFileSync(rulesPath, JSON.stringify(rules));

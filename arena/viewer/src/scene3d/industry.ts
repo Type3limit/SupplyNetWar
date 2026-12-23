@@ -4,13 +4,13 @@ import { Maker, P, coat, type Model } from "./parts.js";
 const SIGNS = [-1, 1];
 const QUARTER = Math.PI * 0.5;
 
-function rail(body: Builder, x: number, y: number, z: number, length: number): void {
+export function rail(body: Builder, x: number, y: number, z: number, length: number): void {
     for (const t of [-0.5, 0, 0.5]) coat(body, P.steel).block(x + t * length, y, z, 0.034, 0.42, 0.037);
     coat(body, P.hazard).block(x, y + 0.392, z, length + 0.03, 0.035, 0.038);
     coat(body, P.gunmetal).block(x, y + 0.19, z, length + 0.03, 0.025, 0.03);
 }
 
-function ladder(body: Builder, x: number, z: number, low: number, high: number): void {
+export function ladder(body: Builder, x: number, z: number, low: number, high: number): void {
     for (const side of SIGNS) coat(body, P.hazard).block(x + side * 0.128, low, z, 0.027, high - low, 0.032);
     for (let y = low + 0.05; y < high; y += 0.146) coat(body, P.steel).block(x, y, z, 0.255, 0.022, 0.024);
 }
@@ -20,7 +20,7 @@ function louvers(body: Builder, x: number, y: number, z: number, w: number, h: n
     for (let i = 0; i < n; i++) coat(body, P.steel).block(x, y + (i + 0.5) * h / n, z + 0.04, w * 0.91, h * 0.41 / n, 0.047);
 }
 
-function crate(body: Builder, x: number, y: number, z: number, size: number): void {
+export function crate(body: Builder, x: number, y: number, z: number, size: number): void {
     body.at(x, y, z, 0).scale(size);
     coat(body, P.olive).slab(0, 0, 0, 1.24, 0.72, 0.87, 0.062);
     coat(body, P.webbing).slab(0, 0.595, 0, 1.27, 0.119, 0.887, 0.03);
@@ -52,7 +52,7 @@ function stencil(body: Builder, x: number, y: number, z: number, size: number, n
     body.pop().pop();
 }
 
-function mast(body: Builder, team: Builder, x: number, y: number, z: number, length: number): void {
+export function mast(body: Builder, team: Builder, x: number, y: number, z: number, length: number): void {
     coat(body, P.gunmetal).prism(x, y, z, 0.051, 0.025, length, 7, 0);
     coat(body, P.trim).prism(x, y + length, z, 0.044, 0.042, 0.05, 6, 0);
     team.at(x, y + length - 0.06, z, 0.89);
@@ -467,18 +467,6 @@ export function siteModel(kind: string): Model {
         case "relay": relay(body, team, glow); break;
         case "extractor": extractor(body, team, glow); break;
         case "hubstation": station(body, team, glow); break;
-        case "fort":
-            for (const side of SIGNS) {
-                coat(body, P.crate).slab(side * 0.76, 0.16, -0.83, 0.61, 0.48, 0.56, 0.06);
-                coat(body, P.steel).block(side * 0.76, 0.16, -0.83, 0.1, 0.5, 0.58);
-            }
-            break;
-        case "supply_station":
-            for (const side of SIGNS) {
-                coat(body, P.steel).beam([side * 1.42, 1.35, 1.32], [side * 0.78, 2.04, 1.32], 0.06, 6);
-                coat(body, P.hazard).block(side * 1.42, 0.52, 1.32, 0.16, 0.24, 0.16);
-            }
-            break;
         case "wall":
             for (const side of SIGNS) {
                 coat(body, P.dark).block(0, 1.78, side * 0.41, 1.22, 0.018, 0.19);

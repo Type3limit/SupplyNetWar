@@ -1,50 +1,25 @@
 import type { Scene } from "../scene.js";
-import { TIRE, aerial, axle, bed, cab, chassisScale, fitChassis, luggage, scout, tread } from "./vehicles.js";
+import { flak, heavy, mirrored, pioneer, sapper, siege } from "./armor.js";
+import { TIRE, aerial, axle, bed, cab, chassisScale, fitChassis } from "./vehicles.js";
+import { raider, recon } from "./wheeled.js";
 import { type Builder, linear } from "./kit.js";
-import { Maker, P, coat, armed, type Model } from "./parts.js";
+import { Maker, P, coat, armed, tower, type Model } from "./parts.js";
 import { homestead } from "./homestead.js";
+import type { Dwelling } from "./rural.js";
+import { fort, supplyStation, watchtower } from "./outworks.js";
 import { FINISH } from "./weathering.js";
 import { infantry } from "./infantry.js";
+import { bridgeModel } from "./bridges.js";
+import { airfield, powerPlant, radarStation, silo } from "./landmarks.js";
+import { gunship } from "./gunship.js";
 
 export { infantry };
 export type { Model, Motion, Tint, Piece } from "./parts.js";
-
-// Why: 车体按侧视的轮廓 (x, y) 沿 z 方向拉伸，斜的首上装甲直接写在轮廓里。
-function hull(builder: Builder, points: readonly (readonly [number, number])[], z0: number, z1: number): Builder {
-    builder.at(0, 0, 0, -Math.PI / 2).extrude(
-        points.map(([x, y]) => [-x, y] as const),
-        z0,
-        z1,
-    );
-    return builder.pop();
-}
 
 function ring(count: number, radius: number, phase: number, visit: (x: number, z: number, angle: number) => void): void {
     for (let k = 0; k < count; k += 1) {
         const angle = phase + (2 * Math.PI * k) / count;
         visit(Math.cos(angle) * radius, Math.sin(angle) * radius, angle);
-    }
-}
-
-function tower(builder: Builder, base: number, top: number, y0: number, y1: number, thickness: number, braces: readonly number[]): void {
-    const at = (y: number): number => base + ((top - base) * (y - y0)) / (y1 - y0);
-    for (const [sx, sz] of [
-        [1, 1],
-        [1, -1],
-        [-1, -1],
-        [-1, 1],
-    ] as const) {
-        builder.beam([sx * base, y0, sz * base], [sx * top, y1, sz * top], thickness, 4);
-    }
-    for (let k = 0; k < braces.length; k += 1) {
-        const y = braces[k]!;
-        const r = at(y);
-        builder.beam([-r, y, -r], [r, y, -r], thickness * 0.7, 4).beam([r, y, -r], [r, y, r], thickness * 0.7, 4);
-        builder.beam([r, y, r], [-r, y, r], thickness * 0.7, 4).beam([-r, y, r], [-r, y, -r], thickness * 0.7, 4);
-        const below = k === 0 ? y0 : braces[k - 1]!;
-        const rb = at(below);
-        builder.beam([-rb, below, -rb], [r, y, -r], thickness * 0.5, 4).beam([rb, below, rb], [-r, y, r], thickness * 0.5, 4);
-        builder.beam([rb, below, -rb], [r, y, r], thickness * 0.5, 4).beam([-rb, below, rb], [-r, y, -r], thickness * 0.5, 4);
     }
 }
 
@@ -371,6 +346,32 @@ function factory(size: number): Model {
     return m.done(3.8, 2.6);
 }
 
+// 炮塔头：斜面装甲围成的多边形，前面是炮盾，两侧挂弹药箱，顶上留一块队伍色。
+function gunhouse(turret: Builder, team: Builder, sensor: Builder, x: number, y: number, s: number): void {
+    const low = mirrored([[0.92 * s, 0.3 * s], [0.55 * s, 0.64 * s], [-0.62 * s, 0.64 * s], [-0.95 * s, 0.4 * s]]);
+    const high = mirrored([[0.55 * s, 0.22 * s], [0.32 * s, 0.45 * s], [-0.58 * s, 0.47 * s], [-0.8 * s, 0.32 * s]]);
+    const top = y + 0.72 * s;
+    turret.at(x, 0, 0, 0);
+    team.at(x, 0, 0, 0);
+    sensor.at(x, 0, 0, 0);
+    coat(turret, P.armor).taper(low, y, high, top);
+    coat(turret, P.plate).slab(0.68 * s, y + 0.12 * s, 0, 0.34 * s, 0.5 * s, 0.84 * s, 0.06 * s);
+    for (const side of [-1, 1]) {
+        coat(turret, P.olive).slab(-0.2 * s, y + 0.08 * s, side * 0.7 * s, 0.74 * s, 0.36 * s, 0.2 * s, 0.03 * s);
+        for (const u of [-0.42, 0.02]) coat(turret, P.dark).block(u * s, y + 0.07 * s, side * 0.7 * s, 0.05 * s, 0.38 * s, 0.215 * s);
+        coat(turret, P.steel).beam([-0.72 * s, top, side * 0.24 * s], [-0.72 * s, top + 0.09 * s, side * 0.24 * s], 0.035 * s, 5);
+    }
+    coat(turret, P.steel).beam([-0.72 * s, top + 0.09 * s, -0.24 * s], [-0.72 * s, top + 0.09 * s, 0.24 * s], 0.035 * s, 5);
+    coat(turret, P.plate).prism(-0.02 * s, top - 0.01, -0.2 * s, 0.19 * s, 0.17 * s, 0.07 * s, 12, 0);
+    team.slab(-0.42 * s, top - 0.012, 0, 0.36 * s, 0.035, 0.8 * s, 0.012).slab(0.2 * s, top - 0.012, 0.16 * s, 0.42 * s, 0.035, 0.36 * s, 0.012);
+    coat(turret, P.dark).slab(0.24 * s, top + 0.01, 0.2 * s, 0.24 * s, 0.17 * s, 0.2 * s, 0.03 * s);
+    sensor.block(0.367 * s, top + 0.06 * s, 0.2 * s, 0.015, 0.075 * s, 0.13 * s);
+    coat(turret, P.dark).beam([-0.62 * s, top, 0.36 * s], [-0.62 * s, top + 0.72, 0.36 * s], 0.028, 5);
+    turret.pop();
+    team.pop();
+    sensor.pop();
+}
+
 function gun(kind: "turret" | "battery" | "bunker" | "lance"): Model {
     const m = new Maker();
     const heavy = kind === "battery" || kind === "lance";
@@ -379,23 +380,37 @@ function gun(kind: "turret" | "battery" | "bunker" | "lance"): Model {
     const turret = m.part("turret", "body", "aim");
     const turretTeam = m.part("turretTeam", "team", "aim");
     const sensor = m.part("sensor", "light", "aim");
-    const barrel = m.part("barrel", "body", "recoil");
+    const barrel = m.joint("barrel", "body", "recoil", [heavy ? 0.6 : 0, heavy ? 1.8 : 0, 0], heavy ? Math.atan2(0.65, 2.8) : 0);
     if (kind === "bunker") {
-        coat(body, P.concrete).slab(0, 0, 0, 3.65, 1.32, 3.65, 0.4);
-        coat(body, P.dark).slab(0, 1.3, 0, 3.36, 0.38, 3.36, 0.35);
-        team.slab(0, 1.68, 0, 3.72, 0.26, 3.72, 0.4);
-        coat(body, P.slab).slab(0, 1.94, 0, 3.55, 0.16, 3.55, 0.36);
+        coat(body, P.earth).slab(0, -0.14, 0, 3.96, 0.34, 3.96, 0.24);
+        coat(body, P.concrete).slab(0, 0, 0, 3.6, 1.24, 3.6, 0.5);
+        coat(body, P.black).slab(0, 1.2, 0, 3.24, 0.36, 3.24, 0.44);
+        for (let k = 0; k < 4; k++) {
+            const turn = (k * Math.PI) / 2;
+            body.at(0, 0, 0, turn);
+            team.at(0, 0, 0, turn);
+            coat(body, P.concrete).slab(1.45, 1.22, 1.45, 0.52, 0.42, 0.52, 0.12).block(0, 1.22, 1.62, 0.3, 0.36, 0.2);
+            team.slab(1.83, 1.68, 0, 0.09, 0.2, 1.5, 0.02);
+            coat(body, P.sack);
+            for (let j = -3; j <= 3; j++) {
+                const x = j * 0.46 + (k % 2) * 0.12;
+                body.loft(x, 1.92, [[0.16, 0.25, 0.14, 0], [0.25, 0.28, 0.17, 0], [0.34, 0.22, 0.11, 0]], 8);
+                if (Math.abs(j) < 3) body.loft(x + 0.23, 1.9, [[0.33, 0.24, 0.13, 0], [0.42, 0.27, 0.16, 0], [0.5, 0.2, 0.1, 0]], 8);
+            }
+            body.pop();
+            team.pop();
+        }
+        coat(body, P.slab).slab(0, 1.56, 0, 3.72, 0.34, 3.72, 0.46);
+        coat(body, P.concrete).slab(0, 1.88, 0, 2.7, 0.14, 2.7, 0.3);
+        team.prism(0, 2.0, 0, 0.62, 0.6, 0.045, 8, Math.PI / 8);
+        coat(body, P.gunmetal).prism(0, 2.02, 0, 0.44, 0.42, 0.08, 14, 0);
+        coat(body, P.dark).beam([-0.95, 1.95, -0.95], [-0.95, 2.72, -0.95], 0.03, 5);
+        coat(turret, P.plate).slab(1.5, 1.3, 0, 0.3, 0.3, 0.62, 0.05);
         for (const sign of [-1, 1]) {
-            coat(barrel, P.dark).beam([1.42, 1.48, sign * 0.19], [2.13, 1.48, sign * 0.19], 0.12, 8);
+            coat(barrel, P.gunmetal).beam([1.5, 1.48, sign * 0.17], [1.86, 1.48, sign * 0.17], 0.13, 10);
+            coat(barrel, P.dark).beam([1.86, 1.48, sign * 0.17], [2.13, 1.48, sign * 0.17], 0.075, 8);
         }
         return armed(m.done(2.1, 1.3), 2.13, 1.48);
-    }
-    if (kind === "lance") {
-        team.slab(0, 0.69, 0, 2.9, 0.24, 2.9, 0.28);
-        for (const sign of [-1, 1]) {
-            coat(turret, P.copper).slab(0.05, 1.48, sign * 0.86, 1.3, 0.36, 0.18, 0.05);
-            sensor.block(0.72, 1.53, sign * 0.86, 0.07, 0.16, 0.14);
-        }
     }
     const base = heavy ? 0.7 : 0.55;
     coat(body, P.slab).prism(0, 0, 0, heavy ? 2.0 : 1.95, heavy ? 1.85 : 1.75, base, 8, Math.PI / 8);
@@ -404,27 +419,42 @@ function gun(kind: "turret" | "battery" | "bunker" | "lance"): Model {
         coat(body, P.concrete).slab(0, 0, 0, 0.3, base - 0.08, 0.6, 0.05);
         body.pop();
     });
-    team.prism(0, base, 0, heavy ? 1.8 : 1.7, heavy ? 1.75 : 1.65, 0.15, 8, Math.PI / 8);
-    coat(body, P.gunmetal).prism(0, base + 0.15, 0, heavy ? 1.35 : 1.05, heavy ? 1.25 : 0.95, heavy ? 0.45 : 0.6, 12, 0);
+    const outer = heavy ? 1.75 : 1.65;
+    team.prism(0, base, 0, outer, outer - 0.03, 0.09, 8, Math.PI / 8);
+    coat(body, P.gunmetal).prism(0, base + 0.02, 0, outer - 0.17, outer - 0.2, 0.11, 8, Math.PI / 8);
+    ring(8, outer - 0.42, Math.PI / 8, (x, z, angle) => {
+        body.at(x, base + 0.12, z, -angle);
+        coat(body, P.steel).slab(0, 0, 0, 0.18, 0.05, 0.3, 0.015);
+        body.pop();
+    });
+    coat(body, P.dark).prism(0, base + 0.1, 0, heavy ? 1.3 : 1.0, heavy ? 1.2 : 0.92, heavy ? 0.45 : 0.56, 16, 0);
+    coat(body, P.steel).prism(0, base + (heavy ? 0.5 : 0.62), 0, heavy ? 1.26 : 0.98, heavy ? 1.26 : 0.98, 0.07, 24, 0);
     if (heavy) {
-        coat(turret, P.steel).slab(-0.1, 1.3, 0, 1.85, 0.9, 1.5, 0.18);
-        coat(turret, P.gunmetal).slab(-0.95, 1.4, 0, 0.35, 0.65, 1.2, 0.06);
-        coat(turret, P.gunmetal).slab(0.8, 1.45, 0, 0.3, 0.7, 0.75, 0.08);
-        coat(barrel, P.dark).beam([0.6, 1.8, 0], [3.4, 2.45, 0], 0.32, 10);
-        coat(barrel, P.gunmetal).beam([1.3, 1.96, 0], [1.9, 2.1, 0], 0.42, 10);
-        coat(barrel, P.gunmetal).slab(3.3, 2.22, 0, 0.42, 0.42, 0.46, 0.06);
-        turretTeam.slab(-0.1, 2.2, 0, 1.4, 0.1, 1.0, 0.04);
-        coat(turret, P.dark).beam([-0.7, 2.2, 0.5], [-0.7, 3.0, 0.5], 0.04, 4);
-        sensor.block(0.82, 1.55, 0.45, 0.06, 0.18, 0.3);
+        gunhouse(turret, turretTeam, sensor, -0.14, 1.27, 1.28);
+        if (kind === "lance") {
+            for (const sign of [-1, 1]) {
+                coat(turret, P.copper).slab(0.1, 1.62, sign * 1.02, 1.3, 0.3, 0.16, 0.05);
+                for (let k = 0; k < 6; k++) coat(turret, P.dark).block(-0.42 + k * 0.21, 1.6, sign * 1.02, 0.07, 0.34, 0.2);
+                sensor.block(0.78, 1.68, sign * 1.02, 0.03, 0.18, 0.1);
+            }
+        }
+        coat(barrel, P.plate).beam([0.45, 1.765, 0], [1.05, 1.904, 0], 0.5, 12);
+        coat(barrel, P.gunmetal).beam([1.0, 1.893, 0], [1.75, 2.067, 0], 0.36, 12);
+        coat(barrel, P.dark).beam([1.7, 2.055, 0], [3.2, 2.404, 0], 0.25, 12);
+        coat(barrel, P.gunmetal).beam([3.05, 2.369, 0], [3.4, 2.45, 0], 0.38, 12);
+        for (const u of [0.32, 0.6]) coat(barrel, P.black).beam([3.05 + u * 0.35, 2.369 + u * 0.081, -0.195], [3.05 + u * 0.35, 2.369 + u * 0.081, 0.195], 0.07, 6);
+        for (const sign of [-1, 1]) coat(barrel, P.steel).beam([0.7, 2.06, sign * 0.17], [1.7, 2.29, sign * 0.17], 0.1, 8);
         return armed(m.done(2.6, 1.6), 3.55, 2.45);
     }
-    coat(turret, P.steel).slab(0.1, 1.3, 0, 1.5, 0.75, 1.2, 0.15);
-    coat(turret, P.gunmetal).slab(-0.6, 1.35, 0, 0.5, 0.6, 1.0, 0.06);
-    coat(barrel, P.dark).beam([0.8, 1.7, 0.26], [2.3, 1.72, 0.26], 0.18, 8).beam([0.8, 1.7, -0.26], [2.3, 1.72, -0.26], 0.18, 8);
-    coat(barrel, P.gunmetal).beam([2.1, 1.715, 0.26], [2.35, 1.72, 0.26], 0.24, 8).beam([2.1, 1.715, -0.26], [2.35, 1.72, -0.26], 0.24, 8);
-    turretTeam.slab(0.1, 2.05, 0, 1.2, 0.1, 0.9, 0.04);
-    coat(turret, P.dark).beam([-0.5, 2.05, 0.4], [-0.5, 2.7, 0.4], 0.035, 4);
-    sensor.block(0.87, 1.45, 0, 0.06, 0.16, 0.5);
+    gunhouse(turret, turretTeam, sensor, 0, 1.24, 1);
+    for (const sign of [-1, 1]) {
+        const z = sign * 0.24;
+        coat(barrel, P.gunmetal).beam([0.72, 1.67, z], [1.32, 1.69, z], 0.2, 12);
+        coat(barrel, P.dark).beam([1.3, 1.69, z], [2.14, 1.715, z], 0.115, 10);
+        for (let k = 0; k < 5; k++) coat(barrel, P.steel).beam([0.92 + k * 0.09, 1.676 + k * 0.003, z], [0.95 + k * 0.09, 1.677 + k * 0.003, z], 0.23, 12);
+        coat(barrel, P.gunmetal).beam([2.1, 1.714, z], [2.35, 1.72, z], 0.19, 10);
+        coat(barrel, P.black).beam([2.22, 1.717, z - 0.1], [2.22, 1.717, z + 0.1], 0.055, 6);
+    }
     return armed(m.done(2.2, 1.6), 2.35, 1.72);
 }
 
@@ -519,196 +549,6 @@ function scaffold(): Model {
     return m.done(1, 1);
 }
 
-// Why: 履带是两条带裙板的车体，裙板下露出负重轮的下半，前后有主动轮和诱导轮。
-function tracks(builder: Builder, length: number, z: number, width: number, height: number): void {
-    for (const side of [-1, 1]) {
-        coat(builder, P.rubber).slab(0, 0, side * z, length, height * 0.55, width, 0.06);
-        const wheels = 5;
-        for (let k = 0; k < wheels; k += 1) {
-            const x = -length * 0.38 + (length * 0.76 * k) / (wheels - 1);
-            coat(builder, P.gunmetal).beam([x, height * 0.3, side * (z - width / 2 - 0.01)], [x, height * 0.3, side * (z + width / 2 + 0.01)], height * 0.5, 10);
-        }
-        for (const end of [-1, 1]) {
-            coat(builder, P.dark).beam([end * length * 0.46, height * 0.42, side * (z - width / 2)], [end * length * 0.46, height * 0.42, side * (z + width / 2)], height * 0.5, 10);
-        }
-        coat(builder, P.olive).slab(0, height * 0.4, side * (z + width * 0.05), length * 0.96, height * 0.62, width * 1.04, 0.04);
-        for (let k = 0; k < 6; k += 1) {
-            coat(builder, P.dark).block(-length * 0.4 + (length * 0.8 * k) / 5, height * 0.42, side * (z + width * 0.57), 0.03, height * 0.55, 0.01);
-        }
-    }
-}
-
-function raider(detail: boolean): Model {
-    const m = new Maker();
-    const body = m.part("body", "body", "fixed");
-    const team = m.part("team", "team", "fixed");
-    axle(m, "front", 0.47, 0.4, TIRE.raider, 0.15, detail);
-    axle(m, "rear", -0.45, 0.4, TIRE.raider, 0.15, detail);
-    coat(body, P.dark).slab(0, 0.15, 0, 1.4, 0.14, 0.6, 0.03);
-    team.extrude(
-        [
-            [-0.36, 0.24],
-            [0.36, 0.24],
-            [0.36, 0.44],
-            [0.25, 0.52],
-            [-0.25, 0.52],
-            [-0.36, 0.44],
-        ],
-        -0.72,
-        0.3,
-    );
-    team.extrude(
-        [
-            [-0.34, 0.24],
-            [0.34, 0.24],
-            [0.34, 0.4],
-            [-0.34, 0.4],
-        ],
-        0.3,
-        0.78,
-    );
-    for (const side of [-1, 1]) {
-        coat(body, P.olive).extrude(
-            [
-                [side * 0.42, 0.33],
-                [side * 0.32, 0.33],
-                [side * 0.32, 0.44],
-                [side * 0.42, 0.42],
-            ],
-            0.2,
-            0.75,
-        );
-        coat(body, P.olive).extrude(
-            [
-                [side * 0.42, 0.33],
-                [side * 0.32, 0.33],
-                [side * 0.32, 0.44],
-                [side * 0.42, 0.42],
-            ],
-            -0.72,
-            -0.2,
-        );
-    }
-    coat(body, P.gunmetal).slab(0.86, 0.22, 0, 0.12, 0.18, 0.66, 0.03);
-    coat(body, P.glass).block(-0.049, 0.494, 0, 0.445, 0.303, 0.614);
-    coat(body, P.black).slab(-0.051, 0.788, 0, 0.54, 0.069, 0.722, 0.033);
-    coat(body, P.canvas).slab(-0.051, 0.842, 0, 0.523, 0.039, 0.687, 0.017);
-    for (const side of [-1, 1]) {
-        const z = side * 0.318;
-        coat(body, P.dark).beam([0.207, 0.47, z], [0.148, 0.786, z], 0.048, 6);
-        body.beam([-0.272, 0.793, z], [-0.272, 0.468, z], 0.047, 5);
-        body.beam([-0.242, 0.781, z], [-0.611, 0.466, z], 0.041, 5);
-    }
-    coat(body, P.gunmetal).beam([-0.4, 0.52, 0], [-0.4, 0.72, 0], 0.05, 6);
-    coat(body, P.gunmetal).slab(-0.42, 0.68, 0, 0.26, 0.14, 0.18, 0.03);
-    coat(body, P.dark).beam([-0.4, 0.75, 0], [0.28, 0.78, 0], 0.07, 6);
-    coat(body, P.rubber).beam([-0.8, 0.45, 0], [-0.74, 0.45, 0], 0.34, 12);
-    coat(body, P.dark).beam([-0.6, 0.5, 0.26], [-0.7, 1.25, 0.3], 0.015, 4);
-    if (detail) {
-        aerial(m, -0.36, 0.819, 0.245);
-        scout(body, team, m.part("glow", "light", "fixed"));
-    }
-    return armed(m.done(0.95, 0.5), 0.3, 0.78);
-}
-
-function heavy(detail: boolean): Model {
-    const m = new Maker();
-    const body = m.part("body", "body", "fixed");
-    const team = m.part("team", "team", "fixed");
-    const glow = m.part("glow", "light", "fixed");
-    const track = m.part("track", "body", "track");
-    tracks(track, 2.0, 0.62, 0.42, 0.48);
-    if (detail) tread(m, track, 2.0, 0.62, 0.42, 0.48);
-    hull(
-        team,
-        [
-            [-0.95, 0.3],
-            [0.98, 0.3],
-            [0.98, 0.38],
-            [0.55, 0.72],
-            [-0.95, 0.72],
-        ],
-        -0.44,
-        0.44,
-    );
-    coat(body, P.gunmetal).slab(-0.75, 0.72, 0, 0.35, 0.05, 0.8, 0.02);
-    for (let k = 0; k < 5; k += 1) {
-        coat(body, P.dark).block(-0.88 + k * 0.065, 0.765, 0, 0.025, 0.01, 0.7);
-    }
-    coat(body, P.crate).slab(-0.86, 0.72, 0.42, 0.22, 0.14, 0.12, 0.02).slab(-0.86, 0.72, -0.42, 0.22, 0.14, 0.12, 0.02);
-    glow.block(0.98, 0.55, 0.34, 0.03, 0.06, 0.09).block(0.98, 0.55, -0.34, 0.03, 0.06, 0.09);
-    const turret = m.part("turret", "body", "aim");
-    const turretTeam = m.part("turretTeam", "team", "aim");
-    const barrel = m.part("barrel", "body", "recoil");
-    turretTeam.at(-0.05, 0.72, 0, 0).extrude(
-        [
-            [-0.42, 0],
-            [0.42, 0],
-            [0.36, 0.26],
-            [-0.36, 0.26],
-        ],
-        -0.55,
-        0.35,
-    );
-    turretTeam.pop();
-    coat(turret, P.gunmetal).extrude(
-        [
-            [-0.36, 0.72],
-            [0.36, 0.72],
-            [0.3, 0.98],
-            [-0.3, 0.98],
-        ],
-        0.3,
-        0.5,
-    );
-    coat(turret, P.olive).slab(-0.72, 0.75, 0, 0.26, 0.2, 0.62, 0.03);
-    coat(turret, P.steel).prism(-0.18, 0.98, 0.18, 0.12, 0.1, 0.1, 8, 0);
-    coat(turret, P.dark).prism(-0.18, 1.08, 0.18, 0.1, 0.0, 0.02, 8, 0);
-    coat(turret, P.dark).beam([-0.45, 0.98, -0.24], [-0.5, 1.6, -0.26], 0.015, 4);
-    coat(turret, P.dark).block(0.08, 0.98, -0.2, 0.06, 0.06, 0.06);
-    coat(barrel, P.dark).beam([0.45, 0.9, 0], [1.5, 0.95, 0], 0.13, 10);
-    coat(barrel, P.gunmetal).beam([0.95, 0.92, 0], [1.1, 0.93, 0], 0.18, 10);
-    coat(barrel, P.gunmetal).beam([1.42, 0.945, 0], [1.55, 0.95, 0], 0.17, 8);
-    if (detail) luggage(body, turret, true);
-    return armed(m.done(1.2, 0.8), 1.55, 0.97);
-}
-
-function siege(detail: boolean): Model {
-    const m = new Maker();
-    const body = m.part("body", "body", "fixed");
-    const team = m.part("team", "team", "fixed");
-    const track = m.part("track", "body", "track");
-    tracks(track, 1.75, 0.55, 0.36, 0.42);
-    if (detail) tread(m, track, 1.75, 0.55, 0.36, 0.42);
-    hull(
-        team,
-        [
-            [-0.85, 0.28],
-            [0.9, 0.28],
-            [0.9, 0.34],
-            [0.55, 0.62],
-            [-0.85, 0.62],
-        ],
-        -0.39,
-        0.39,
-    );
-    coat(body, P.gunmetal).beam([-0.8, 0.45, 0.38], [-1.12, 0.05, 0.62], 0.1, 6).beam([-0.8, 0.45, -0.38], [-1.12, 0.05, -0.62], 0.1, 6);
-    coat(body, P.dark).slab(-1.12, 0, 0.62, 0.12, 0.12, 0.3, 0.02).slab(-1.12, 0, -0.62, 0.12, 0.12, 0.3, 0.02);
-    coat(body, P.crate).slab(-0.6, 0.62, 0.3, 0.3, 0.12, 0.14, 0.02);
-    const turret = m.part("turret", "body", "aim");
-    const turretTeam = m.part("turretTeam", "team", "aim");
-    const barrel = m.part("barrel", "body", "recoil");
-    turretTeam.slab(-0.25, 0.62, 0, 0.85, 0.42, 0.66, 0.08);
-    coat(turret, P.olive).slab(-0.7, 0.66, 0, 0.12, 0.32, 0.6, 0.03);
-    coat(turret, P.gunmetal).slab(0.2, 0.75, 0, 0.18, 0.3, 0.36, 0.04);
-    coat(turret, P.dark).beam([-0.5, 1.04, 0.25], [-0.55, 1.5, 0.27], 0.015, 4);
-    coat(barrel, P.dark).beam([0.1, 0.95, 0], [1.85, 1.6, 0], 0.16, 10);
-    coat(barrel, P.gunmetal).beam([0.15, 0.97, 0], [0.6, 1.14, 0], 0.24, 10);
-    coat(barrel, P.gunmetal).beam([1.72, 1.555, 0], [1.9, 1.62, 0], 0.22, 8);
-    if (detail) luggage(body, turret, false);
-    return armed(m.done(1.6, 0.8), 1.9, 1.62);
-}
-
 function truck(detail: boolean): Model {
     const m = new Maker();
     const body = m.part("body", "body", "fixed");
@@ -719,7 +559,7 @@ function truck(detail: boolean): Model {
     axle(m, "a1", -0.2, 0.42, TIRE.truck, 0.16, detail);
     axle(m, "a2", -0.66, 0.42, TIRE.truck, 0.16, detail);
     coat(body, P.dark).slab(0, 0.22, 0, 1.9, 0.12, 0.6, 0.02);
-    team.slab(0.66, 0.34, 0, 0.52, 0.58, 0.82, 0.06);
+    coat(body, P.armor).slab(0.66, 0.34, 0, 0.52, 0.58, 0.82, 0.06);
     coat(body, P.glass).extrude(
         [
             [-0.36, 0.64],
@@ -732,6 +572,8 @@ function truck(detail: boolean): Model {
     );
     coat(body, P.glass).block(0.68, 0.66, 0.415, 0.3, 0.18, 0.01).block(0.68, 0.66, -0.415, 0.3, 0.18, 0.01);
     if (!detail) {
+        team.slab(0.66, 0.914, 0, 0.44, 0.026, 0.74, 0.01);
+        for (const side of [-1, 1]) team.slab(0.66, 0.42, side * 0.414, 0.42, 0.2, 0.02, 0.006);
         coat(body, P.gunmetal).slab(0.97, 0.26, 0, 0.08, 0.12, 0.84, 0.02);
         for (const side of [-1, 1]) glow.block(0.98, 0.38, side * 0.31, 0.02, 0.065, 0.089);
     }
@@ -764,57 +606,22 @@ function truck(detail: boolean): Model {
     return m.done(1.0, 0.6);
 }
 
-function pioneer(detail: boolean): Model {
-    const m = new Maker();
-    const body = m.part("body", "body", "fixed");
-    const team = m.part("team", "team", "fixed");
-    const glow = m.part("glow", "light", "fixed");
-    const track = m.part("track", "body", "track");
-    tracks(track, 1.7, 0.55, 0.36, 0.42);
-    if (detail) tread(m, track, 1.7, 0.55, 0.36, 0.42);
-    team.slab(0, 0.28, 0, 1.5, 0.46, 0.8, 0.06);
-    team.slab(0.42, 0.74, 0, 0.55, 0.42, 0.7, 0.06);
-    coat(body, P.glass).extrude(
-        [
-            [-0.3, 0.84],
-            [0.3, 0.84],
-            [0.3, 1.08],
-            [-0.3, 1.08],
-        ],
-        0.69,
-        0.71,
-    );
-    coat(body, P.hazard).extrude(
-        [
-            [-0.62, 0.05],
-            [0.62, 0.05],
-            [0.62, 0.5],
-            [-0.62, 0.5],
-        ],
-        0.95,
-        1.02,
-    );
-    for (let k = 0; k < 6; k += 1) {
-        coat(body, P.dark).block(1.03, 0.1, -0.5 + k * 0.2, 0.01, 0.38, 0.07);
-    }
-    coat(body, P.gunmetal).beam([0.62, 0.35, 0.3], [0.96, 0.25, 0.3], 0.07, 6).beam([0.62, 0.35, -0.3], [0.96, 0.25, -0.3], 0.07, 6);
-    coat(body, P.gunmetal).beam([-0.72, 0.86, 0], [0.48, 0.86, 0], 0.12, 6);
-    coat(body, P.steel).prism(-0.5, 0.74, 0, 0.12, 0.36, 0.22, 10, 0);
-    coat(body, P.dark).beam([0.48, 0.86, 0], [0.62, 0.7, 0], 0.03, 4);
-    coat(body, P.ceramic).block(-0.1, 0.74, 0.3, 0.5, 0.06, 0.06);
-    glow.block(0.7, 1.15, 0.2, 0.06, 0.04, 0.06).block(0.7, 1.15, -0.2, 0.06, 0.04, 0.06);
-    return m.done(1.2, 0.8);
-}
+// 三种民居占地都是四格见方：缩放、旗杆的位置和下端的高度。
+const HOMES: Record<Dwelling, { scale: number; at: number; foot: number }> = {
+    cottage: { scale: 0.92, at: 0.72, foot: 2.32 },
+    house: { scale: 0.85, at: 0.72, foot: 3.5 },
+    barn: { scale: 0.79, at: 1.3, foot: 2.5 },
+};
 
-// Why: 造型按类型名登记（《引擎实现说明》8.9），以后换成 glTF 模型只改这两张表。
-function house(): Model {
+function home(site: Dwelling): Model {
     const m = new Maker();
+    const { scale, at, foot } = HOMES[site];
     const pole = m.part("mast", "body", "fixed");
-    coat(pole, P.steel).beam([0.72, 2.32, 0], [0.72, 4.18, 0], 0.045, 6);
-    m.part("flag", "team", "fixed").block(1.16, 3.56, 0, 0.89, 0.57, 0.06);
-    const model = m.done(4.18, 1.75);
-    const geometry = homestead("cottage", true);
-    geometry.scale(0.92, 1, 0.92);
+    coat(pole, P.steel).beam([at, foot, 0], [at, foot + 1.86, 0], 0.045, 6);
+    m.part("flag", "team", "fixed").block(at + 0.44, foot + 1.24, 0, 0.89, 0.57, 0.06);
+    const model = m.done(foot + 1.86, 1.75);
+    const geometry = homestead(site, true);
+    geometry.scale(scale, scale + 0.08, scale);
     // 场景模型的 finish.z 是材质编号，实体着色器用同一分量控制织物和旗帜形变。
     const finish = geometry.getAttribute("finish");
     for (let i = 0; i < finish.count; i++) {
@@ -843,71 +650,7 @@ function tree(): Model {
     return m.done(3.58, 1.75);
 }
 
-function recon(detail: boolean): Model {
-    const m = new Maker();
-    const body = m.part("body", "body", "fixed");
-    axle(m, "front", 0.36, 0.32, TIRE.scout, 0.11, detail);
-    axle(m, "back", -0.36, 0.32, TIRE.scout, 0.11, detail);
-    m.part("team", "team", "fixed").slab(0, 0.17, 0, 1.08, 0.28, 0.61, 0.06);
-    coat(body, P.glass).slab(0.18, 0.45, 0, 0.48, 0.17, 0.52, 0.04);
-    coat(body, P.steel).beam([-0.27, 0.45, 0], [-0.27, 0.91, 0], 0.035, 6);
-    coat(m.part("array", "body", "spin"), P.ceramic).slab(0, 0.93, 0, 0.56, 0.13, 0.11, 0.03);
-    if (detail) aerial(m, -0.33, 0.45, 0.23);
-    return m.done(1.06, 0.49);
-}
-
-function sapper(detail: boolean): Model {
-    const m = new Maker();
-    const body = m.part("body", "body", "fixed");
-    const team = m.part("team", "team", "fixed");
-    tracks(m.part("track", "body", "track"), 0.86, 0.29, 0.2, 0.23);
-    team.slab(-0.045, 0.21, 0, 0.71, 0.31, 0.49, 0.05);
-    coat(body, P.glass).slab(-0.06, 0.52, 0, 0.32, 0.16, 0.37, 0.03);
-    coat(m.part("blade", "body", "recoil"), P.hazard).slab(0.43, 0.04, 0, 0.12, 0.31, 0.84, 0.025);
-    if (detail) {
-        tread(m, body, 0.86, 0.29, 0.2, 0.23);
-        coat(body, P.dark).block(-0.33, 0.52, 0, 0.09, 0.29, 0.08);
-    }
-    return armed(m.done(0.8, 0.4), 0.5, 0.31);
-}
-
-function fieldwork(station: boolean): Model {
-    const m = new Maker();
-    const body = m.part("body", "body", "fixed");
-    const team = m.part("team", "team", "fixed");
-    coat(body, P.dark).slab(0, -0.1, 0, 3.88, 0.26, 3.88, 0.14);
-    if (station) {
-        for (const x of [-1.42, 1.42]) {
-            for (const z of [-1.32, 1.32]) coat(body, P.steel).block(x, 0.1, z, 0.13, 1.95, 0.13);
-        }
-        team.slab(0, 2.04, 0, 3.75, 0.2, 3.32, 0.07);
-        for (const x of [-0.97, 0, 0.97]) {
-            for (const z of [-0.8, 0.24]) {
-                coat(body, P.crate).slab(x, 0.16, z, 0.9, 0.88, 0.93, 0.05);
-                coat(body, P.steel).block(x, 0.14, z, 0.09, 0.93, 0.96);
-            }
-            coat(body, P.ceramic).block(x, 2.24, 0, 0.28, 0.03, 1.85);
-        }
-    } else {
-        for (const side of [-1, 1]) {
-            for (let layer = 0; layer < 3; layer++) {
-                for (let k = -2; k <= 2; k++) {
-                    const y = 0.12 + layer * 0.31;
-                    const at = k * 0.74 + (layer % 2) * 0.1;
-                    coat(body, P.crate).slab(at, y, side * 1.56, 0.73, 0.34, 0.64, 0.11);
-                    if (Math.abs(k) < 2 && (k !== 0 || side < 0)) {
-                        coat(body, P.crate).slab(side * 1.56, y, at, 0.64, 0.34, 0.73, 0.11);
-                    }
-                }
-            }
-            team.block(0, 0.48, side * 1.88, 1.22, 0.31, 0.07);
-        }
-        coat(body, P.steel).block(-1.43, 0.8, -1.44, 0.08, 1.5, 0.08);
-        team.block(-0.87, 1.69, -1.44, 1.1, 0.62, 0.06);
-    }
-    return m.done(2.3, 1.9);
-}
-
+// Why: 造型按类型名登记（《引擎实现说明》8.9），以后换成 glTF 模型只改这两张表。
 const STRUCTURES: Record<string, (size: number) => Model> = {
     core,
     relay,
@@ -920,14 +663,22 @@ const STRUCTURES: Record<string, (size: number) => Model> = {
     outpost,
     wall,
     tree,
-    house,
+    house: () => home("cottage"),
+    "house/house": () => home("house"),
+    "house/barn": () => home("barn"),
     bunker: () => gun("bunker"),
     lance: () => gun("lance"),
-    fort: () => fieldwork(false),
-    supply_station: () => fieldwork(true),
+    fort,
+    supply_station: supplyStation,
+    watchtower,
+    bridge: () => bridgeModel(false),
+    airfield,
+    silo,
+    power_plant: powerPlant,
+    radar_station: radarStation,
 };
 
-const UNITS: Record<string, (detail: boolean) => Model> = { infantry, raider, heavy, siege, truck, pioneer, scout: recon, sapper };
+const UNITS: Record<string, (detail: boolean) => Model> = { infantry, raider, heavy, siege, truck, pioneer, scout: recon, sapper, gunship, flak };
 
 function fallback(size: number): Model {
     const m = new Maker();
@@ -950,6 +701,27 @@ export function closeModel(kind: string, scene?: Scene): Model {
 
 export function scaffoldModel(): Model {
     return scaffold();
+}
+
+// 战果多的单位背着的认旗，rank 道金色横杠是军衔。
+export function pennant(rank: number): Model {
+    const m = new Maker();
+    const pole = coat(m.part("pole", "body", "fixed"), P.steel);
+    pole.beam([0, 0, 0], [0, 0.98, 0], 0.024, 5).prism(0, 0.98, 0, 0.03, 0.006, 0.05, 6, 0);
+    const flag = m.part("flag", "team", "fixed").at(0, 0.62, 0, 0.6);
+    const gold = m.part("gold", "body", "fixed").at(0, 0.62, 0, 0.6);
+    const point = (u: number, v: number): number[] => [u * 0.56, 0.32 * v + (0.5 - v) * 0.2 * u, 0.05 * Math.sin(9 * u)];
+    for (const [cloth, color] of [[flag, P.team], [gold, P.hazard]] as const) {
+        cloth.paint(color.rgb).finish(0.04, 0.85, 2);
+        for (let i = 0; i < 8; i++) {
+            const stripe = i % 2 === 1 && (i + 1) / 2 <= rank;
+            if (stripe !== (cloth === gold)) continue;
+            const [a, b, c, d] = [point(i / 8, 0), point((i + 1) / 8, 0), point((i + 1) / 8, 1), point(i / 8, 1)] as const;
+            cloth.quad(a, b, c, d).quad(d, c, b, a);
+        }
+        cloth.pop();
+    }
+    return m.done(1, 1);
 }
 
 // Why: 爆炸飞出的碎块，按单位尺寸造型，颜色全由实例颜色决定。

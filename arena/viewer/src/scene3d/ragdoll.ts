@@ -1,11 +1,11 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
+import { onDeck } from "./deck.js";
 import { Figure, type Pose } from "./actors.js";
-import { groundAt, hash, LEVEL, type Heights } from "./heights.js";
+import { groundAt, hash, LEVEL, submerged, type Heights } from "./heights.js";
 import type { Model, Piece } from "./parts.js";
 import { ANKLE, ARMS, HIP, LEG, NECK, SHOULDER } from "./stride.js";
 
 const HZ = 56;
-const STEPS = 119;
 const GRAVITY = 8.6;
 const RADIUS = [0.126, 0.107, 0.077, 0.077, 0.077, 0.077, 0.095, 0.078,
     0.071, 0.071, 0.081, 0.081, 0.047, 0.047, 0.052, 0.052, 0.043, 0.043, 0.029];
@@ -119,16 +119,48 @@ function satisfy(points: Vector3[], lengths: number[], delta: Vector3): void {
     }
 }
 
+interface Shock {
+    step: number;
+    x: number;
+    z: number;
+    radius: number;
+}
+
+interface Scuff {
+    time: number;
+    x0: number;
+    z0: number;
+    x1: number;
+    z1: number;
+    width: number;
+    pressure: number;
+}
+
+interface Approach {
+    prior: Vector3[] | null;
+    span: number;
+    delay: number;
+    lifetime: number;
+}
+
 export class Fall {
     private readonly original = FROM.map(() => new Matrix4());
     private readonly joints = FROM.map(() => new Matrix4());
-    private readonly track = new Float32Array((STEPS + 1) * STRIDE);
+    private track = new Float32Array((2 * HZ + 1) * STRIDE);
+    private readonly limit: number;
     private readonly simulation: Vector3[];
     private readonly previous: Vector3[];
     private readonly floor = new Float64Array(RADIUS.length);
     private readonly lengths: number[];
     private readonly start: Vector3[];
     private computed = 0;
+    private still = 0;
+    private readonly shocks: Shock[] = [];
+    private cursor = 0;
+    private readonly impact = new Float64Array(RADIUS.length);
+    private readonly drag = new Uint16Array(RADIUS.length);
+    readonly scuffs: Scuff[] = [];
+    visibleScuffs = 0;
     private readonly points: Vector3[];
     private readonly rest: Matrix4;
     private readonly offset = new Vector3();
@@ -141,29 +173,36 @@ export class Fall {
     private readonly forward = new Vector3();
     readonly center = new Vector3();
     readonly landing = new Vector3();
+    readonly velocity = new Vector3();
     hoist = 0;
     landed = 0;
     contact = 0;
 
-    constructor(model: Model, pose: Pose, private readonly heights: Heights, readonly id: number, vx: number, vz: number, impact: number, force: number) {
+    private readonly delay: number;
+
+    static jointsAt(model: Model, pose: Pose): Vector3[] {
+        return poseAt(model, pose, FROM.map(() => new Matrix4()));
+    }
+
+    constructor(model: Model, pose: Pose, private readonly heights: Heights, readonly id: number, readonly owner: number, approach: Approach, impact: number, force: number, private readonly snow: boolean) {
+        this.delay = approach.delay;
+        this.limit = Math.ceil(approach.lifetime * HZ);
         this.start = poseAt(model, pose, this.original);
         this.rest = basis(this.start).transpose();
         this.points = this.start.map(p => p.clone());
-        const points = this.start;
         const ground = pose.y;
-        this.simulation = points.map(p => p.clone());
+        const points = this.simulation = this.start.map(p => p.clone());
         this.lengths = rules.map(({ a, b }) => points[a]!.distanceTo(points[b]!));
-        this.previous = points.map(p => p.clone());
+        this.previous = this.start.map(p => p.clone());
+        this.carry(approach);
         const prev = this.previous;
         const impulse = 0.68 + force * (0.77 + 0.97 * hash(id, 437));
         const drift = 1.13 * (hash(id, 36) - 0.5);
         const c = Math.cos(impact + drift);
         const s = Math.sin(impact + drift);
         const spin = 3.61 * (hash(id, 458) - 0.5);
-        const dx = vx * 0.38;
-        const dz = vz * 0.38;
         const lift = 0.136 + force * 0.73 * hash(id, 847);
-        const base = this.start[0]!;
+        const base = points[0]!;
         for (const [i, p] of points.entries()) {
             p.toArray(this.track, i * 3);
             const k = Math.max(0, Math.min(1, p.y - ground));
@@ -171,63 +210,185 @@ export class Fall {
             const splay = MOBILITY[i]! * 0.447;
             const sx = part * c - (p.z - base.z) * spin + (hash(id, i + 637) - 0.5) * splay;
             const sz = part * s + (p.x - base.x) * spin + (hash(id, i + 717) - 0.5) * splay;
-            prev[i]!.x -= (sx + dx) / HZ;
-            prev[i]!.z -= (sz + dz) / HZ;
+            prev[i]!.x -= sx / HZ;
+            prev[i]!.z -= sz / HZ;
             prev[i]!.y -= (lift + splay * (hash(id, i + 82) - 0.4)) / HZ;
         }
     }
 
+    private carry({ prior, span, delay }: Approach): void {
+        if (!prior) return;
+        const { simulation: points, previous, heights } = this;
+        const travel = delay / (1 + 18 * delay);
+        for (let i = 0; i < points.length; i++) {
+            const p = points[i]!;
+            const v = previous[i]!.sub(prior[i]!).multiplyScalar(1 / span);
+            v.multiplyScalar(1 / Math.sqrt(1 + v.lengthSq() / 121));
+            p.addScaledVector(v, travel);
+            this.floor[i] = groundAt(heights, p.x, p.z) + RADIUS[i]!;
+        }
+        if (delay > 0) this.constrain();
+        for (let i = 0; i < points.length; i++) {
+            const v = previous[i]!;
+            v.multiplyScalar(-0.47 / HZ).add(points[i]!);
+        }
+    }
+
+    private constrain(): void {
+        for (let k = 0; k < 5; k++) {
+            satisfy(this.simulation, this.lengths, this.offset);
+            for (let j = 0; j < this.simulation.length; j++) {
+                const p = this.simulation[j]!;
+                if (p.y < this.floor[j]!) p.y = this.floor[j]!;
+            }
+        }
+    }
+
+    private scrape(step: number, j: number, p: Vector3): void {
+        if (j !== 0 && j !== 7 && (j < 8 || j > 11) && j !== 14 && j !== 15) return;
+        const last = this.drag[j]!;
+        if (!last) {
+            this.drag[j] = step;
+            return;
+        }
+        const base = last * STRIDE + j * 3;
+        const x0 = this.track[base]!;
+        const z0 = this.track[base + 2]!;
+        const distance = Math.hypot(p.x - x0, p.z - z0);
+        const width = RADIUS[j]! * (j === 7 ? 2.94 : 1.84);
+        if (distance < width * 0.24) return;
+        this.drag[j] = step;
+        const pressure = Math.min(1, distance * HZ / (step - last) * 0.44 + 0.38);
+        this.scuffs.push({ time: step / HZ, x0, z0, x1: p.x, z1: p.z, width, pressure });
+    }
+
+    private collide(step: number, j: number, p: Vector3, q: Vector3, ground: number): void {
+        const { heights } = this;
+        const wet = ground - RADIUS[j]! < LEVEL.water && submerged(heights, p.x, p.z);
+        const deck = !wet && (onDeck(heights.bridges, p.x, p.z) ?? -1) >= 0;
+        const vx = (p.x - q.x) * HZ;
+        const vz = (p.z - q.z) * HZ;
+        const vy = this.impact[j]!;
+        const r = RADIUS[j]!;
+        const nx = (groundAt(heights, p.x - r, p.z) - groundAt(heights, p.x + r, p.z)) / (2 * r);
+        const nz = (groundAt(heights, p.x, p.z - r) - groundAt(heights, p.x, p.z + r)) / (2 * r);
+        const inv = 1 / Math.sqrt(1 + nx * nx + nz * nz);
+        const normal = Math.max(0, -(vx * nx + vy + vz * nz) * inv);
+        const tx = vx + nx * normal * inv;
+        const ty = vy + normal * inv;
+        const tz = vz + nz * normal * inv;
+        const tangent = Math.max(0.001, Math.hypot(tx, ty, tz));
+        const drag = deck ? 0.54 : this.snow ? 0.33 : 0.67;
+        const slide = wet ? 0.36 : Math.max(0, 0.953 - drag * normal / tangent);
+        const bounce = wet ? 0 : Math.max(0, normal - 0.55) * inv * 0.094;
+        p.y = Math.max(p.y, ground);
+        if (wet || deck) this.drag[j] = 0;
+        else this.scrape(step, j, p);
+        q.x = p.x - (tx * slide + nx * bounce) / HZ;
+        q.z = p.z - (tz * slide + nz * bounce) / HZ;
+        q.y = p.y - (ty * slide + bounce) / HZ;
+        if (!this.landed && (j === 0 || j === 1 || j === 7)) {
+            this.landed = step / HZ;
+            this.landing.copy(p);
+            this.velocity.set(tx, -normal, tz);
+        }
+    }
+
+    disturb(seconds: number, x: number, z: number, radius: number): void {
+        if (seconds < 0.035) return;
+        const origin = this.start[0]!;
+        const d2 = (x - origin.x) ** 2 + (z - origin.z) ** 2;
+        if (d2 > (radius + 3.1) ** 2) return;
+        const step = Math.ceil((seconds + 0.039 + 0.013 * Math.sqrt(d2)) * HZ);
+        if (step > this.limit || step <= this.computed) return;
+        let i = this.shocks.length;
+        while (i > this.cursor && this.shocks[i - 1]!.step > step) i--;
+        this.shocks.splice(i, 0, { step, x, z, radius });
+    }
+
+    private jolt({ x, z, radius }: Shock): void {
+        const center = this.simulation[0]!;
+        const d = Math.hypot(center.x - x, center.z - z);
+        if (d >= radius || submerged(this.heights, center.x, center.z)) return;
+        if (this.still >= 9) {
+            for (let j = 0; j < this.simulation.length; j++) this.previous[j]!.copy(this.simulation[j]!);
+        }
+        this.still = 0;
+        const turn = hash(this.id, 481) - 0.5;
+        for (let j = 0; j < this.simulation.length; j++) {
+            const p = this.simulation[j]!;
+            const q = this.previous[j]!;
+            const dx = p.x - x;
+            const dz = p.z - z;
+            const r = Math.hypot(dx, dz);
+            const scale = Math.max(0, 1 - r / radius) ** 2;
+            const mobility = 0.73 + 0.45 * MOBILITY[j]!;
+            const force = scale * mobility * (this.snow ? 1.08 : 1) / HZ;
+            const side = turn * (1.6 + MOBILITY[j]!);
+            const radial = 2.88 / Math.max(0.41, r);
+            q.x -= force * (radial * dx - side * (p.z - center.z));
+            q.z -= force * (radial * dz + side * (p.x - center.x));
+            q.y -= force * (1.52 + 1.46 * hash(this.id, 249 + j));
+        }
+    }
+
     private advance(until: number): void {
-        const { simulation: points, previous: prev, heights, floor, lengths, offset: delta } = this;
+        const { simulation: points, previous: prev, heights, floor, offset: delta } = this;
         while (this.computed < until) {
+            if (this.still >= 9 && (this.shocks[this.cursor]?.step ?? Infinity) > until) break;
             const step = ++this.computed;
+            if (step * STRIDE === this.track.length) {
+                const track = new Float32Array((this.limit + 1) * STRIDE);
+                track.set(this.track);
+                this.track = track;
+            }
+            while (this.shocks[this.cursor]?.step === step) this.jolt(this.shocks[this.cursor++]!);
+            if (this.still >= 9) {
+                this.track.copyWithin(step * STRIDE, (step - 1) * STRIDE, step * STRIDE);
+                continue;
+            }
             for (let j = 0; j < points.length; j++) {
                 const p = points[j]!;
                 const q = prev[j]!;
-                const wet = p.y < LEVEL.water;
+                const wet = p.y < LEVEL.water && submerged(heights, p.x, p.z);
                 delta.subVectors(p, q).multiplyScalar(wet ? 0.788 : 0.989);
+                this.impact[j] = delta.y * HZ - GRAVITY / HZ * (wet ? 0.38 : 1);
                 q.copy(p);
                 p.add(delta);
                 p.y -= GRAVITY / (HZ * HZ) * (wet ? 0.38 : 1);
                 floor[j] = groundAt(heights, p.x, p.z) + RADIUS[j]!;
             }
-            for (let k = 0; k < 5; k++) {
-                satisfy(points, lengths, delta);
-                for (let j = 0; j < points.length; j++) {
-                    const p = points[j]!;
-                    if (p.y < floor[j]!) p.y = floor[j]!;
-                }
-            }
+            this.constrain();
+            let stopped = this.landed > 0;
             for (let j = 0; j < points.length; j++) {
                 const p = points[j]!;
                 const q = prev[j]!;
                 const ground = groundAt(heights, p.x, p.z) + RADIUS[j]!;
-                if (p.y < ground + 0.002) {
-                    const speed = Math.max(0, q.y - p.y);
-                    const friction = 0.31 + 0.51 * Math.min(1, speed * HZ);
-                    p.y = Math.max(p.y, ground);
-                    q.x += friction * (p.x - q.x);
-                    q.z += friction * (p.z - q.z);
-                    q.y = p.y - 0.114 * speed;
-                    if (!this.landed && (j === 0 || j === 1 || j === 7)) {
-                        this.landed = step / HZ;
-                        this.landing.copy(p);
-                    }
-                }
-                p.toArray(this.track, step * STRIDE + j * 3);
+                if (p.y < ground + 0.002) this.collide(step, j, p, q, ground);
+                else this.drag[j] = 0;
+                const index = step * STRIDE + j * 3;
+                if (stopped && delta.fromArray(this.track, index - STRIDE).distanceToSquared(p) > 0.00067 ** 2) stopped = false;
+                p.toArray(this.track, index);
             }
+            this.still = stopped ? this.still + 1 : 0;
         }
     }
 
     sample(seconds: number, sink: number): void {
-        const t = Math.max(0, Math.min(STEPS, seconds * HZ));
-        const step = Math.min(STEPS - 1, Math.floor(t));
-        this.advance(step + 1);
+        const requested = Math.max(0, Math.min(this.limit, seconds * HZ));
+        this.advance(Math.min(this.limit, Math.floor(requested) + 1));
+        const t = Math.min(requested, this.computed);
+        const step = Math.min(this.computed - 1, Math.floor(t));
+        this.visibleScuffs = this.scuffs.length;
+        while (this.visibleScuffs && this.scuffs[this.visibleScuffs - 1]!.time > seconds) this.visibleScuffs--;
         const blend = t - step;
+        const approach = seconds < 0 && this.delay > 0
+            ? Math.min(1, -seconds / this.delay) / (1 + 18 * Math.max(0, seconds + this.delay)) : 0;
         const p = this.points;
         for (let i = 0; i < p.length; i++) {
             const at = step * STRIDE + i * 3;
             p[i]!.fromArray(this.track, at).lerp(this.offset.fromArray(this.track, at + STRIDE), blend);
+            if (approach) p[i]!.lerp(this.start[i]!, approach);
             p[i]!.y -= sink;
         }
         this.center.copy(p[0]!);
@@ -283,6 +444,11 @@ export class Fall {
         }
     }
 
+    centerAt(seconds: number, out: Vector3): void {
+        const step = Math.min(this.computed, Math.floor(seconds * HZ));
+        out.fromArray(this.track, step * STRIDE);
+    }
+
     nearSide(x: number, z: number, out: Vector3): void {
         let sum = 0;
         out.set(0, 0, 0);
@@ -301,13 +467,14 @@ export class Fall {
         for (let i = 0; i < 12; i++) {
             const p = this.points[i]!;
             const r = RADIUS[i]!;
-            const reach = r + (i < 8 ? 0.218 : 0.149);
+            const range = i < 8 ? 0.342 : 0.231;
+            const reach = r + range;
             const d2 = (x - p.x) ** 2 + (z - p.z) ** 2;
             if (d2 >= reach * reach) continue;
-            const w = Math.min(1, 1.44 * (1 - d2 / (reach * reach)));
-            height = Math.max(height, (p.y + r - base) * w * w * (3 - 2 * w));
+            const w = Math.min(1, (reach - Math.sqrt(d2)) / range);
+            height = Math.max(height, Math.min(0.314, p.y + r - base) * w * w * (3 - 2 * w));
         }
-        return base + Math.min(0.314, height) * this.contact;
+        return base + height * this.contact;
     }
 
     write(matrices: Float32Array, at: number, piece: Piece): void {

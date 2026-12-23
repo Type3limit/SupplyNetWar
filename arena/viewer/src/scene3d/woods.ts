@@ -23,6 +23,11 @@ function litter(mask: Uint8Array, width: number, x: number, z: number, scale: nu
     }
 }
 
+// 引擎里的树脚下铺落叶。
+export function forestFloor(trees: readonly { x: number; z: number }[], mask: Uint8Array, side: number): void {
+    for (const { x, z } of trees) litter(mask, side * 2, x * 2, z * 2, 1);
+}
+
 export function woodland(heights: Heights, surface: Surface): Planting[] {
     const { side, kinds } = heights;
     const { rural, rock, shore } = surface;
@@ -61,4 +66,35 @@ export function woodland(heights: Heights, surface: Surface): Planting[] {
         }
     }
     return trees;
+}
+
+// Why: 灌木只长在林缘、田埂、水边和岩壁脚下，把树和空地接起来；路面和村镇地块留空。
+export function undergrowth(heights: Heights, surface: Surface): Planting[] {
+    const { side, kinds } = heights;
+    const { rural, rock, shore } = surface;
+    const scrub: Planting[] = [];
+    const width = side * 2;
+    for (let at = 0; at < side * side * 2; at++) {
+        const k = at >> 1;
+        const i = k % side;
+        const j = (k - i) / side;
+        if (i < 1 || j < 1 || i >= side - 1 || j >= side - 1 || rural.reserved[k] === 1) continue;
+        const low = kinds[k] === GROUND.low;
+        if (!low && kinds[k] !== GROUND.rock) continue;
+        const x = i + hash(at, 613);
+        const z = j + hash(at, 427);
+        const m = 4 * (Math.floor(2 * x) + Math.floor(2 * z) * width);
+        if (surface.distanceToRoad(x, z) < 1.37 || rural.mask[m + 1]! > 52) continue;
+        const shade = rural.mask[m]! / 255;
+        const hedge = Math.max(rural.mask[m - 7]!, rural.mask[m + 9]!, rural.mask[m - 8 * width + 1]!, rural.mask[m + 8 * width + 1]!) > 151;
+        const patch = Math.max(0, noise(x / 9 + 41, z / 8 - 23) + 0.5 * noise(x / 3.1, z / 3.4) - 0.16);
+        const cover = 0.014 + 0.21 * Math.min(shade, 0.7) + 0.42 * patch + (hedge ? 0.36 : 0) + (low ? (rock[k]! < 2.2 ? 0.19 : 0) : 0.11) + (shore[k]! < 2.6 ? 0.13 : 0);
+        if (hash(at, 751) > cover) continue;
+        const size = 0.52 + 0.61 * hash(at, 322);
+        const y = groundAt(heights, x, z) - 0.05 * size;
+        if (y < -0.18) continue;
+        scrub.push({ x, z, y, broad: true, tone: hash(at, 908), size, turn: hash(at, 265) * Math.PI * 2 });
+        surface.screening.add(x, z, size * 0.4, y + size, false);
+    }
+    return scrub;
 }

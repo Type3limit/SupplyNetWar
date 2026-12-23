@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
 import type { Fall } from "./ragdoll.js";
+import { ease } from "./motion.js";
 import { hash, groundAt, type Heights } from "./heights.js";
 
 export const shoulderWidth = (id: number): number => 0.921 + (id % 7) * 0.008;
@@ -12,6 +13,7 @@ export const LEG = (HIP - ANKLE) * 0.5;
 export const NECK = [0.046, 0.882, 0] as const;
 export const SHOULDER = [0.018, 0.793, 0] as const;
 const REACH = 2 * LEG;
+
 const STRIDE_HZ = 2.39;
 const TAU = 2 * Math.PI;
 
@@ -28,13 +30,28 @@ export function stepRate(id: number, rate: number): number {
     return rate * (0.95 + 0.103 * hash(id, 144));
 }
 
-export function phaseAt(id: number, seconds: number, rate: number): number {
-    return seconds * rate * TAU + (id % 65521) * 2.39996;
+function beat(id: number, step: number): number {
+    const bias = (hash(id, 717) - 0.5) * (step % 2 ? -0.054 : 0.054);
+    return step + bias + 0.074 * (hash(id, step + 1193) - 0.5);
 }
 
-function ease(t: number): number {
-    const u = Math.min(1, Math.max(t, 0));
-    return u * u * (3 - 2 * u);
+function offset(id: number): number {
+    return (id % 65521) * (2.39996 / Math.PI);
+}
+
+export function stepTime(id: number, step: number, rate: number): number {
+    return (beat(id, step) - offset(id)) / (2 * rate);
+}
+
+// 插值在每次承重时保持相同角速度，落脚时刻可直接由步数反查。
+export function phaseAt(id: number, seconds: number, rate: number): number {
+    const time = seconds * rate * 2 + offset(id);
+    const near = Math.round(time);
+    const step = time < beat(id, near) ? near - 1 : near;
+    const start = beat(id, step);
+    const span = beat(id, step + 1) - start;
+    const t = (time - start) / span;
+    return Math.PI * (step + t + (span - 1) * t * (1 - t) * (1 - 2 * t));
 }
 
 export class Gesture {
@@ -57,6 +74,13 @@ export class Gesture {
     touch = 0;
     readonly target = new Vector3();
     guard = 0;
+    counter = 0;
+    urge = 0;
+    sweep = 0;
+    catchStep = 0;
+    catchSide = 0;
+    catchLift = 0;
+    catchForward = 0;
     reachSide = 0;
     signal = 0;
     clearance = 0;
@@ -68,8 +92,11 @@ export class Gesture {
     swing = 0;
     sprint = 0;
     wade = 0;
+    sweepWater = 0;
+    brush = 0;
+    part = 0;
     exhale = 0;
-    obstacle: Fall | null = null;
+    readonly obstacles: Fall[] = [];
     heights: Heights | null = null;
     ground = 0;
     centerX = 0;
@@ -83,7 +110,13 @@ export class Gesture {
         const x = this.centerX + distance * this.dx - side * 0.071 * this.dz;
         const z = this.centerZ + distance * this.dz + side * 0.071 * this.dx;
         const y = groundAt(this.heights, x, z);
-        return ((this.obstacle?.supportAt(x, z, y) ?? y) - this.ground) / this.rise;
+        return (this.support(x, z, y) - this.ground) / this.rise;
+    }
+
+    support(x: number, z: number, base: number): number {
+        let y = base;
+        for (const body of this.obstacles) y = Math.max(y, body.supportAt(x, z, base));
+        return y;
     }
     slope = 0;
     reach = 0;
@@ -93,6 +126,9 @@ export class Gesture {
     stance = 0;
     plantX = 0;
     plantZ = 0;
+    plantTurn = 0;
+    release = 0;
+    anklePitch = 0;
     leftPivot = 0;
     rightPivot = 0;
     leftLift = 0;
@@ -100,15 +136,17 @@ export class Gesture {
 
     update(id: number, time: number, gait: number, activity: number, startle: number): void {
         this.crouch = this.prone = this.wave = this.listen = this.check = this.reach = 0;
+        this.urge = this.sweep = 0;
+        this.counter = this.catchStep = this.catchSide = this.catchLift = this.catchForward = 0;
         this.guard = this.reachSide = this.signal = this.clearance = this.winded = 0;
-        this.swing = this.sprint = this.wade = this.touch = 0;
-        this.recover = this.adjust = this.pull = this.palmDown = 0;
+        this.swing = this.sprint = this.wade = this.sweepWater = this.touch = 0;
+        this.recover = this.adjust = this.pull = this.palmDown = this.brush = this.part = 0;
         this.heights = null;
-        this.obstacle = null;
+        this.obstacles.length = 0;
         this.slope = 0;
         this.step = 1;
         this.forward = 1;
-        this.lateral = this.stance = this.plantX = this.plantZ = 0;
+        this.lateral = this.stance = this.plantX = this.plantZ = this.plantTurn = this.release = this.anklePitch = 0;
         this.leftPivot = this.rightPivot = this.leftLift = this.rightLift = 0;
         this.lead = hash(id, 38) > 0.5 ? 1 : -1;
         const seed = hash(id, 752);
@@ -169,50 +207,100 @@ class Leg {
         foot.y = ANKLE + lift * (0.258 + 0.119 * w);
         foot.pitch = -lift * (1.02 + 0.62 * w);
         if (motion) {
-            const { crouch, prone, lead, step } = motion;
+            const { lead, step } = motion;
+            const rest = ease((0.95 - gait) / 0.45);
+            const crouch = motion.crouch * rest;
+            const prone = motion.prone * rest;
             const back = side !== lead;
             const heel = back ? crouch : 0;
             const kneelX = shift * motion.touch + (back ? -0.255 : 0.18);
             const travel = -stride * gait * step;
             foot.x = (foot.x + stride * gait) * step + travel * motion.forward * (0.53 + 0.47 * ease(motion.forward));
-            const lateral = side * travel * motion.lateral;
-            foot.z = side * Math.max(-0.044, Math.min(0.135, lateral));
-            const plant = Math.max(0, side * motion.stance) * (1 - crouch) * (1 - prone);
+            const lateral = Math.max(-0.044, Math.min(0.135, side * travel * motion.lateral));
+            const weight = motion.stance * (1 - crouch) * (1 - prone);
+            const plant = Math.max(0, side * weight);
+            // 双脚靠拢时把横向修正分给未承重的一侧。
+            const gap = weight * motion.plantZ + (2 - Math.abs(weight)) * lateral;
+            foot.z = side * lateral * (1 - plant) + plant * motion.plantZ - (side - weight) * Math.min(0, gap) * 0.5;
             const offset = motion.plantX - foot.x;
-            foot.x += plant * offset / Math.sqrt(1 + 121 * offset * offset * (1 - plant));
-            foot.z += (motion.plantZ - foot.z) * plant;
+            foot.x += plant * offset / Math.sqrt(1 + 48 * offset * offset * (1 - plant));
             foot.y += motion.clearance * fold * (0.072 - 0.039 * w);
             foot.x += (kneelX - foot.x) * crouch;
             foot.x += (shift - 0.397 + side * 0.031 - foot.x) * prone;
             foot.pitch += (-1.23 * heel - 0.42 * prone) + motion.slope * (1 - lift);
             foot.y += 0.065 * heel + 0.043 * prone;
+            const catchFoot = Math.max(0, side * motion.catchSide);
+            foot.x += 0.143 * motion.catchForward * catchFoot;
+            foot.z += side * 0.123 * motion.catchStep * catchFoot;
             const turn = side < 0 ? motion.leftPivot : motion.rightPivot;
-            const raise = side < 0 ? motion.leftLift : motion.rightLift;
-            const forward = Math.cos(turn);
-            const right = Math.sin(turn);
+            const raise = Math.max(side < 0 ? motion.leftLift : motion.rightLift, motion.catchLift * catchFoot);
             if (turn !== 0 || raise > 0) {
                 const z = 0.071 * side + foot.z;
                 const x = foot.x;
-                foot.x = x * forward - z * right;
-                foot.z = z * forward + x * right - 0.071 * side;
+                const c = Math.cos(turn);
+                const s = Math.sin(turn);
+                foot.x = x * c - z * s;
+                foot.z = z * c + x * s - 0.071 * side;
                 foot.pitch -= 0.24 * raise * (1 - heel);
-                foot.yaw = -turn;
             }
+            foot.yaw = -turn - plant * motion.plantTurn;
+            const release = plant * motion.release;
+            foot.pitch += plant * motion.anklePitch;
             if (motion.heights) {
-                const c = Math.cos(foot.pitch);
-                const s = Math.sin(foot.pitch);
-                const tz = right / 0.071;
-                const backEdge = ANKLE * s - 0.054 * c;
-                const toe = ANKLE * s + 0.123 * c;
-                const track = side + foot.z / 0.071;
-                const behind = motion.floor(foot.x + backEdge * forward, track + tz * backEdge) + 0.054 * s;
-                const ahead = motion.floor(foot.x + toe * forward, track + tz * toe) - 0.123 * s;
-                const bottom = Math.max(behind, ahead) + ANKLE * c;
+                let bottom = this.sole(motion, side);
+                const span = REACH * REACH - (foot.x - shift) ** 2 - foot.z * foot.z;
+                const short = 0.373 * gait - bottom - Math.sqrt(Math.max(0, span));
+                const retract = ease(short / 0.41);
+                if (retract > 0) {
+                    const scale = 1 - 0.72 * retract;
+                    foot.x *= scale;
+                    foot.z *= scale;
+                    bottom = this.sole(motion, side);
+                }
+                if (bottom > 0.41) bottom = this.foothold(motion, side, bottom, shift);
                 const free = Math.max(0, foot.y + (bottom - ANKLE) * (1 - lift) * (1 - heel - prone) - bottom);
-                foot.y = bottom + free * ease((gait + prone) * 5) + raise * (0.074 - 0.032 * heel);
+                foot.y = bottom + free * ease((gait + prone) * 5) + raise * (0.074 - 0.032 * heel) + 0.045 * release * release;
+                if (short > 0) {
+                    const drop = Math.sqrt(Math.max(0, REACH * REACH - (foot.x - shift) ** 2 - foot.z * foot.z));
+                    foot.y = Math.max(foot.y, 0.358 * gait - drop);
+                }
             }
         }
         return foot.y + Math.sqrt(Math.max(0, REACH * REACH - (foot.x - shift) ** 2 - foot.z * foot.z));
+    }
+
+    private foothold(motion: Gesture, side: number, height: number, shift: number): number {
+        const { foot } = this;
+        const x = foot.x;
+        const z = foot.z;
+        const track = side + z / 0.071;
+        const dx = motion.floor(x + 0.1065, track) - motion.floor(x - 0.1065, track);
+        const dz = motion.floor(x, track + 1.5) - motion.floor(x, track - 1.5);
+        const step = Math.min(0.31, (height - 0.41) * 0.64) / Math.max(0.13, Math.hypot(dx, dz));
+        foot.z = side * Math.min(0.22, Math.max(-0.057, side * (z - dz * step)));
+        const reach = Math.sqrt(0.39 ** 2 - foot.z ** 2);
+        foot.x = shift + Math.max(-reach, Math.min(reach, x - dx * step - shift));
+        const floor = this.sole(motion, side);
+        if (floor <= height) return floor;
+        foot.x = x;
+        foot.z = z;
+        return height;
+    }
+
+    private sole(motion: Gesture, side: number): number {
+        const { foot } = this;
+        const c = Math.cos(foot.pitch);
+        const s = Math.sin(foot.pitch);
+        const forward = Math.cos(foot.yaw);
+        const tz = -Math.sin(foot.yaw) / 0.071;
+        const heel = ANKLE * s - 0.054 * c;
+        const toe = ANKLE * s + 0.123 * c;
+        const mid = 0.035 * c + ANKLE * s;
+        const track = side + foot.z / 0.071;
+        const behind = motion.floor(foot.x + heel * forward, track + tz * heel) + 0.054 * s;
+        const ahead = motion.floor(foot.x + toe * forward, track + tz * toe) - 0.123 * s;
+        const sole = motion.floor(foot.x + mid * forward, track + tz * mid) - 0.035 * s;
+        return Math.max(behind, ahead, sole) + ANKLE * c;
     }
 
     solve(hip: number, shift: number): void {
@@ -290,13 +378,6 @@ class Arm {
         this.bend();
     }
 
-    touch(world: Matrix4, g: Gesture): void {
-        const goal = this.joint.copy(g.target).applyMatrix4(world.invert());
-        this.hand.lerp(goal, g.touch);
-        this.pole.lerp(this.joint.set(-0.35, 0.06, -1), g.touch);
-        this.bend();
-    }
-
     plant(world: Matrix4, target: Vector3, weight: number): void {
         const goal = this.joint.copy(target).applyMatrix4(world.invert());
         this.hand.lerp(goal, weight);
@@ -326,18 +407,28 @@ class Arm {
 
     private release(g: Gesture, x: number, y: number): void {
         const { hand, pole } = this;
-        const loose = Math.max(g.sprint, g.wade);
-        if (g.wave + g.listen + g.guard + g.check + g.winded + g.adjust + loose <= 0) return;
+        const loose = Math.max(g.sprint, g.wade, g.counter, g.brush);
+        if (g.wave + g.listen + g.guard + g.check + g.winded + g.adjust + g.urge + loose <= 0) return;
         const swing = g.swing;
         hand.lerp(this.joint.set(x + 0.052 - 0.226 * swing, y - 0.273 - 0.052 * swing + 0.074 * swing * swing, -0.196 - 0.032 * swing), g.sprint);
-        hand.lerp(this.joint.set(x + 0.15 - 0.079 * swing, y - 0.098 - 0.041 * swing, -0.468), g.wade);
+        if (g.wade > 0) {
+            const sweep = g.sweepWater;
+            hand.lerp(this.joint.set(x + 0.064 - 0.21 * sweep, y - 0.081 - 0.117 * sweep, -0.483 + 0.089 * sweep * sweep), g.wade);
+        }
+        if (g.brush > 0) {
+            const forward = 0.354 - 0.347 * g.part;
+            const reach = 0.213 + 0.208 * Math.sin(g.part * 2.05);
+            hand.lerp(this.joint.set(x + forward, y - 0.146 - 0.083 * g.part, -reach), g.brush);
+        }
         hand.lerp(this.joint.set(x + 0.106 + 0.18 * g.signal, y + 0.248 - 0.189 * g.signal, -0.254 - 0.101 * g.signal), g.wave);
         hand.lerp(this.joint.set(x + 0.018, y + 0.108, -0.125), g.listen);
         hand.lerp(this.joint.set(x + 0.123 - 0.047 * g.pull, y + 0.013 - 0.122 * g.pull, -0.102), g.adjust);
         hand.lerp(this.joint.set(x + 0.174, y - 0.312, -0.13), g.winded);
         hand.lerp(this.joint.set(x + 0.285, y - 0.257, -0.113 + g.reachSide * 0.143), g.check);
         hand.lerp(this.joint.set(x + 0.11, y + 0.178, -0.074), g.guard);
-        const lift = Math.min(1, g.listen + g.guard + g.wave);
+        hand.lerp(this.joint.set(x + 0.176 + 0.085 * g.catchForward, y + 0.04 - 0.165 * g.catchLift, -0.437), g.counter);
+        hand.lerp(this.joint.set(x - 0.077 + 0.289 * g.sweep, y + 0.201 - 0.364 * g.sweep, -0.401), g.urge);
+        const lift = Math.min(1, g.listen + g.guard + g.wave + g.urge * (1 - g.sweep));
         pole.set(0.075 + 0.96 * lift - loose * (1 - lift), -1 + 0.55 * lift + 0.41 * loose, -0.66 - 0.36 * lift - 0.24 * loose);
     }
 }
@@ -370,15 +461,23 @@ export class Stride {
         let height = base + 0.0085 * breath - (gesture?.brace ?? 0);
         height += (0.272 - height) * crouch;
         height += (0.151 - height) * prone;
-        let hip = Math.min(height + support, left, right);
+        const ceiling = Math.min(left, right);
+        const low = Math.min(0.44, height + support) + 0.38 * support;
+        const step = gesture?.obstacles.length ? Math.min(0.13, Math.max(0, low - ceiling)) * gait : 0;
+        if (step > 0) {
+            this.left.foot.y += Math.max(0, ceiling + step - left);
+            this.right.foot.y += Math.max(0, ceiling + step - right);
+        }
+        const minimum = Math.max(2 * this.left.foot.y - left, 2 * this.right.foot.y - right);
+        let hip = Math.min(Math.max(height + support, minimum), ceiling + step);
         this.left.solve(hip, shift);
         this.right.solve(hip, shift);
-        if (gesture?.heights && hip < 0.43) {
+        if (gesture?.heights && hip < 0.517) {
             const a = this.left.shin;
             const b = this.right.shin;
             const gap = Math.max(gesture.floor(a.x, -1 + a.z / 0.071) - a.y, gesture.floor(b.x, 1 + b.z / 0.071) - b.y) + 0.064;
             if (gap > 0.001) {
-                hip = Math.min(left, right, hip + Math.min(0.118, gap * 1.59));
+                hip = Math.min(ceiling + step, hip + ease((0.517 - hip) / 0.218) * Math.min(0.118, gap * 1.59));
                 this.left.solve(hip, shift);
                 this.right.solve(hip, shift);
             }
@@ -402,6 +501,11 @@ export class Stride {
         const hands = this.hands;
         hands.pitch = 0.16 * torso.pitch + (gesture?.lower ?? 0) + 0.029 * breath + gait * swing * 0.127;
         hands.pitch += (0.061 - hands.pitch) * prone;
+        if (gesture && gesture.touch > 0) {
+            const lift = (gesture.target.y - gesture.ground) / gesture.rise;
+            const limit = Math.min(0.38, Math.atan2(lift + 0.24 - sy, 0.48));
+            hands.pitch += Math.max(0, limit - hands.pitch) * gesture.touch;
+        }
         const clearance = ease((-hands.pitch + torso.pitch - 0.15) * 2.6);
         const pull = (gesture?.draw ?? 0) * (1 - clearance) - 0.042 * clearance + 0.014 * gait * cycle;
         const hc = Math.cos(hands.pitch);

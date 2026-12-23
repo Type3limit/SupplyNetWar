@@ -118,6 +118,12 @@ vec3 lensColor(vec3 center, float depth) {
     }
     return mix(center, sum / total, strength);
 }
+// Why: 烟的光线步进用逐像素抖动代替分层，3×3 均值正好抵消这种抖动图案，四次线性采样即可取全九个像素。
+vec4 fogAt(vec2 uv) {
+    vec2 texel = 1.0 / vec2(textureSize(clouds, 0));
+    return (4.0 * texture2D(clouds, uv - 0.5 * texel) + 2.0 * texture2D(clouds, uv + vec2(1.0, -0.5) * texel) +
+        2.0 * texture2D(clouds, uv + vec2(-0.5, 1.0) * texel) + texture2D(clouds, uv + texel)) / 9.0;
+}
 void main() {
     vec3 color = texture2D(image, vUv).rgb;
     vec2 st = vUv;
@@ -155,7 +161,7 @@ void main() {
     }
     color *= 1.0 - min(0.64, 1.54 * ao / (1.0 + dot(color, vec3(0.4))));
     if (hazy) {
-        vec4 fog = texture2D(clouds, st);
+        vec4 fog = fogAt(st);
         color = color * (1.0 - fog.a) + fog.rgb;
     }
     vec3 halo = texture2D(radiance, st).rgb;
@@ -167,14 +173,12 @@ void main() {
     #include <tonemapping_fragment>
     vec3 graded = gl_FragColor.rgb;
     float light = dot(graded, vec3(0.2126, 0.7152, 0.0722));
-    graded = mix(vec3(light), graded, 0.93);
-    graded *= mix(vec3(0.91, 0.995, 1.05), vec3(1.06, 1.01, 0.93), smoothstep(0.06, 0.45, light));
-    if (focus > 0.0) {
-        float sh = 1.0 - smoothstep(0.018, 0.22, light);
-        graded *= mix(vec3(1.028, 1.0, 0.969), vec3(0.929, 1.054, 1.123), sh);
-        graded = mix(graded, graded * graded * (3.0 - 2.0 * graded), 0.139);
-        graded += vec3(0.004, 0.007, 0.011) * sh;
-    }
+    graded = mix(vec3(light), graded, 0.97);
+    graded *= mix(vec3(0.91, 0.995, 1.05), vec3(1.04, 1.0, 0.95), smoothstep(0.06, 0.45, light));
+    float sh = 1.0 - smoothstep(0.018, 0.22, light);
+    graded *= mix(vec3(1.028, 1.0, 0.969), vec3(0.929, 1.054, 1.123), sh);
+    graded = mix(graded, graded * graded * (3.0 - 2.0 * graded), focus > 0.0 ? 0.139 : 0.26);
+    graded += vec3(0.004, 0.007, 0.011) * sh;
     gl_FragColor.rgb = max(vec3(0.0), graded * 1.025 - vec3(0.005, 0.003, 0.0));
     #include <colorspace_fragment>
     gl_FragColor.rgb += (noise - 0.5) * 0.005;
@@ -198,7 +202,7 @@ export class FrameQueue {
         const { gl, fence } = this;
         const interval = now - this.last;
         // Why: 同步播放偶尔连续补帧，过早启用 GPU 读回会阻塞主线程。
-        this.shortIntervals = this.last > 0 && interval < 6 ? this.shortIntervals + 1 : 0;
+        this.shortIntervals = this.last > 0 && interval < 1000 / 90 ? this.shortIntervals + 1 : 0;
         if (this.shortIntervals >= 3 || (now < this.rapidUntil && interval < 14)) this.rapidUntil = now + 1000;
         this.last = now;
         if (!fence) return;
@@ -228,6 +232,7 @@ export class Post {
     readonly air = new Aerosol();
     private readonly bloom = new Bloom(this.target.texture, this.air);
     private readonly size = new Vector2();
+    private readonly minimum = new Vector2(1, 1);
     private readonly ambient = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
     private readonly params = {
         image: { value: this.target.texture },
@@ -278,9 +283,10 @@ export class Post {
         hot.value[slot]!.set(dx / depth, dy / depth, radius / depth, depth);
     }
 
-    render(renderer: WebGLRenderer, world: Object3D, overlay: Object3D, camera: PerspectiveCamera, bloom: boolean, focus: number, sun: DirectionalLight, ground: GroundUniforms): void {
+    render(renderer: WebGLRenderer, world: Object3D, overlay: Object3D, camera: PerspectiveCamera, bloom: boolean, focus: number, sun: DirectionalLight, ground: GroundUniforms, scale: number): void {
         if (bloom) {
             renderer.getDrawingBufferSize(this.size);
+            if (scale < 1) this.size.multiplyScalar(scale).round().max(this.minimum);
             if (this.target.width !== this.size.x || this.target.height !== this.size.y) {
                 this.target.setSize(this.size.x, this.size.y);
                 this.bloom.resize(this.size.x, this.size.y);

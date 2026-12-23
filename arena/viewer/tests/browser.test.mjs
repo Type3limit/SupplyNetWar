@@ -35,7 +35,7 @@ const FRAME_INTERVAL = `new Promise((resolve) => {
 
 requireDist();
 const dir = tempDir("browser");
-const replay = recordMatch(dir, { players: ["t11_rusher", "t21_expander"], seed: 3, maxMinutes: 20 });
+const replay = recordMatch(dir, { players: ["t11_rusher", "t21_expander"], seed: 12, maxMinutes: 20 });
 annotate(replay, 25);
 const facts = replayFacts(replay);
 let server;
@@ -63,6 +63,21 @@ const press = async (code, key) => {
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", code, key });
 };
 
+// 跳到时间线的这个位置，等画面换好。
+async function jump(fraction) {
+    const timeline = await rect("#timeline");
+    await page.click(timeline.left + timeline.width * fraction, timeline.top + timeline.height - 10);
+    await page.waitFor("!window.snwPlayer.state().waiting", 10000, "跳转后的画面");
+    await nextFrames();
+}
+
+const PLANTS = ["needles", "blast", "puff", "flame"];
+const FACADES = ["coat", "steel", "concrete", "tiles", "plaster", "planks", "masonry", "thatch"];
+const GROUNDS = {
+    autumn: ["mud", "gravel", "cliff", "meadow", "heath", "turf", "litter"],
+    winter: ["mud", "gravel", "cliff", "tundra", "snow", "thaw", "slush"],
+};
+
 async function checkTerrain(tab, scanned) {
     const result = await tab.evaluate(`(() => {
         const canvas = document.querySelector("#stage canvas.renderer");
@@ -72,7 +87,9 @@ async function checkTerrain(tab, scanned) {
             .map(entry => new URL(entry.name).pathname.split("/").at(-1));
         return { mode: canvas.dataset.terrain, error: gl.getError(), lost: gl.isContextLost(), files: Array.from(new Set(files)).sort() };
     })()`);
-    const files = scanned ? ["Ground037", "Ground110", "Rock051"].flatMap(id => ["Color", "Displacement"].map(layer => id + "_1K-JPG_" + layer + ".jpg")) : [];
+    const winter = result.files.includes("twigs.avif");
+    const names = [...PLANTS, winter ? "twigs" : "leaves", ...(scanned ? [...GROUNDS[winter ? "winter" : "autumn"], "crags", ...FACADES] : [])];
+    const files = names.flatMap(name => [name + ".avif", name + "-relief.avif"]).sort();
     assert.deepEqual(result, { mode: scanned ? "scans" : "procedural", error: 0, lost: false, files });
 }
 
@@ -84,7 +101,8 @@ async function capture(name) {
     }
     const stage = await rect("#stage");
     const panel = await rect("#panel");
-    return { image: decodePng(png), region: { left: stage.left, top: stage.top, right: panel.left - 1, bottom: stage.bottom } };
+    const [bar, timeline] = [await rect("#bar"), await rect("#timeline")];
+    return { image: decodePng(png), region: { left: stage.left, top: bar.bottom, right: panel.width > 0 ? panel.left - 1 : stage.right, bottom: timeline.top } };
 }
 
 async function shoot(name) {
@@ -135,6 +153,7 @@ test("arena view 打开播放器，校验回放后按真实时间播放", async 
     measured.push(last);
     assertRate(rate, 20);
     assert.equal(last.waiting, false);
+    assert.equal(last.director.enabled, true, "直接播放时由导播带着看");
     assert.ok(last.fps >= MIN_FPS, `帧率 ${last.fps.toFixed(1)}`);
     t.diagnostic(`1 倍速：${rate.toFixed(2)} tick/s，${last.fps.toFixed(1)} fps，每帧主线程 ${last.drawMs.toFixed(2)} ms`);
     const scouted = await page.waitFor("window.snwPlayer.state().scout === 'done' && window.snwPlayer.state()", 60000, "预读完成");
@@ -263,13 +282,10 @@ test("切到队伍 1 的视野，显示时刻不变，迷雾压暗未探明的�
 });
 
 test("小地图移动镜头，点画面上单位所在的位置选中它，侧栏显示详情和脚本 memo", async () => {
-    const timeline = await rect("#timeline");
     let unit;
     const { engine, scene, decode, CODES } = await openMatch();
-    for (const fraction of [0.25, 0.2, 0.4, 0.5, 0.6]) {
-        await page.click(timeline.left + timeline.width * fraction, timeline.top + timeline.height - 10);
-        await page.waitFor("!window.snwPlayer.state().waiting", 10000, "跳转后的画面");
-        await nextFrames();
+    for (const fraction of [0.25, 0.2, 0.4, 0.5, 0.6, 0.3, 0.7, 0.15]) {
+        await jump(fraction);
         const units = await page.evaluate("window.snwPlayer.units()");
         const { time, perspective } = await state();
         assert.ok(engine.seek(Math.floor(time), perspective));
@@ -293,7 +309,9 @@ test("小地图移动镜头，点画面上单位所在的位置选中它，侧�
     await page.click(...(await screenOf(unit.x, unit.y)));
     await page.waitFor(`window.snwPlayer.state().selected === ${unit.id}`, 5000, `选中单位 ${unit.id}`);
     await page.waitFor(`document.querySelector('#selection').textContent.includes('#${unit.id}')`, 5000, "侧栏显示选中的单位");
+    await press("KeyB", "b");
     await page.waitFor("document.querySelector('#memos').textContent.includes('的计划')", 5000, "侧栏显示 memo");
+    await press("KeyB", "b");
     assert.ok(await page.evaluate("document.querySelector('#selection').textContent.includes('跟拍')"));
     assert.ok(await page.evaluate("document.querySelector('#selection').textContent.includes('碰撞半径')"));
     await shoot("05-selected");
@@ -336,12 +354,9 @@ test("选中单位后进入电影视角，缩放保持跟拍，拖动解除跟�
 test("补给图层和电网图层改变画面，按键 S、N 开关图层", async () => {
     await choose("#perspective", "0");
     await page.waitFor("window.snwPlayer.state().perspective === 0 && !window.snwPlayer.state().waiting", 10000, "全知视角的画面");
-    const timeline = await rect("#timeline");
     let cut;
     for (const fraction of [0.25, 0.2, 0.3, 0.15, 0.6, 0.7]) {
-        await page.click(timeline.left + timeline.width * fraction, timeline.top + timeline.height - 10);
-        await page.waitFor("!window.snwPlayer.state().waiting", 10000, "跳转后的画面");
-        await nextFrames();
+        await jump(fraction);
         cut = (await page.evaluate("window.snwPlayer.structures()")).find((structure) => structure.cut > 0);
         if (cut !== undefined) {
             break;
@@ -372,21 +387,25 @@ test("补给图层和电网图层改变画面，按键 S、N 开关图层", asyn
 
 test("鼠标停在建筑上显示名称、所属和作用，移开后消失", async () => {
     const names = { core: "核心", relay: "中继塔", extractor: "采集站", hubstation: "枢纽站", turret: "炮塔" };
-    const structures = await page.evaluate("window.snwPlayer.structures()");
-    const units = await page.evaluate("window.snwPlayer.units()");
     const stage = await rect("#stage");
-    const blocked = [await rect("#panel"), await rect("#minimap")];
+    const blocked = await Promise.all(["#panel", "#radar", "#bar", "footer", "#story", "#score"].map(rect));
     const inside = (x, y, box, margin) => x >= box.left - margin && x <= box.right + margin && y >= box.top - margin && y <= box.bottom + margin;
     let target;
-    for (const structure of structures) {
-        const [x, y] = await screenOf(structure.x, structure.y);
-        const clear =
-            units.every((unit) => Math.hypot(unit.x - structure.x, unit.y - structure.y) > structure.half + 4000) &&
-            structures.every((other) => other === structure || Math.hypot(other.x - structure.x, other.y - structure.y) > LONE_STRUCTURE_GAP);
-        if (structure.built && names[structure.kind] !== undefined && clear && inside(x, y, stage, -20) && blocked.every((box) => !inside(x, y, box, 20))) {
-            target = { ...structure, screen: [x, y] };
-            break;
+    for (const fraction of [undefined, 0.2, 0.3, 0.4, 0.15]) {
+        if (fraction !== undefined) await jump(fraction);
+        const structures = await page.evaluate("window.snwPlayer.structures()");
+        const units = await page.evaluate("window.snwPlayer.units()");
+        for (const structure of structures) {
+            const [x, y] = await screenOf(structure.x, structure.y);
+            const clear =
+                units.every((unit) => Math.hypot(unit.x - structure.x, unit.y - structure.y) > structure.half + 4000) &&
+                structures.every((other) => other === structure || Math.hypot(other.x - structure.x, other.y - structure.y) > LONE_STRUCTURE_GAP);
+            if (structure.built && names[structure.kind] !== undefined && clear && inside(x, y, stage, -20) && blocked.every((box) => !inside(x, y, box, 20))) {
+                target = { ...structure, screen: [x, y] };
+                break;
+            }
         }
+        if (target !== undefined) break;
     }
     assert.ok(target !== undefined, "画面里有附近没有单位的建筑");
     await page.move(...target.screen);
@@ -398,15 +417,19 @@ test("鼠标停在建筑上显示名称、所属和作用，移开后消失", as
     assert.match(role, /\d/, `作用写出规则里的数值：${role}`);
     assert.match(text, /生命 \d+ \/ \d+/);
     await shoot("09-tooltip");
-    await page.move(...(await center("#panel")));
+    await page.move(...(await center("#minimap")));
     await page.waitFor("document.querySelector('#tooltip').hidden", 5000, "悬停说明消失");
 });
 
-test("侧栏显示胜利点的预计时刻、收入和兵力曲线、事件流；点事件跳到事件前 5 秒并把镜头移到事件处", async () => {
+test("按 B 打开的侧栏显示胜利点的预计时刻、收入和兵力曲线、事件流；点事件跳到事件前 5 秒并把镜头移到事件处", async () => {
+    assert.equal((await rect("#panel")).width, 0);
+    await press("KeyB", "b");
+    await page.waitFor("!document.querySelector('#panel').hidden", 5000, "按 B 打开战况栏");
+    await nextFrames();
     const race = await page.evaluate("[...document.querySelectorAll('#teams .race')].map((node) => node.textContent)");
     assert.equal(race.length, 2);
     for (const line of race) {
-        assert.match(line, /^每秒 \+\d+ · (预计 \d\d:\d\d 到门槛|时限内达不到|没有在产的枢纽站|已到门槛)$/);
+        assert.match(line, /^每秒 \+\d+(?:\.\d{1,2})? · (预计 \d\d:\d\d 到门槛|时限内达不到|没有在产的枢纽站|已到门槛)$/);
     }
     const png = decodePng(await page.screenshot());
     for (const id of ["#income", "#army"]) {
@@ -472,6 +495,13 @@ test("打开导播后镜头移向热点，开着图层和导播 8 倍速播放�
     const from = [stage.left + stage.width * 0.4, stage.top + stage.height * 0.5];
     await page.drag(from, [from[0] + 60, from[1] + 40], 4);
     await page.waitFor("!window.snwPlayer.state().director.enabled && !document.querySelector('#director').classList.contains('active')", 5000, "拖动后导播关闭");
+    const { lens } = await state();
+    assert.ok(lens.elevation > 0.5, `接过镜头后保持导播的俯角 ${lens.elevation}`);
+    for (const cinematic of [true, false]) {
+        await press("KeyC", "c");
+        await page.waitFor(`window.snwPlayer.state().lens.cinematic === ${cinematic}`, 5000, "进出电影视角");
+    }
+    assert.deepEqual((await state()).lens, lens, "进出一次电影视角，俯角不变");
 });
 
 test("暂停后 3D 画面静止；按方向键跳走再跳回同一显示时刻，画面和跳走之前相同", async () => {
@@ -608,6 +638,98 @@ test("画质为自动时，CPU 降速到相邻两帧的间隔超过 20 毫秒，
     }
 });
 
+test("自动画质按屏幕自己的刷新间隔判断快慢", async () => {
+    const { Governor } = await import("../dist/scene3d/quality.js");
+    const play = (gap) => {
+        const governor = new Governor("auto");
+        let scale;
+        for (let now = 0, i = 0; now < 20000; now += gap(i), i += 1) {
+            governor.sample(now);
+            scale = governor.resolution(now, 1920 * 1080, true);
+        }
+        return { tier: governor.tier, scale };
+    };
+    for (const hertz of [50, 57, 60, 144]) assert.deepEqual(play((i) => 1000 / hertz + (i % 3) - 1), { tier: "high", scale: 1 }, `${hertz} Hz`);
+    const late = play((i) => i % 4 ? 1000 / 60 : 2000 / 60);
+    assert.ok(late.scale < 1, "每四帧慢一帧时降分辨率");
+    assert.equal(late.tier, "high");
+    const slow = play(() => 2000 / 60);
+    assert.ok(slow.scale < 1 || slow.tier === "low", "每帧都慢时一直降");
+    assert.equal(slow.tier, "low");
+});
+
+test("自动画质在暂停期间反复切换图层时保持三维分辨率", async () => {
+    const view = await openPage(browser, `${server.url}?renderer=three&quality=auto&paused=1&tick=300`, { width: 1920, height: 1080 });
+    try {
+        await view.waitFor("window.snwPlayer?.state().time === 300 && !snwPlayer.state().waiting && document.querySelector('#notice').hidden", 30000, "定位后暂停");
+        const button = await view.evaluate(`(() => {
+            const rect = document.querySelector("#layer-supply").getBoundingClientRect();
+            return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+        })()`);
+        await sleep(2100);
+        const initial = await view.evaluate("snwPlayer.state().layers.supply");
+        for (let i = 0; i < 28; i++) {
+            await view.click(...button);
+            await sleep(50);
+            const state = await view.evaluate("snwPlayer.state()");
+            assert.equal(state.time, 300);
+            assert.equal(state.layers.supply, i % 2 === 0 ? !initial : initial);
+            assert.equal(await view.evaluate("document.querySelector('#stage canvas.renderer').dataset.renderScale"), "1");
+        }
+        assert.deepEqual(view.problems, []);
+    } finally {
+        await view.close();
+    }
+});
+
+test("自动画质在大视口持续超时时降低三维分辨率，保持画布和拾取精度，小视口恢复原比例", async (t) => {
+    const view = await openPage(browser, `${server.url}?renderer=three&quality=auto`, { width: 1920, height: 1080 });
+    const sample = () => view.evaluate(`(() => {
+        const stage = document.querySelector("#stage");
+        const canvas = stage.querySelector("canvas.renderer");
+        const gl = canvas.getContext("webgl2");
+        const x = stage.clientWidth * 0.41, y = stage.clientHeight * 0.63;
+        const point = snwPlayer.ground(x, y);
+        const [sx, sy] = snwPlayer.screen(...point);
+        return {
+            scale: Number(canvas.dataset.renderScale), bloom: canvas.dataset.bloom, point,
+            stage: [stage.clientWidth, stage.clientHeight], pixels: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+            offset: Math.hypot(sx - x, sy - y), error: gl.getError()
+        };
+    })()`);
+    try {
+        await view.waitFor("window.snwPlayer?.state().time > 45 && !snwPlayer.state().waiting", 30000, "自动画质开始连续播放");
+        // 导播会换镜头，前后两次取样要看同一处地面。
+        await view.evaluate("document.querySelector('#director').click()");
+        const initial = await sample();
+        assert.equal(initial.scale, 1);
+        let result = initial;
+        for (const rate of THROTTLE_RATES) {
+            await view.send("Emulation.setCPUThrottlingRate", { rate });
+            await sleep(960);
+            result = await sample();
+            if (result.scale < 1) break;
+        }
+        await view.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+        t.diagnostic(`画布 ${result.pixels.join("×")}，内部比例 ${result.scale.toFixed(3)}，拾取偏差 ${result.offset.toFixed(3)} px`);
+        assert.ok(result.scale < 1 && result.scale ** 2 * result.pixels[0] * result.pixels[1] >= 1600 * 900 - 1);
+        assert.deepEqual(result.pixels, initial.stage);
+        assert.deepEqual(result.point, initial.point);
+        assert.equal(result.offset, initial.offset);
+        assert.equal(result.bloom, "on");
+        assert.equal(result.error, 0);
+        await view.send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
+        await view.waitFor("document.querySelector('#stage canvas.renderer').width === " + WIDTH + " && document.querySelector('#stage canvas.renderer').dataset.renderScale === '1'", 5000, "缩小后恢复原比例");
+        const resized = await sample();
+        assert.deepEqual(resized.pixels, resized.stage);
+        assert.equal(resized.error, 0);
+        assert.deepEqual(view.problems, []);
+    } finally {
+        await view.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+        await view.close();
+    }
+});
+
 test("地址里指定低档画质时，画布标记 data-quality=low、data-bloom=off，正常播放且没有页面错误", async () => {
     const low = await openPage(browser, `${server.url}?renderer=three&quality=low`, { width: WIDTH, height: HEIGHT });
     try {
@@ -621,7 +743,7 @@ test("地址里指定低档画质时，画布标记 data-quality=low、data-bloo
     }
 });
 
-test("指定电影视角后聚焦可见核心，正常播放并支持返回战术视角", async () => {
+test("指定电影视角后由导播运镜，画面上有比分和字幕，正常播放并支持返回战术视角", async () => {
     const movie = await openPage(browser, `${server.url}?cinema=1&quality=medium`, { width: WIDTH, height: HEIGHT });
     try {
         await movie.waitFor("window.snwPlayer && window.snwPlayer.state().time > 10", 30000, "开始播放");
@@ -629,10 +751,13 @@ test("指定电影视角后聚焦可见核心，正常播放并支持返回战�
         assert.ok(first.lens.cinematic);
         assert.equal(first.renderer, "three");
         assert.equal(await movie.evaluate("document.querySelector('#stage canvas.renderer').dataset.quality"), "medium");
-        assert.ok(await movie.evaluate("window.snwPlayer.structures().some(s => s.kind === 'core' && s.x === window.snwPlayer.state().camera.x && s.y === window.snwPlayer.state().camera.y)"));
+        assert.equal(first.director.enabled, true);
+        await movie.waitFor("window.snwPlayer.state().scout === 'done' && window.snwPlayer.state().director.following", 30000, "导播排好镜头表");
+        const text = await movie.evaluate("[document.querySelector('#caption'), document.querySelector('#score')].map(node => node.hidden || node.offsetHeight === 0 ? '' : node.textContent)");
+        assert.ok(text.every(line => line.includes("t11_rusher") || line.includes("t21_expander") || line.includes("全图")), JSON.stringify(text));
         await movie.send("Input.dispatchKeyEvent", { type: "keyDown", code: "KeyC", key: "c" });
         await movie.send("Input.dispatchKeyEvent", { type: "keyUp", code: "KeyC", key: "c" });
-        await movie.waitFor("!window.snwPlayer.state().lens.cinematic && window.snwPlayer.state().camera.span >= window.snwPlayer.state().extent", 5000, "恢复全图");
+        await movie.waitFor("!window.snwPlayer.state().lens.cinematic && window.snwPlayer.state().director.enabled", 5000, "回到战术视角，导播继续带着看");
         await checkTerrain(movie, true);
         assert.deepEqual(movie.problems, []);
     } finally {
@@ -643,7 +768,7 @@ test("指定电影视角后聚焦可见核心，正常播放并支持返回战�
 test("按链接指定的 tick 打开电影视角后保持暂停，退出时恢复战术视角", async () => {
     const hotspots = await page.evaluate("window.snwPlayer.hotspots()");
     const current = await state();
-    const target = hotspots.find(hit => hit.tick > 1000 && hit.tick < current.lastTick - 100);
+    const target = hotspots.find(hit => hit.kind === "fight" && hit.tick > 1000 && hit.tick < current.lastTick - 100);
     assert.ok(target);
     const shot = await openPage(browser, `${server.url}?tick=${target.tick}&paused=1&cinema=1`, { width: WIDTH, height: HEIGHT });
     try {
@@ -846,6 +971,8 @@ test("八人全图上空载车辆经过时，中部地形在高画质泛光下�
         const info = await overview.evaluate("window.snwPlayer.state()");
         assert.equal(info.error, null);
         assert.equal(info.extent, 512000);
+        const board = await overview.evaluate("(() => { const { left, right, bottom } = document.querySelector('#score').getBoundingClientRect(); return { left, right, bottom, caption: document.querySelector('#story').getBoundingClientRect().top }; })()");
+        assert.ok(board.left >= 0 && board.right <= 1280 && board.caption >= board.bottom, `八队的比分牌排在一行里，不压住字幕：${JSON.stringify(board)}`);
         assert.ok(info.camera.span >= info.extent);
         assert.equal(await overview.evaluate("document.querySelector('#stage canvas.renderer').dataset.bloom"), "on");
         const clip = { x: 400, y: 165, width: 480, height: 450, scale: 1 };
@@ -881,7 +1008,7 @@ test("缩小窗口再恢复时，战场、播放控件和时间线适配视口�
                 return { clipped, closed: document.querySelector("#panel").hidden, width: stage.clientWidth, height: stage.clientHeight, pixels: [gl.drawingBufferWidth, gl.drawingBufferHeight] };
             })()`);
             assert.equal(result.width, width);
-            assert.equal(result.closed, width <= 1060);
+            assert.equal(result.closed, true);
             assert.deepEqual(result.clipped, []);
             assert.deepEqual(result.pixels, [Math.floor(width * deviceScaleFactor), Math.floor(result.height * deviceScaleFactor)]);
             assert.equal(await view.evaluate("window.snwPlayer.state().time"), 250);
@@ -902,7 +1029,7 @@ test("同步播放偶尔补帧时跳过 GPU 栅栏，持续快速提交时限制
         const gl = renderer.getContext();
         const queue = new FrameQueue(renderer);
         try {
-            const fences = [100, 103, 107, 124, 127, 130, 134, 143, 1200].map(now => {
+            const fences = [100, 103, 107, 124, 127, 130, 134, 143, 1200, 1209, 1218, 1228, 1240, 2300].map(now => {
                 queue.begin(now);
                 renderer.clear();
                 queue.end();
@@ -914,7 +1041,7 @@ test("同步播放偶尔补帧时跳过 GPU 栅栏，持续快速提交时限制
             renderer.dispose();
         }
     })()`);
-    assert.deepEqual(result, { fences: [false, false, false, false, false, false, true, true, false], error: 0, lost: false });
+    assert.deepEqual(result, { fences: [false, false, false, false, false, false, true, true, false, false, false, true, true, false], error: 0, lost: false });
 });
 
 test("全程没有页面错误，稳定播放时帧率不低于下限", () => {

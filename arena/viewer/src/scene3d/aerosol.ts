@@ -1,4 +1,5 @@
-import { HalfFloatType, Scene, Vector2, WebGLRenderTarget, type DepthTexture, type PerspectiveCamera, type WebGLRenderer } from "three";
+import { Color, HalfFloatType, Scene, Vector2, WebGLRenderTarget, type DepthTexture, type PerspectiveCamera, type WebGLRenderer } from "three";
+import { SUN } from "./ground.js";
 
 export const SOFT_DEPTH = `
 uniform sampler2D solidDepth;
@@ -32,6 +33,7 @@ export class Aerosol extends Scene {
         fogClip: { value: new Vector2() },
         soft: { value: false },
     };
+    readonly daylight = { sunWorld: { value: SUN }, sunTone: { value: new Color() }, skyTone: { value: new Color() } };
     readonly hazy = { value: false };
 
     // Why: 浓烟多层重叠，软边只需一次采样，静态场景保留原分辨率和 4 倍多重采样。

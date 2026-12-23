@@ -47,23 +47,31 @@ function crystalGeometry(): BufferGeometry {
     return cluster.build();
 }
 
+// Why: 晶体里的裂隙和絮状杂质沿折射方向错位取样，看上去在表面以下；本身的颜色压得很暗，亮处来自棱面反射的天空、地面和透过来的阳光，不是一块发光的色块。
 const MINERAL_SURFACE = `
 #include <color_fragment>
-vec2 cut = vec2(vGround.x * 0.39 + vGround.y * 0.25, vTip * 0.23 + vGround.x * 0.15 - vGround.y * 0.22);
-vec4 bands = texture2D(grainMap, cut);
-vec4 dust = texture2D(grainMap, cut * 3.17);
-float streak = abs(0.5 - (bands.r * 0.74 + dust.g * 0.26));
-float vein = (1.0 - smoothstep(0.005, 0.027, streak)) * smoothstep(0.39, 0.62, bands.g);
-float clear = smoothstep(0.3, 0.81, bands.b * 0.59 + dust.r * 0.41);
 float gem = step(1.6 * vColor.r, vColor.g);
-float tip = gem * smoothstep(0.13, 1.0, vTip + 0.24 * (bands.b - 0.5));
-float incidence = abs(dot(normalize(vNormal), normalize(vViewPosition)));
-float rim = pow(1.0 - min(incidence, 1.0), 3.0);
-diffuseColor.rgb *= 0.31 + 0.52 * bands.b + 0.68 * dust.b + 0.28 * clear;
-diffuseColor.rgb += vec3(0.13, 0.12, 0.097) * vein * (1.0 - gem);
-float transmit = tip * (0.12 + 0.37 * clear + 0.84 * vein + 0.29 * rim);
-totalEmissiveRadiance = vec3(0.029, 0.38, 0.426) * transmit + vec3(0.17, 0.28, 0.30) * gem * rim;
-totalEmissiveRadiance += vec3(0.093, 0.27, 0.39) * tip * tip * (0.39 + clear);
+vec3 spot = vec3(vGround.x, vAir.x, vGround.y);
+vec3 facet = inverseTransformDirection(normalize(vNormal), viewMatrix);
+vec3 gaze = normalize(spot - cameraPosition);
+vec3 inner = spot + refract(gaze, facet, 0.62) * 0.13;
+vec4 skin = texture2D(grainMap, (spot.xz + spot.y * vec2(0.6, -0.8)) * 0.83);
+vec4 core = texture2D(grainMap, (inner.xz + inner.y * vec2(0.6, -0.8)) * 0.51);
+vec4 flaw = texture2D(grainMap, (inner.xz * 0.6 + inner.y * vec2(-0.5, 0.9)) * 1.24);
+float tip = smoothstep(0.08, 1.05, vTip + 0.3 * (core.b - 0.5));
+float milky = (1.0 - smoothstep(0.05, 0.75, vTip + 0.6 * (core.g - 0.5))) * smoothstep(0.3, 0.62, core.r);
+float crack = (1.0 - smoothstep(0.006, 0.04, abs(flaw.r - 0.5))) * smoothstep(0.35, 0.65, flaw.g);
+vec3 body = mix(vec3(0.010, 0.050, 0.060), vec3(0.026, 0.120, 0.122), smoothstep(0.28, 0.72, core.b)) * (0.55 + 2.1 * vColor.g);
+body = mix(body, vec3(0.19, 0.235, 0.23), 0.6 * milky) + vec3(0.09, 0.15, 0.15) * crack;
+diffuseColor.rgb = mix(diffuseColor.rgb * (0.42 + 0.95 * skin.b), body, gem);
+float snowy = winter ? smoothstep(0.62, 0.98, facet.y + 1.5 * (skin.r - 0.52) + 0.5 * (skin.g - 0.5) - 0.12 * gem) : 0.0;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.545, 0.61) * (0.72 + 0.5 * skin.b), 0.9 * snowy);
+float bounce = reflect(gaze, facet).y;
+float fresnel = 0.05 + 0.95 * pow(1.0 - clamp(-dot(gaze, facet), 0.0, 1.0), 4.0);
+vec3 around = mix(winter ? vec3(0.34, 0.37, 0.42) : vec3(0.10, 0.092, 0.05), winter ? vec3(0.52, 0.64, 0.82) : vec3(0.46, 0.55, 0.68), smoothstep(-0.2, 0.5, bounce));
+float through = tip * (0.25 + 0.75 * core.g) * (0.42 + 0.58 * pow(max(dot(gaze, sunWorld), 0.0), 2.0));
+gem *= 1.0 - snowy;
+totalEmissiveRadiance = gem * (around * fresnel + vec3(0.016, 0.150, 0.158) * through);
 `;
 
 export interface Crystals {
@@ -105,14 +113,14 @@ export function crystalField(scene: Scene, heights: Heights, uniforms: GroundUni
             }
         }
     });
-    const material = new MeshPhongMaterial({ vertexColors: true, specular: 0x86c3c7, shininess: 77 });
+    const material = new MeshPhongMaterial({ vertexColors: true, specular: 0xbfd6d8, shininess: 120 });
     material.onBeforeCompile = shader => {
         groundShader(shader, uniforms, { decals: false, detail: false });
         shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying float vTip;")
             .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTip = position.y;");
         shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vTip;")
             .replace("#include <color_fragment>", MINERAL_SURFACE)
-            .replace("#include <specularmap_fragment>", "#include <specularmap_fragment>\nspecularStrength *= 0.068 + 0.39 * gem;");
+            .replace("#include <specularmap_fragment>", "#include <specularmap_fragment>\nspecularStrength *= 0.05 + 0.75 * gem;");
     };
     material.customProgramCacheKey = () => "snw-minerals";
     const mesh = new InstancedMesh(crystalGeometry(), material, Math.max(spots.length, 1));

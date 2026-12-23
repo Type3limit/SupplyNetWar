@@ -14,31 +14,42 @@ import {
     Vector3,
     WebGLRenderer,
     type Material,
-    type MeshLambertMaterial,
     type WebGLRenderTarget,
 } from "three";
 import { toScreen, toWorld, type Camera, type Lens } from "../camera.js";
-import { findIndex } from "../frame.js";
+import { courseAt, drives } from "../course.js";
+import { bit, findIndex } from "../frame.js";
 import { playerColor, type Rgb as Srgb } from "../palette.js";
 import { aimAngle, isLit, OUTAGE, powerOf, type Power } from "../power.js";
 import { Pulses } from "../pulses.js";
-import { eachRecent, pointVisible, unitRadius, visibleTo, supplyRadius, type Pick, type Renderer, type RendererOptions, type View } from "../renderer.js";
+import { airborneSeconds, eachRecent, pointVisible, unitRadius, visibleTo, supplyRadius, visibleUnit, type Pick, type Renderer, type RendererOptions, type View } from "../renderer.js";
+import { rankOf } from "../roles.js";
 import { objectiveAt, type Scene } from "../scene.js";
 import { CODES, type Frame } from "../schema.js";
 import { Actors, pose, type Attachment, type Pool, type Tints } from "../scene3d/actors.js";
-import { Decals, PRINT } from "../scene3d/decals.js";
-import { Vapor, wheelMarks } from "../scene3d/trails.js";
-import { landscape, OUTER_REACH } from "../scene3d/environment.js";
+import { Decals } from "../scene3d/decals.js";
+import { DUST, GroundEffects, POWDER, SPRAY, Vapor, dragMarks, wheelMarks } from "../scene3d/trails.js";
+import { landscape } from "../scene3d/environment.js";
 import { Sky, skyEnvironment, skyUniforms } from "../scene3d/sky.js";
 import { LandscapeTiles } from "../scene3d/tiles.js";
 import { Snowfall } from "../scene3d/snowfall.js";
-import { Surface } from "../scene3d/surface.js";
+import { seasonOf, Surface } from "../scene3d/surface.js";
 import { terrainMaterial } from "../scene3d/soil.js";
-import { crown, forest, OUTER_FOREST_REACH, type Forest } from "../scene3d/flora.js";
+import { Timber } from "../scene3d/timber.js";
+import { boulders, loadRocks, ramparts, type Rocks } from "../scene3d/cliffs.js";
+import { forest, loadFlora, OUTER_FOREST_REACH, type Flora, type Forest, type Stand } from "../scene3d/flora.js";
 import { hullMaterial } from "../scene3d/hull.js";
+import { homeKey } from "../scene3d/rural.js";
 import { settlements, tileSettlements } from "../scene3d/settlements.js";
-import { CROP_REACH } from "../scene3d/crops.js";
-import { bridges } from "../scene3d/bridges.js";
+import { CROP_REACH, cropGeometry } from "../scene3d/crops.js";
+import { BRIDGE_STEPS, bridgeModel, Bridges, bridgeSite, bridgeYaw } from "../scene3d/bridges.js";
+import { APPROACH, DECK, onDeck, ruleSpan, type Crossing } from "../scene3d/deck.js";
+import { Airspace, Flight, layer } from "../scene3d/flight.js";
+import { missile, PODS, ROTOR } from "../scene3d/gunship.js";
+import { DISH_SPEED, STACKS } from "../scene3d/landmarks.js";
+import { TRUNNION, TWIN } from "../scene3d/armor.js";
+import { CLOUD_SECONDS, Missiles, SHATTER_SECONDS, trajectory } from "../scene3d/missiles.js";
+import { Storm } from "../scene3d/storm.js";
 import { groundAt, heightsOf, LEVEL, submerged, type Heights } from "../scene3d/heights.js";
 import type { Rgb } from "../scene3d/kit.js";
 import { Labels, type Probe } from "../scene3d/labels.js";
@@ -47,8 +58,8 @@ import { Foundations } from "../scene3d/foundations.js";
 import { Machinery } from "../scene3d/machinery.js";
 import { Debris } from "../scene3d/debris.js";
 import { Crash } from "../scene3d/crash.js";
-import { Travel } from "../scene3d/motion.js";
-import { chassisScale, TIRE, TRACKS, stepLength, wheelRoll, wheelTravel } from "../scene3d/vehicles.js";
+import { ease, Pivot, Travel } from "../scene3d/motion.js";
+import { chassisScale, TIRE, TRACKS, stepLength, wheelRoll } from "../scene3d/vehicles.js";
 import { cadence, phaseAt, shoulderWidth, stature, stepRate, swayOf } from "../scene3d/stride.js";
 import { ARC_FLIGHT_TICKS, ARCS, collectReactions, killFlight, REST_TICKS, SHOT_FLIGHT_TICKS } from "../scene3d/impacts.js";
 import { Downed } from "../scene3d/downed.js";
@@ -56,21 +67,24 @@ import { Impulses, InfantryMotion } from "../scene3d/behavior.js";
 import { Collapse, fractured } from "../scene3d/ruins.js";
 import { Cinders } from "../scene3d/cinders.js";
 import { FireEffects, inFrame } from "../scene3d/fire.js";
+import { Gunnery, swivels, type Sight } from "../scene3d/gunnery.js";
 import { Combustion } from "../scene3d/combustion.js";
-import { loadScans, type Scans } from "../scene3d/scans.js";
+import { CRAG_SIZE, loadAtlas, loadFacades, loadScans, type Atlas, type Scans } from "../scene3d/scans.js";
+import { loadVolumes, type Volumes } from "../scene3d/volumes.js";
 import { fieldKit } from "../scene3d/infantry.js";
-import { closeModel, debrisModel, scaffoldModel, structureModel, unitModel, type Tint } from "../scene3d/models.js";
+import { closeModel, debrisModel, pennant, scaffoldModel, structureModel, unitModel, type Tint } from "../scene3d/models.js";
 import { FrameQueue, Post } from "../scene3d/post.js";
 import { Governor } from "../scene3d/quality.js";
 import { Ripples, Wakes } from "../scene3d/ripples.js";
 import { Ribbons } from "../scene3d/ribbons.js";
-import { Clearance, FOV_Y, hitGround, onPlane, place, rayThrough, toCanvas, type Placement, type Viewport } from "../scene3d/rig.js";
+import { Clearance, FOV_Y, hitGround, onPlane, place, rayThrough, sightPitch, toCanvas, type Placement, type Viewport } from "../scene3d/rig.js";
 import { BADGE, Badges, Flames, Glows, Puffs } from "../scene3d/sprites.js";
 import { Flashes } from "../scene3d/flashes.js";
 import { SUN, groundUniforms, gust, shadeGround, type GroundUniforms } from "../scene3d/ground.js";
-import { tuftGeometry } from "../scene3d/meadow.js";
+import { rushes, tuftGeometry } from "../scene3d/meadow.js";
 import { crystalField, updateCrystals, type Crystals } from "../scene3d/minerals.js";
-import { boulderGeometry, groundProps, hubProps, terrainMesh, waterMesh, type Hubs, type Props } from "../scene3d/terrain.js";
+import { pad, salvage } from "../scene3d/outworks.js";
+import { groundProps, hubBeams, terrainMesh, waterMesh, type Props } from "../scene3d/terrain.js";
 
 const STRUCTURE_CAPACITY = 256;
 const UNIT_CAPACITY = 1024;
@@ -86,6 +100,7 @@ const IMPACT_TICKS = 3;
 const WRECK_TICKS = 150;
 const SINK_FROM_TICKS = 120;
 const FIRE_TICKS = 22;
+const BLAST_SECONDS = 1.5;
 const BURN_TICKS = 80;
 const CRATER_TICKS = 150;
 const SHOCK_TICKS = 6;
@@ -97,11 +112,9 @@ const DEBRIS_TICKS = 54;
 const DEBRIS_CAPACITY = 512;
 const GRAVITY = 30;
 
-const TURRETED = new Set(["heavy", "siege"]);
-const RECOIL: Readonly<Record<string, number>> = { core: 0.35, turret: 0.3, battery: 0.5, heavy: 0.18, siege: 0.3 };
-const RECOIL_TICKS = 5;
-const AIM_HOLD_TICKS = 30;
-const AIM_RETURN_TICKS = 8;
+const REACTION_TICKS = 38;
+const DRIVE_PIXELS = 9;
+const CLOSE_PIXELS = 22;
 const LAMP_LUMINANCE = 1.04;
 const GLOW_GAIN = 2.4;
 const TRACER_GAIN = 2.2;
@@ -109,38 +122,63 @@ const CABLE_GLOW_GAIN = 1.58;
 
 const WHITE: Rgb = [1, 1, 1];
 const DARK_LAMP: Rgb = [0.03, 0.035, 0.04];
-const GHOST: Tints = { body: [0.42, 0.43, 0.45], team: [0.3, 0.31, 0.33], light: [0.03, 0.035, 0.04] };
-const SCAFFOLD: Tints = { body: [1, 1, 1], team: [1, 1, 1], light: [1, 1, 1] };
+const GHOST: Tints = { body: [0.42, 0.43, 0.45], team: [0.3, 0.31, 0.33], light: [0.03, 0.035, 0.04], burn: 0 };
+const SCAFFOLD: Tints = { body: [1, 1, 1], team: [1, 1, 1], light: [1, 1, 1], burn: 0 };
 const ENERGY: Srgb = [1, 0.84, 0.36];
 const WARNING: Srgb = [1, 0.55, 0.12];
 const DARKENED: Srgb = [0.5, 0.55, 0.7];
 const CABLE_OFF: Srgb = [0.36, 0.38, 0.42];
+const CABLE_BARE: Srgb = [0.1, 0.11, 0.13];
 const HUB_IDLE: Rgb = [0.3, 0.36, 0.44];
+const HUB_LAMP: Rgb = [1.05, 0.81, 0.47];
 const LIGHT_FIRE: Srgb = [1, 0.92, 0.55];
 const HEAVY_FIRE: Srgb = [1, 0.6, 0.25];
 const BLAST: Srgb = [1, 0.51, 0.12];
 const BLAST_CORE: Srgb = [1, 0.70, 0.28];
 const SMOKE: Srgb = [0.33, 0.305, 0.275];
 const SOOT: Srgb = [0.25, 0.24, 0.225];
-const SPRAY: Srgb = [0.82, 0.88, 0.9];
 const SHOCK: Rgb = [0.85, 0.8, 0.7];
 const FIRE_LIGHT: Rgb = [1, 0.55, 0.22];
 const MUZZLE_LIGHT: Rgb = [1, 0.8, 0.45];
 const WIND_X = 0.6;
 const WIND_Z = -0.8;
 const SPARK: Srgb = [1, 0.93, 0.75];
-const CHARRED: Tints = { body: [0.075, 0.07, 0.065], team: [0.11, 0.095, 0.085], light: [0.02, 0.02, 0.02] };
+const CHARRED: Tints = { body: [0.72, 0.68, 0.64], team: [0.34, 0.32, 0.3], light: [0.02, 0.02, 0.02], burn: 1 };
+const SPLINTERED: Tints = { body: [0.9, 0.86, 0.8], team: WHITE, light: [0.02, 0.02, 0.02], burn: 0.42 };
 const RUT: Rgb = [0.037, 0.025, 0.016];
-const POWDER: Srgb = [0.84, 0.877, 0.937];
 const HEADLIGHT: Rgb = [1.98, 1.55, 1.12];
 const CHIMNEY_SMOKE: Srgb = [0.62, 0.62, 0.6];
-const DUST: Srgb = [0.6, 0.53, 0.41];
 const DUST_SECONDS = 0.9;
 const DUST_PUFFS = 5;
 const UNIFORMS: readonly Rgb[] = [[1.06, 1, 0.89], [0.81, 0.91, 0.92], [1.22, 1.14, 1.03], [0.87, 0.81, 0.69], [1, 1.13, 1.17], [0.97, 0.97, 0.93]];
 const WINTER_COATS: readonly Rgb[] = [[1.01, 1.04, 1.16], [0.81, 0.91, 1.08], [1.21, 1.03, 0.84], [0.81, 0.79, 0.69], [1.27, 1.53, 1.87], [0.96, 1, 0.94]];
+const STEAM: Srgb = [0.84, 0.86, 0.88];
+const ROCKET_SMOKE: Srgb = [0.7, 0.69, 0.67];
+const BLADE: Srgb = [0.13, 0.13, 0.14];
+const DANGER: Rgb = [1, 0.09, 0.04];
+const GOLD: Srgb = [1, 0.78, 0.25];
+const PINNED: Srgb = [0.58, 0.76, 1];
+const PINCERED: Srgb = [1, 0.42, 0.2];
+// 发射井里升起来的导弹，尾部离地多高。
+const LAUNCH_LEVEL = 0.77;
+// 防空车一次点射：几发曳光弹、每发隔几秒、每秒飞几格、飞多远自毁、整套画面留多少 tick。
+const VOLLEY = { rounds: 4, gap: 0.1, pace: 170, reach: 58, ticks: 40 } as const;
+const ROCKET_TICKS = 24;
+const PLUNGE_TURNS = 2;
+const ROTOR_STOP_SECONDS = 2.6;
+const TREMOR_SECONDS = 1.6;
+// 认旗插在车尾或背上：离单位中心多远、多高、多大。
+const PENNANTS: Readonly<Record<string, readonly [number, number, number]>> = {
+    infantry: [-0.13, 0.62, 0.52],
+    raider: [-0.74, 0.52, 0.95],
+    scout: [-0.6, 0.6, 0.95],
+    truck: [-0.95, 0.9, 0.95],
+    heavy: [-0.72, 0.78, 1.1],
+    siege: [-0.92, 0.66, 1.1],
+    flak: [-0.78, 0.62, 1.05],
+};
 const GAIT_TICKS = 4;
-const DUSTY = new Set(["raider", "heavy", "siege", "truck", "pioneer"]);
+const DUSTY = new Set(["raider", "heavy", "siege", "truck", "pioneer", "flak"]);
 
 function toLinear(color: Srgb): Rgb {
     const channel = (value: number): number => (value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4));
@@ -196,6 +234,10 @@ function progressing(view: View, index: number): boolean {
     return previous === undefined || before < 0 || previous.progress[before]! < s.progress[index]!;
 }
 
+function facility(kind: string): boolean {
+    return kind === "power_plant" || kind === "radar_station";
+}
+
 function health(fraction: number): readonly [number, number, number, number] {
     return fraction > 0.5 ? [0.35, 0.85, 0.4, 0.95] : fraction > 0.25 ? [0.95, 0.75, 0.2, 0.95] : [0.95, 0.3, 0.25, 0.95];
 }
@@ -217,29 +259,43 @@ class ThreeRenderer implements Renderer {
     private queue: FrameQueue | undefined;
     private readonly camera = new PerspectiveCamera();
     private readonly probe = new PerspectiveCamera();
-    private readonly sun = new DirectionalLight(0xffd9a5, 5.76);
-    private readonly sky = new HemisphereLight(0xb6d6ff, 0x867460, 1.18);
+    private readonly sun = new DirectionalLight(0xffd8a6, 6.6);
+    private readonly sky = new HemisphereLight(0xa9cbff, 0x8a7355, 0.98);
     private readonly decals: Decals;
-    private dustColor = DUST;
+    private dustColor: Srgb = DUST;
     private readonly ripples = new Ripples(this.world);
     private readonly lines = new Ribbons(this.world, false, 3, 1, false);
     private readonly wakes = new Wakes(this.ripples, this.lines);
     private readonly cableGlow = new Ribbons(this.world, true, 4, CABLE_GLOW_GAIN, false);
     private readonly tracers = new Ribbons(this.world, true, 5, TRACER_GAIN, true);
     private readonly glows = new Glows(this.world, GLOW_GAIN);
-    private readonly puffs = new Puffs(this.post.air);
-    private readonly vapor = new Vapor(this.puffs);
-    private readonly flames = new Flames(this.post.air, FLAME_GAIN);
+    private readonly puffs: Puffs;
+    private readonly vapor: Vapor;
+    private readonly flames: Flames;
+    private readonly fires: Flames;
     private foundations: Foundations | undefined;
     private readonly combustion: Combustion;
     private readonly flashes = new Flashes(this.world, this.camera);
     private readonly cinders = new Cinders(this.world);
-    private readonly fire = new FireEffects(this.cinders, this.puffs, this.flames, this.glows, this.flashes);
+    private readonly fire: FireEffects;
+    private readonly missiles: Missiles;
+    private readonly flight = new Flight();
+    private readonly altitude = new Map<number, number>();
+    private hover = 0;
+    private readonly banner = pose();
+    private readonly trace = pose();
+    private readonly attitude = new Pivot();
+    private readonly launch = new Vector3();
+    private readonly target = new Vector3();
+    private readonly nose = new Vector3();
+    private readonly tail = new Vector3();
+    private readonly tip = new Vector3();
     private readonly badges = new Badges(this.overlay3d);
     private readonly palettes = new Map<number, Palette>();
     private readonly where = pose();
-    private readonly crowns = [crown(false, true), crown(true, true)] as const;
     private readonly infantry = new InfantryMotion();
+    private readonly palm = new Vector3();
+    private readonly groundEffects: GroundEffects;
     private readonly downed = new Downed();
     private readonly anchors: Attachment[] = [];
     private readonly attachment = new Map<number, Attachment>();
@@ -250,9 +306,11 @@ class ThreeRenderer implements Renderer {
     private readonly shard = pose();
     private readonly machinery = new Machinery();
     private readonly impulses = new Impulses();
-    private readonly tints: Tints = { body: WHITE, team: WHITE, light: DARK_LAMP };
+    private readonly tints: Tints = { body: WHITE, team: WHITE, light: DARK_LAMP, burn: 0 };
     private readonly hubAt = new Map<string, number>();
-    private readonly fired = new Map<number, { age: number; x: number; y: number }>();
+    private readonly gunnery = new Gunnery();
+    private readonly muzzles = new Map<number, Vector3>();
+    private readonly barrels: Vector3[] = [];
     private readonly pulsedLamp: [number, number, number] = [0, 0, 0];
     private renderer: WebGLRenderer | undefined;
     private scene: Scene | undefined;
@@ -260,22 +318,27 @@ class ThreeRenderer implements Renderer {
     private uniforms: GroundUniforms | undefined;
     private actors: Actors | undefined;
     private crystals: Crystals | undefined;
-    private hubs: Hubs | undefined;
+    private hubs: InstancedMesh | undefined;
     private scenery: Props | undefined;
     private skyDome: Sky | undefined;
     private snow: Snowfall | undefined;
-    private soils: { detailed: Material; simple: Material } | undefined;
+    private soils: { detailed: Material; crags: Material; simple: Material } | undefined;
+    private crags: Stand[] = [];
     private outer: Mesh | undefined;
     private trees: Forest | undefined;
+    private timber: Timber | undefined;
     private hulls: { detailed: Record<Tint, Material>; simple: Record<Tint, Material> } | undefined;
     private environment: WebGLRenderTarget | undefined;
     private terrain: Mesh | undefined;
     private surface: Surface | undefined;
+    private bridges: Bridges | undefined;
+    private airspace: Airspace | undefined;
+    private storm: Storm | undefined;
     private tiles: LandscapeTiles | undefined;
     private pulseTrack: Pulses | undefined;
     private placement: Placement | undefined;
     private clearance: Clearance | undefined;
-    private readonly optics: Lens = { cinematic: false, bearing: 0, elevation: 0 };
+    private readonly optics: Lens = { cinematic: false, bearing: 0, elevation: 0, rise: 0 };
     private last: View | undefined;
     private readonly drawn = { x: 0, y: 0, span: 0, supply: false, network: false };
     private readonly invalidate = (): void => { this.drawn.span = 0; };
@@ -285,11 +348,20 @@ class ThreeRenderer implements Renderer {
     private height = 1;
     private ratio = 1;
     private pixelScale = 1;
+    private renderScale = 0;
 
-    constructor(options: RendererOptions, private readonly scans: Scans | undefined) {
+    constructor(options: RendererOptions, private readonly scans: Scans | undefined, private readonly facades: Scans | undefined, private readonly outcrop: Atlas | undefined,
+        private readonly flora: Flora, private readonly rocks: Rocks, private readonly volumes: Volumes) {
         this.governor = new Governor(options.quality);
-        this.combustion = new Combustion(this.post.air, this.governor.settings.detail);
+        this.puffs = new Puffs(this.post.air, volumes.puff);
+        this.vapor = new Vapor(this.puffs);
+        this.flames = new Flames(this.post.air, volumes.blast, FLAME_GAIN, false);
+        this.fires = new Flames(this.post.air, volumes.flame, FLAME_GAIN, true);
+        this.combustion = new Combustion(this.post.air, volumes.blast);
+        this.fire = new FireEffects(this.cinders, this.puffs, this.flames, this.fires, this.glows, this.flashes);
+        this.missiles = new Missiles(this.puffs, this.flames, this.glows, this.flashes);
         this.decals = new Decals(this.governor.settings.decalSize);
+        this.groundEffects = new GroundEffects(this.decals, this.wakes, this.lines, this.puffs);
     }
 
     mount(host: HTMLElement, scene: Scene): void {
@@ -302,7 +374,6 @@ class ThreeRenderer implements Renderer {
         host.append(renderer.domElement, this.overlay);
         renderer.outputColorSpace = SRGBColorSpace;
         renderer.toneMapping = ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.02;
         renderer.shadowMap.type = PCFShadowMap;
         this.scene = scene;
         this.pulseTrack = new Pulses(scene);
@@ -313,66 +384,84 @@ class ThreeRenderer implements Renderer {
         this.foundations = new Foundations(scene.map.side);
         const uniforms = groundUniforms(scene.map.side, this.surface, this.foundations.map);
         this.uniforms = uniforms;
-        this.puffs.eddies.value = this.flames.eddies.value = uniforms.grainMap.value;
         uniforms.decalMap.value = this.decals.target.texture;
+        uniforms.bedMap.value = this.decals.pressure.bed;
+        uniforms.bendMap.value = this.decals.pressure.map;
+        uniforms.bendRect.value = this.decals.pressure.rect;
         renderer.domElement.dataset.season = this.surface.season;
+        renderer.toneMappingExposure = uniforms.winter.value ? 0.8 : 1.12;
         const sky = skyUniforms(SUN, uniforms.time, uniforms.winter.value);
         this.world.background = sky.skyHorizon.value;
         this.world.fog = new Fog(sky.skyHorizon.value, 100, 1000);
         if (uniforms.winter.value) {
-            this.sun.color.setHex(0xffeee1);
-            this.sun.intensity = 5.52;
-            this.sky.color.setHex(0xb4cbfa);
-            this.sky.groundColor.setHex(0x9eabba);
-            this.sky.intensity = 0.79;
+            this.sun.color.setHex(0xffe4c6);
+            this.sun.intensity = 6.4;
+            this.sky.color.setHex(0x86adff);
+            this.sky.groundColor.setHex(0x8a9bb8);
+            this.sky.intensity = 0.72;
             this.dustColor = POWDER;
             this.snow = new Snowfall(uniforms);
             this.world.add(this.snow.mesh);
         }
+        this.post.air.daylight.sunTone.value.copy(this.sun.color).multiplyScalar(this.sun.intensity / Math.PI);
+        this.post.air.daylight.skyTone.value.copy(this.sky.color).multiplyScalar(this.sky.intensity / Math.PI);
+        this.storm = new Storm(this.world, this.sun, this.sky, sky, this.post.air);
         this.skyDome = new Sky(sky);
         this.world.add(this.skyDome.mesh);
-        this.soils = { detailed: terrainMaterial(uniforms, false, this.scans), simple: terrainMaterial(uniforms, true, undefined) };
+        this.soils = {
+            detailed: terrainMaterial(uniforms, this.scans, undefined),
+            crags: terrainMaterial(uniforms, this.scans, this.outcrop),
+            simple: terrainMaterial(uniforms, undefined, undefined),
+        };
         this.terrain = terrainMesh(scene, heights, this.soils.detailed);
         this.outer = landscape(heights, this.soils.detailed);
         this.world.add(this.terrain, this.outer);
-        this.world.add(waterMesh(heights, uniforms, sky, OUTER_REACH));
-        for (const mesh of bridges(heights.bridges, uniforms)) this.world.add(mesh);
+        this.world.add(waterMesh(heights, this.surface, uniforms, sky));
+        this.bridges = new Bridges(this.world, uniforms, this.facades);
+        // 旧规则里没有桥，浅滩上的桥只是装饰，一直立着。
+        if (scene.rules.map.bridges === undefined) for (const span of heights.bridges) this.bridges.show(span, false);
         this.crystals = crystalField(scene, heights, uniforms);
         this.world.add(this.crystals.mesh);
-        this.scenery = groundProps(scene, heights, uniforms, this.soils.detailed, this.surface);
-        this.world.add(this.scenery.rocks, this.scenery.tufts, this.scenery.herbs, this.scenery.reeds, this.scenery.crops);
-        this.trees = forest(heights, uniforms, this.surface.trees);
-        this.world.add(this.trees.conifers, this.trees.broadleaves);
-        this.clearance = new Clearance(heights.side, OUTER_FOREST_REACH, [this.scenery.rocks]);
-        this.clearance.include(this.trees.conifers, heights);
-        this.clearance.include(this.trees.broadleaves, heights);
+        this.crags = boulders(this.rocks.crags, this.soils.crags, ramparts(heights, this.rocks.crags.length));
+        this.scenery = groundProps(scene, heights, uniforms, this.soils.detailed, this.surface, this.rocks.stones);
+        this.world.add(...this.crags.concat(this.scenery.rocks).map(stand => stand.mesh), this.scenery.tufts, this.scenery.herbs, this.scenery.reeds, this.scenery.crops);
+        this.trees = forest(heights, uniforms, this.flora, this.surface.trees, this.surface.scrub);
+        this.world.add(...this.trees.stands.map(stand => stand.mesh), ...this.trees.bushes);
+        if (scene.rules.structures.tree) this.timber = new Timber(this.world, this.trees, uniforms.winter.value, 1024);
+        this.clearance = new Clearance(heights.side, OUTER_FOREST_REACH, this.crags.concat(this.scenery.rocks).map(stand => stand.mesh));
+        for (const { mesh } of this.trees.stands) this.clearance.include(mesh, heights);
         this.tiles = new LandscapeTiles(this.terrain, this.outer);
-        const houses = settlements(heights, this.surface, uniforms);
+        const houses = settlements(heights, this.surface, uniforms, this.facades);
         for (const mesh of houses.values()) this.world.add(mesh);
         tileSettlements(this.tiles, houses);
-        this.tiles.add(this.scenery.rocks, 0, { geometry: boulderGeometry(0), minPixels: 28, range: 68 });
-        this.tiles.add(this.trees.conifers, 0, { geometry: this.crowns[0], minPixels: 24, range: 67 });
-        this.tiles.add(this.trees.broadleaves, 0, { geometry: this.crowns[1], minPixels: 24, range: 67 });
+        for (const { mesh, distant } of this.crags) this.tiles.add(mesh, 0, { geometry: distant, minPixels: 13, range: 118 });
+        for (const { mesh, distant } of this.scenery.rocks) this.tiles.add(mesh, 0, { geometry: distant, minPixels: 28, range: 68 });
+        for (const { mesh, distant } of this.trees.stands) this.tiles.add(mesh, 0, { geometry: distant, minPixels: 13, range: 118 });
+        for (const mesh of this.trees.bushes) this.tiles.add(mesh, 0, null);
         this.tiles.add(this.scenery.tufts, 108, { geometry: tuftGeometry(false), minPixels: 56, range: 52 });
         this.tiles.add(this.scenery.herbs, 47, null);
-        this.tiles.add(this.scenery.crops, CROP_REACH, null);
-        this.tiles.add(this.scenery.reeds, 92, null);
-        this.hubs = hubProps(scene, heights, uniforms);
-        shadeGround(this.hubs.platform.material as Material, uniforms, { decals: false, detail: true });
-        this.world.add(this.hubs.platform, this.hubs.beams);
+        this.tiles.add(this.scenery.crops, CROP_REACH, { geometry: cropGeometry(uniforms.winter.value, false), minPixels: 78, range: 18 });
+        this.tiles.add(this.scenery.reeds, 92, { geometry: rushes(false), minPixels: 61, range: 27 });
+        this.hubs = hubBeams(scene, heights, uniforms);
+        this.world.add(this.hubs);
         scene.map.hubs.forEach((hub, index) => this.hubAt.set(`${hub.x},${hub.y}`, index));
         this.sun.shadow.bias = -0.0004;
         this.world.add(this.sun, this.sun.target, this.sky);
         const glowing = new MeshBasicMaterial({ vertexColors: true });
         shadeGround(glowing, uniforms, { decals: false, detail: false });
-        const detailed = hullMaterial(uniforms, false);
-        const simple = hullMaterial(uniforms, true);
+        const detailed = hullMaterial(uniforms, this.facades, false);
+        const simple = hullMaterial(uniforms, undefined, true);
         this.hulls = { detailed: { body: detailed, team: detailed, light: glowing }, simple: { body: simple, team: simple, light: glowing } };
-        this.actors = new Actors(this.world, this.hulls.detailed, this.governor.settings.shadowMap > 0);
+        const actors = this.actors = new Actors(this.world, this.hulls.detailed, this.governor.settings.shadowMap > 0);
+        this.airspace = new Airspace(heights, (kind) => this.structurePool(actors, scene, kind).model.height);
         // 建筑切割只在场景初始化时进行，避免倒塌瞬间集中生成切面。
-        for (const kind of scene.structure_kinds) {
+        const guises = new Set([...this.surface.rural.homes.values()].map(({ x, z }) => this.guise("house", x, z)));
+        // 这局规则里没有的建筑和打不坏的中立设施都不会塌。
+        const { structures } = scene.rules;
+        const fragile = scene.structure_kinds.filter((kind) => structures[kind] !== undefined && !facility(kind));
+        for (const kind of new Set([...fragile, ...guises])) {
             const building = this.structurePool(this.actors, scene, kind);
-            this.actors.pool("ruin:" + kind, () => fractured(building.model), 12);
+            this.actors.pool("ruin:" + kind, () => fractured(kind === "bridge" ? bridgeModel(true) : building.model), 12);
         }
         this.environment = skyEnvironment(renderer, sky);
         this.world.environment = this.environment.texture;
@@ -420,15 +509,16 @@ class ThreeRenderer implements Renderer {
             this.crystals.mesh.castShadow = shadows;
         }
         if (this.scenery !== undefined && this.soils !== undefined) {
-            this.scenery.rocks.castShadow = shadows;
-            this.scenery.rocks.material = settings.detail ? this.soils.detailed : this.soils.simple;
+            for (const { mesh } of this.crags.concat(this.scenery.rocks)) mesh.castShadow = shadows;
+            for (const { mesh } of this.crags) mesh.material = settings.detail ? this.soils.crags : this.soils.simple;
+            for (const { mesh } of this.scenery.rocks) mesh.material = settings.detail ? this.soils.detailed : this.soils.simple;
             this.scenery.tufts.visible = settings.grass;
         }
         this.flashes.setEnabled(settings.detail);
-        this.cinders.resize(this.width * renderer.getPixelRatio(), this.height * renderer.getPixelRatio());
+        this.renderScale = 0;
         if (this.trees !== undefined) {
-            this.trees.conifers.castShadow = shadows;
-            this.trees.broadleaves.castShadow = shadows;
+            for (const mesh of [...this.trees.stands.map(stand => stand.mesh), ...this.trees.bushes]) mesh.castShadow = shadows;
+            for (const mesh of this.trees.bushes) mesh.visible = settings.grass;
         }
         this.decals.resize(settings.decalSize);
         renderer.domElement.dataset.quality = this.governor.tier;
@@ -461,6 +551,16 @@ class ThreeRenderer implements Renderer {
             this.palettes.set(owner, palette);
         }
         return palette;
+    }
+
+    // 民居有三种样子，都朝着村里的街（scene3d/rural.ts）；其余建筑只有一种。
+    private guise(kind: string, x: number, z: number): string {
+        const site = kind === "house" ? this.surface?.rural.homes.get(homeKey(x, z))?.site : undefined;
+        return site === undefined || site === "cottage" ? kind : `${kind}/${site}`;
+    }
+
+    private facing(kind: string, x: number, z: number): number {
+        return kind === "house" ? this.surface?.rural.homes.get(homeKey(x, z))?.yaw ?? 0 : 0;
     }
 
     private structurePool(actors: Actors, scene: Scene, kind: string): Pool {
@@ -549,6 +649,32 @@ class ThreeRenderer implements Renderer {
         return (cells * this.pixelScale) / Math.max(distance, 1e-3);
     }
 
+    // Why: 桥能炸能修（规则 5.5）。能走的桥面只算此刻立着的桥，单位、车辙和点选都按它取高度；桥塌了露出河水和两头的残桩。
+    private spans(view: View, scene: Scene, heights: Heights): void {
+        const { cell, bridges: sites } = scene.map;
+        const bridge = scene.structure_kinds.indexOf("bridge");
+        const { structures: s, ghosts: g } = view.next;
+        const standing: Crossing[] = [];
+        for (let i = 0; i < s.rows; i += 1) {
+            if (s.kind[i] !== bridge || (s.state[i]! & CODES.structure_state.built) === 0 || !visibleTo(s.seen[i]!, s.owner[i]!, scene, view.perspective)) continue;
+            standing.push(ruleSpan(s.x[i]! / cell, s.y[i]! / cell, s.deck[i]!));
+        }
+        for (let i = 0; i < g.rows; i += 1) {
+            if (g.kind[i] === bridge && g.built[i] !== 0) standing.push(ruleSpan(g.x[i]! / cell, g.y[i]! / cell, g.deck[i]!));
+        }
+        const lost = sites.map(({ x, y, deck }) => ruleSpan(x / cell, y / cell, deck)).filter((span) => !standing.some(({ x, z }) => x === span.x && z === span.z));
+        // Why: 哪里有桥在开局时就公开，还没探明的桥位按完好的画。
+        const known = ({ x, z }: Crossing): boolean => view.perspective === 0 || pointVisible(view, x * cell, z * cell)
+            || bit(view.explored, scene.map.words_per_row, Math.floor(x), Math.floor(z));
+        this.bridges!.begin();
+        for (const span of lost) {
+            if (known(span)) this.bridges!.show(span, true);
+            else standing.push(span);
+        }
+        for (const span of standing) this.bridges!.show(span, false);
+        heights.bridges = standing;
+    }
+
     private structures(view: View, scene: Scene, heights: Heights, actors: Actors, power: Power): void {
         const s = view.next.structures;
         const cell = scene.map.cell;
@@ -569,72 +695,117 @@ class ThreeRenderer implements Renderer {
             if (!actors.covers(x, z)) continue;
             const kind = scene.structure_kinds[s.kind[index]!] ?? "";
             const spec = scene.rules.structures[kind];
-            const pool = this.structurePool(actors, scene, kind);
             const state = s.state[index]!;
             const built = (state & CODES.structure_state.built) !== 0;
-            const lit = isLit(view, power, index);
-            const palette = this.paletteOf(scene, s.owner[index]!);
-            const y = groundAt(heights, x, z) - 0.04;
+            const bridge = kind === "bridge";
+            const step = Math.min(Math.floor(s.progress[index]! * BRIDGE_STEPS / 1000), BRIDGE_STEPS - 1);
+            const pool = bridge && !built ? actors.pool("bridge:" + step, () => bridgeSite(step), 8) : this.structurePool(actors, scene, this.guise(kind, x, z));
+            const neutral = facility(kind);
+            const lit = neutral ? s.holder[index] !== 0 : isLit(view, power, index);
+            const palette = this.paletteOf(scene, neutral ? s.holder[index]! : s.owner[index]!);
+            const y = bridge ? LEVEL.river : groundAt(heights, x, z) - 0.04;
             const size = (s.half[index]! * 2) / cell;
             where.x = x;
             where.y = y;
             where.z = z;
-            where.yaw = 0;
+            where.yaw = bridge ? bridgeYaw(s.deck[index]!) : this.facing(kind, x, z);
             where.width = 1;
-            where.rise = built ? 1 : 0.08 + 0.92 * (s.progress[index]! / 1000);
-            where.aim = -aimAngle(s, power, index);
+            where.rise = built || bridge ? 1 : 0.08 + 0.92 * (s.progress[index]! / 1000);
+            const id = s.id[index]!;
+            const armed = pool.model.muzzle !== undefined && built;
+            const visible = this.pixelsAt(x, y, z, size);
+            const bearing = aimAngle(s, power, index);
+            if (armed) this.gunnery.aim(view, id, kind, s.x[index]!, s.y[index]!, bearing, power);
+            where.aim = -(armed ? this.gunnery.turn : bearing);
+            where.raise = armed ? this.gunnery.raise : 0;
             const active = (state & CODES.structure_state.working) !== 0;
-            const landmark = kind === "tree" || kind === "house" || kind === "fort" || kind === "supply_station";
-            const site = kind !== "tree" && kind !== "house" && built && this.governor.settings.detail && this.pixelsAt(x, y, z, size) > 83
+            const landmark = kind === "tree" || kind === "house" || kind === "fort" || kind === "supply_station" || kind === "watchtower" || bridge;
+            const site = !landmark && built && this.governor.settings.detail && visible > 83
                 && inFrame(this.camera, x, y, z, 3.5 * size);
-            if (site || (built && (kind === "extractor" || kind === "hubstation"))) {
+            const silo = built && kind === "silo";
+            if (site || silo || (built && (kind === "extractor" || kind === "hubstation"))) {
                 this.machinery.update(view, index, kind, lit);
+                if (silo) this.arming(view, index);
                 where.machine = this.machinery;
             }
-            where.spin = where.machine?.spin ?? (active ? seconds * SPIN_PER_SECOND : 0);
-            where.kick = this.kick(s.id[index]!, kind);
+            where.spin = kind === "radar_station" ? seconds * DISH_SPEED + id : where.machine?.spin ?? (active ? seconds * SPIN_PER_SECOND : 0);
+            where.kick = armed ? this.gunnery.kick(id, kind) : 0;
             where.stride = 0;
             where.gait = 0;
             where.sway = 0;
             where.travel = 0;
             where.suspension = 0;
-            where.fill = spec?.charge_max === undefined ? 1 : Math.min(s.charge[index]! / Math.max(spec.charge_max, 1), 1);
+            where.fill = silo ? s.arm[index]! / 1000 : spec?.charge_max === undefined ? 1 : Math.min(s.charge[index]! / Math.max(spec.charge_max, 1), 1);
             tints.body = WHITE;
             tints.team = built && !lit && !landmark && kind !== "wall" ? palette.grey : palette.team;
-            tints.light = lit ? this.lampAt(palette.lamp, kind, s.id[index]!, seconds) : DARK_LAMP;
-            pool.add(where, tints);
+            tints.light = lit ? this.lampAt(palette.lamp, kind, id, seconds) : DARK_LAMP;
+            const tree = kind === "tree" && built && this.timber?.add(id, x, y, z, this.pixelsAt(x, y, z, 1), 1, 0, heights);
+            // 立着的桥在 spans 里画。
+            if (!tree && !(bridge && built)) pool.add(where, tints);
+            if (armed) this.aimed(pool, id);
             if (!landmark) this.foundations?.support(actors, heights, where, tints, kind, size);
             if (site) {
                 actors.pool("site:" + kind, () => siteModel(kind), 32).add(where, tints);
-                this.siteEffects(s.id[index]!, kind, x, y, z, seconds, active && lit);
+                this.siteEffects(id, kind, x, y, z, seconds, active && lit);
             }
             where.machine = null;
             const top = pool.model.height * where.rise;
             this.tops[index] = top;
-            if (built && this.governor.settings.detail && s.hp[index]! < 0.58 * s.hp_max[index]! && this.pixelsAt(x, y, z, size) > 25) {
-                const id = s.id[index]!;
-                const a = scatter(id, 193) * 6.283;
+            if (built && this.governor.settings.detail && s.hp[index]! < 0.58 * s.hp_max[index]! && visible > 25) {
+                const a = bridge ? (id % 2) * Math.PI - where.yaw : scatter(id, 193) * 6.283;
                 const dx = Math.cos(a) * size * 0.32;
                 const dz = Math.sin(a) * size * 0.32;
-                const lift = top * (0.31 + 0.19 * scatter(id, 190));
-                this.fire.damage(id, x + dx, y + lift, z + dz, Math.min(2.1, size * 0.31), lift, 1 - s.hp[index]! / (0.58 * s.hp_max[index]!), seconds);
+                const lift = bridge ? DECK - LEVEL.river + 0.1 : top * (0.31 + 0.19 * scatter(id, 190));
+                this.fire.damage(id, x + dx, y + lift, z + dz, bridge ? 1.1 : Math.min(2.1, size * 0.31), lift, 1 - s.hp[index]! / (0.58 * s.hp_max[index]!), seconds);
             }
+            if (kind === "power_plant" && lit) {
+                for (const [k, [dx, dy, dz]] of STACKS.entries()) this.steam(id * 3 + k, x + dx, y + dy, z + dz, dy, seconds);
+            }
+            if (kind === "relay" && lit) this.storm?.arcs(id, x, y + top, z, 1.5, this.cableGlow, this.glows);
             if (built && kind === "factory" && s.training[index] !== CODES.no_training) {
                 const unit = (spec?.size ?? 4) / 6;
-                this.chimney(s.id[index]!, x + 2.3 * unit, y + 3.8, z - 2.2 * unit, seconds);
+                this.chimney(id, x + 2.3 * unit, y + 3.8, z - 2.2 * unit, seconds);
             }
             if (!built) {
-                where.width = size;
-                where.rise = pool.model.height * 1.04;
-                where.fill = 1;
-                scaffold.add(where, SCAFFOLD);
+                if (!bridge) {
+                    where.width = size;
+                    where.rise = pool.model.height * 1.04;
+                    where.fill = 1;
+                    scaffold.add(where, SCAFFOLD);
+                }
                 if (progressing(view, index)) {
-                    this.sparks(s.id[index]!, x, y, z, size, top, view.time);
+                    this.sparks(id, x, y, z, size, top, view.time);
                 }
             }
-            if (kind === "tree" && s.hp[index] === s.hp_max[index] && s.id[index] !== view.selected) continue;
+            if (kind === "tree" && s.hp[index] === s.hp_max[index] && id !== view.selected) continue;
             if (!landmark) this.decals.foot(x, z, size * 0.82, true);
             if (!this.optics.cinematic) this.overhead(view, scene, index, x, y, z, size, top, palette);
+        }
+    }
+
+    // Why: 充能进度双方都看得见（规则 5.10）：充到三成时井盖滑开，过半后导弹升出井口；发射后井盖再开一会儿才合上，下一枚沉在井底。
+    private arming(view: View, index: number): void {
+        const s = view.next.structures;
+        const { strikes } = view.next;
+        const arm = s.arm[index]! / 1000;
+        let opening = ease((arm - 0.3) / 0.06);
+        for (let i = 0; i < strikes.rows; i += 1) {
+            if (strikes.from_x[i] !== s.x[index] || strikes.from_y[i] !== s.y[index]) continue;
+            opening = Math.max(opening, 1 - ease((airborneSeconds(view, i) - 3) / 1.6));
+        }
+        this.machinery.opening = opening;
+        this.machinery.lift = ease((arm - 0.5) / 0.5) - 0.5 * (1 - ease(arm / 0.3));
+    }
+
+    // 冷却塔口涌出的水汽，占领以后才有。
+    private steam(seed: number, x: number, y: number, z: number, lift: number, seconds: number): void {
+        for (let k = 0; k < 11; k += 1) {
+            const p = (seconds * 0.17 + k / 11 + 0.06 * scatter(seed, k)) % 1;
+            const turn = scatter(seed, k + 20) * 6.283 + p * 2;
+            const rise = 5.8 * p;
+            const carry = 3.4 * p * p;
+            this.puffs.add(x + 0.5 * Math.cos(turn) * (0.4 + p) + WIND_X * carry, y + rise, z + 0.5 * Math.sin(turn) * (0.4 + p) + WIND_Z * carry,
+                0.85 + 1.75 * p, STEAM, 0.62 * (1 - p) * Math.min(p * 7, 1), scatter(seed, k + 40), p * 1.4, 0, lift + rise);
         }
     }
 
@@ -702,14 +873,16 @@ class ThreeRenderer implements Renderer {
         const span = DUST_SECONDS * scene.ticksPerSecond;
         for (let k = 0; k < DUST_PUFFS; k += 1) {
             const p = (view.time / span + k / DUST_PUFFS + scatter(id, 70 + k)) % 1;
-            const units = view.frame(Math.round(view.time - p * span))?.units;
+            const tick = Math.round(view.time - p * span);
+            const units = view.frame(tick)?.units;
             const index = units === undefined ? -1 : findIndex(units.id, units.rows, id);
             if (units === undefined || index < 0 || (units.state[index]! & CODES.unit_state.moving) === 0 ||
                 !visibleTo(units.seen[index]!, units.owner[index]!, scene, view.perspective)) {
                 continue;
             }
-            const x = units.x[index]! / cell;
-            const z = units.y[index]! / cell;
+            const course = courseAt(view, tick)!;
+            const x = course.x[index]! / cell;
+            const z = course.y[index]! / cell;
             if (this.wet(heights, x, z)) {
                 continue;
             }
@@ -738,12 +911,26 @@ class ThreeRenderer implements Renderer {
             badges.add(x, y + top, z, 18, 18, lift + 16, 2.5, [0.94, 0.95, 0.97, 0.95], BADGE.ring, s.training_progress[index]! / 1000);
         }
         const kind = scene.structure_kinds[s.kind[index]!] ?? "";
+        if (s.arm[index]! > 0) {
+            const ready = s.arm[index]! >= 1000 ? 0.7 + 0.3 * Math.sin((view.time / scene.ticksPerSecond) * 9) : 0.95;
+            badges.add(x, y + top, z, 22, 22, lift + 18, 3, [1, 0.3, 0.18, ready], BADGE.ring, s.arm[index]! / 1000);
+        }
+        const claims = scene.rules.facilities;
+        if (claims && facility(kind)) {
+            const reach = claims.range / scene.map.cell + size / 2;
+            decals.ring(x, z, reach, Math.max(decals.pixel * 1.4, 0.12), palette.team, s.holder[index] === 0 ? 0.4 : 0.75, 1);
+            if (s.claim[index]! > 0) {
+                const { srgb, team } = this.paletteOf(scene, s.claimant[index]!);
+                decals.ring(x, z, reach, Math.max(decals.pixel * 3, 0.4), team, 1, s.claim[index]! / 1000);
+                badges.add(x, y + top, z, 22, 22, lift + 18, 3, [srgb[0], srgb[1], srgb[2], 1], BADGE.ring, s.claim[index]! / 1000);
+            }
+        }
         const owner = s.owner[index]!;
         const ownTeam = view.perspective === 0 || scene.teamOf.get(owner) === view.perspective;
         if ((state & CODES.structure_state.alert) !== 0 && ownTeam) {
             const reach = ((scene.rules.structures[kind]?.range ?? 0) + s.half[index]!) / scene.map.cell;
             const firing = (state & CODES.structure_state.fired) !== 0;
-            decals.ring(x, z, reach, Math.max(decals.pixel * 1.5, 0.12), palette.team, firing ? 0.75 : 0.45, 1);
+            decals.ring(x, z, reach, Math.max(decals.pixel * 1.2, 0.08), palette.team, firing ? 0.42 : 0.2, 1);
         }
         if (view.layers.network && s.cut[index]! > 0) {
             const beat = 0.65 + 0.3 * Math.sin((view.time / scene.ticksPerSecond) * Math.PI * 2);
@@ -761,25 +948,30 @@ class ThreeRenderer implements Renderer {
         const where = this.where;
         for (let index = 0; index < g.rows; index += 1) {
             const kind = scene.structure_kinds[g.kind[index]!] ?? "";
-            const pool = this.structurePool(actors, scene, kind);
-            const built = g.built[index] !== 0;
             where.x = g.x[index]! / cell;
             where.z = g.y[index]! / cell;
-            where.y = groundAt(heights, where.x, where.z) - 0.04;
-            where.yaw = 0;
+            const pool = this.structurePool(actors, scene, this.guise(kind, where.x, where.z));
+            const built = g.built[index] !== 0;
+            const bridge = kind === "bridge";
+            if (bridge && built) continue;
+            where.y = bridge ? LEVEL.river : groundAt(heights, where.x, where.z) - 0.04;
+            where.yaw = bridge ? bridgeYaw(g.deck[index]!) : this.facing(kind, where.x, where.z);
             where.width = 1;
             where.rise = built ? 1 : 0.35;
             where.aim = Math.PI / 2;
             where.spin = 0;
             where.kick = 0;
+            where.raise = 0;
             where.stride = 0;
             where.gait = 0;
             where.sway = 0;
             where.travel = 0;
             where.suspension = 0;
             where.fill = 1;
-            pool.add(where, GHOST);
-            if (kind !== "tree" && kind !== "house") this.foundations?.support(actors, heights, where, GHOST, kind, scene.rules.structures[kind]?.size ?? 4);
+            const tree = kind === "tree" && this.timber?.add(g.id[index]!, where.x, where.y, where.z,
+                this.pixelsAt(where.x, where.y, where.z, 1), 0.43, 0, heights);
+            if (!tree) pool.add(where, GHOST);
+            if (kind !== "tree" && kind !== "house" && !bridge) this.foundations?.support(actors, heights, where, GHOST, kind, scene.rules.structures[kind]?.size ?? 4);
             if (!built) {
                 where.width = (scene.rules.structures[kind]?.size ?? 4) * 1;
                 where.rise = pool.model.height * 1.04;
@@ -788,49 +980,56 @@ class ThreeRenderer implements Renderer {
         }
     }
 
-    // Why: 炮管开火后沿炮管方向后坐、再慢慢复位；坦克和攻城炮的炮塔转向最近一次开火的目标，停火一段时间后转回车头方向。都只由最近几个 tick 的开火记录和显示时刻算出（《引擎实现说明》8.9）。
-    private collectFired(view: View): void {
-        const fired = this.fired;
-        fired.clear();
+    private collectFired(view: View, scene: Scene, heights: Heights): void {
+        this.gunnery.collect(view, (frame, row) => this.sight(view, scene, heights, frame, row));
+        this.muzzles.clear();
         this.impulses.reset();
-        eachRecent(view, AIM_HOLD_TICKS + AIM_RETURN_TICKS, (frame, age) => {
-            if (this.governor.settings.detail) collectReactions(this.impulses, frame, view, age);
-            const shots = frame.shots;
-            for (let index = 0; index < shots.rows; index += 1) {
-                const shooter = shots.shooter[index]!;
-                const known = fired.get(shooter);
-                if (known === undefined || age < known.age) {
-                    fired.set(shooter, { age, x: shots.to_x[index]!, y: shots.to_y[index]! });
-                }
-            }
-        });
+        if (!this.governor.settings.detail) return;
+        eachRecent(view, REACTION_TICKS, (frame, age) => collectReactions(this.impulses, frame, view, age));
     }
 
-    private kick(id: number, kind: string): number {
-        const shot = this.fired.get(id);
-        const distance = RECOIL[kind];
-        if (shot === undefined || distance === undefined || shot.age < 0 || shot.age >= RECOIL_TICKS) {
-            return 0;
-        }
-        const back = 1 - shot.age / RECOIL_TICKS;
-        return distance * back * back;
+    // 防空车的这一发瞄着天上的哪里。
+    private sight(view: View, scene: Scene, heights: Heights, frame: Frame, row: number): Sight | undefined {
+        const { shots } = frame;
+        if (shots.class[row] === CODES.class.structure || scene.unit_kinds[shots.kind[row]!] !== "flak") return undefined;
+        const { cell } = scene.map;
+        const [x, z] = [shots.from_x[row]! / cell, shots.from_y[row]! / cell];
+        const at = this.missileAt(view, scene, heights, frame, shots.target[row]!)
+            ?? new Vector3(shots.to_x[row]! / cell, this.heightOf(view, scene, frame, shots.target[row]!) ?? 0, shots.to_y[row]! / cell);
+        return { x: at.x * cell, y: at.z * cell, lift: Math.atan2(at.y - groundAt(heights, x, z) - TRUNNION, Math.hypot(at.x - x, at.z - z)) };
     }
 
-    private turretAim(id: number, x: number, y: number, hull: number): number {
-        const shot = this.fired.get(id);
-        if (shot === undefined) {
-            return 0;
+    // 编号是 id 的导弹这一刻飞到了哪里，刚被打掉的按前一个 tick 算；id 不是导弹时没有。
+    private missileAt(view: View, scene: Scene, heights: Heights, frame: Frame, id: number): Vector3 | undefined {
+        const { strike } = scene.rules;
+        if (strike === undefined) return undefined;
+        const { cell } = scene.map;
+        for (const rows of [frame.strikes, view.frame(frame.tick - 1)?.strikes]) {
+            const row = rows === undefined ? -1 : rows.id.indexOf(id);
+            if (rows === undefined || row < 0) continue;
+            const from = new Vector3(rows.from_x[row]! / cell, 0, rows.from_y[row]! / cell);
+            const to = new Vector3(rows.x[row]! / cell, 0, rows.y[row]! / cell);
+            from.y = groundAt(heights, from.x, from.z) + LAUNCH_LEVEL;
+            to.y = groundAt(heights, to.x, to.z);
+            const at = new Vector3();
+            trajectory(at, from, to, 1 - rows.left_ms[row]! / strike.flight_ms);
+            return at;
         }
-        const hold = 1 - MathUtils.smoothstep(shot.age, AIM_HOLD_TICKS, AIM_HOLD_TICKS + AIM_RETURN_TICKS);
-        const offset = hull - Math.atan2(shot.y - y, shot.x - x);
-        return Math.atan2(Math.sin(offset), Math.cos(offset)) * hold;
+        return undefined;
+    }
+
+    // 记下刚画的这门炮的炮口，火光、弹道和炮口烟从这里出发。
+    private aimed(pool: Pool, id: number): void {
+        const at = this.barrels[this.muzzles.size] ??= new Vector3();
+        pool.muzzle(at);
+        this.muzzles.set(id, at);
     }
 
     // Why: 步伐和车轮只按单位最近几个 tick 的实际位移动：引擎的“移动中”标记在边走边开火时逐 tick 闪烁，按它摆腿会一顿一顿的。
     private gaitOf(view: View, id: number, x: number, z: number, speed: number): number {
         const before = view.frame(view.tick - GAIT_TICKS)?.units;
         const at = before === undefined ? -1 : findIndex(before.id, before.rows, id);
-        if (before === undefined || at < 0 || speed <= 0 || !visibleTo(before.seen[at]!, before.owner[at]!, view.scene, view.perspective)) return 0;
+        if (before === undefined || at < 0 || speed <= 0 || !visibleUnit(before, at, view.scene, view.perspective)) return 0;
         const delta = Math.hypot(before.x[at]! - x, before.y[at]! - z);
         const elapsed = (GAIT_TICKS - 1 + view.alpha) / view.scene.ticksPerSecond;
         return Math.min(delta / (speed * elapsed), 1);
@@ -842,6 +1041,61 @@ class ThreeRenderer implements Renderer {
         this.attachment.set(id, mark);
     }
 
+    private flies(scene: Scene, kind: string): boolean {
+        return scene.rules.units[kind]?.mobility === "air";
+    }
+
+    // Why: 直升机离地好几格，近景镜头照旧对着地面就只拍得到它的影子。画面正中有直升机时把焦点抬到它那么高。
+    private hovering(view: View, scene: Scene, heights: Heights): number {
+        const { cell } = scene.map;
+        const u = view.next.units;
+        let lift = 0;
+        for (let i = 0; i < u.rows; i += 1) {
+            if (!this.flies(scene, scene.unit_kinds[u.kind[i]!] ?? "") || !visibleUnit(u, i, scene, view.perspective)) continue;
+            const x = view.units.x[i]! / cell;
+            const z = view.units.y[i]! / cell;
+            const near = 1 - MathUtils.smoothstep(Math.hypot(x - view.camera.x / cell, z - view.camera.y / cell), 1, 4);
+            if (near > 0) lift = Math.max(lift, near * (this.airspace!.over(view, view.next, x, z) + layer(u.id[i]!) - groundAt(heights, x, z)));
+        }
+        return lift;
+    }
+
+    // 刚画的这架直升机的火箭巢在哪里，以及旋翼转动的残影。
+    private rotors(id: number, left: boolean, pixels: number): void {
+        const { x, y, z, yaw, spin, pivot } = this.where;
+        const { matrix } = pivot!;
+        const point = (out: Vector3, forward: number, up: number, side: number): Vector3 =>
+            out.set(x + forward * Math.cos(yaw) + side * Math.sin(yaw), y + up, z - forward * Math.sin(yaw) + side * Math.cos(yaw)).applyMatrix4(matrix);
+        const pod = point(this.barrels[this.muzzles.size] ??= new Vector3(), 0.32, 0.5, left ? -PODS : PODS);
+        this.muzzles.set(id, pod);
+        if (pixels < 14) return;
+        for (let k = 0; k < ROTOR.blades; k += 1) {
+            for (let j = 1; j <= 6; j += 1) {
+                const angle = spin + (k * Math.PI * 2) / ROTOR.blades - j * 0.115;
+                const c = Math.cos(angle);
+                const s = Math.sin(angle);
+                point(this.tip, ROTOR.reach * c, ROTOR.level, -ROTOR.reach * s);
+                point(this.tail, 0.26 * c, ROTOR.level, -0.26 * s);
+                this.lines.add(this.tail.x, this.tail.y, this.tail.z, this.tip.x, this.tip.y, this.tip.z, 0.15, 0, BLADE, 0.24 * (1 - j / 7));
+            }
+        }
+    }
+
+    // Why: 战果多的单位背着认旗（杠数是军衔），电影镜头里没有图标，靠它认出是哪几个老兵。
+    private pennant(actors: Actors, kind: string, rank: number, angle: number, tints: Tints): void {
+        const spot = PENNANTS[kind];
+        if (rank === 0 || spot === undefined) return;
+        const { banner, where } = this;
+        const [back, up, size] = spot;
+        banner.x = where.x + back * Math.cos(angle);
+        banner.z = where.z + back * Math.sin(angle);
+        banner.y = where.y + up;
+        banner.yaw = -angle + Math.PI;
+        banner.width = size;
+        banner.rise = size;
+        actors.pool(`pennant:${rank}`, () => pennant(rank), 64).add(banner, tints);
+    }
+
     private units(view: View, scene: Scene, heights: Heights, actors: Actors): void {
         const u = view.next.units;
         const cell = scene.map.cell;
@@ -851,72 +1105,94 @@ class ThreeRenderer implements Renderer {
         const tints = this.tints;
         const badges = this.badges;
         for (let index = 0; index < u.rows; index += 1) {
-            if (u.order[index] === CODES.order.sheltered || !visibleTo(u.seen[index]!, u.owner[index]!, scene, view.perspective)) {
+            if (!visibleUnit(u, index, scene, view.perspective)) {
                 continue;
             }
             const x = view.units.x[index]! / cell;
             const z = view.units.y[index]! / cell;
             if (!actors.covers(x, z)) continue;
+            const id = u.id[index]!;
             const kind = scene.unit_kinds[u.kind[index]!] ?? "";
             const ground = groundAt(heights, x, z);
-            const scale = this.pixelsAt(x, ground, z, 1);
+            const aloft = this.flies(scene, kind);
+            const level = aloft ? this.airspace!.over(view, view.next, x, z) + layer(id) : ground;
+            const scale = this.pixelsAt(x, level, z, 1);
             const detailed = this.governor.settings.detail;
-            const close = detailed && scale >= 24 && inFrame(this.camera, x, ground, z, 4.7);
+            const near = detailed && scale >= DRIVE_PIXELS && inFrame(this.camera, x, level, z, 4.7);
+            const close = near && scale >= CLOSE_PIXELS;
             const pool = close ? actors.pool("u:" + kind + "-detail", () => closeModel(kind, scene), 64) : this.unitPool(actors, scene, kind);
             const palette = this.paletteOf(scene, u.owner[index]!);
             const state = u.state[index]!;
-            const id = u.id[index]!;
             const soldier = kind === "infantry";
             const wheeled = kind === "truck" || kind === "raider" || kind === "scout";
             const speed = scene.rules.units[kind]?.speed ?? 0;
-            const drive = !soldier && close ? this.drive : null;
+            const drive = near && !aloft && drives(kind) ? this.drive : null;
             drive?.sample(view, index, speed, wheeled);
             const belt = TRACKS[kind];
             const size = wheeled ? chassisScale(scene, kind) : 1;
-            const radiusForTravel = wheeled ? TIRE[kind] * size : close && belt ? (5 * stepLength(belt)) / Math.PI : 0;
-            const travel = wheeled ? wheelRoll(view, index, radiusForTravel) : radiusForTravel ? wheelTravel(view, index, radiusForTravel) : 0;
+            const radiusForTravel = wheeled ? TIRE[kind] * size : near && belt ? (5 * stepLength(belt)) / Math.PI : 0;
+            const travel = radiusForTravel ? wheelRoll(view, index, radiusForTravel) : 0;
             const variant = id % UNIFORMS.length;
             const width = soldier ? shoulderWidth(id) : 1;
             const rate = soldier ? cadence(speed / cell, width) : 0;
             const motion = soldier && detailed && scale > 6 && (close || inFrame(this.camera, x, ground, z, 5.4)) ? this.infantry : null;
-            const shot = this.fired.get(id);
-            motion?.update(view, index, heights, this.impulses, (shot?.age ?? Infinity) / scene.ticksPerSecond, speed, rate);
+            motion?.update(view, index, heights, this.impulses, this.gunnery.since(id), speed, rate);
             const stride = motion?.stride ?? (soldier ? phaseAt(id, seconds, stepRate(id, rate)) : 0);
-            const angle = motion?.heading ?? drive?.heading ?? view.units.angle[index]!;
+            const course = motion?.heading ?? drive?.heading ?? view.units.angle[index]!;
             const gait = motion?.gait ?? drive?.gait ?? this.gaitOf(view, id, view.units.x[index]!, view.units.y[index]!, speed);
+            const armed = !soldier && pool.model.muzzle !== undefined;
+            if (armed) this.gunnery.aim(view, id, kind, view.units.x[index]!, view.units.y[index]!, course, null);
+            const bearing = armed ? this.gunnery.turn : course;
+            const angle = aloft ? bearing : course;
+            if (aloft) this.flight.place(view, index, this.airspace!, angle, speed);
             drive?.react(this.impulses, id, x, z);
+            if (armed) drive?.recoil(this.gunnery.since(id), bearing - angle, this.gunnery.jolt(kind));
             drive?.place(heights, kind, x, ground, z, -angle);
             const bob = drive?.bounce ?? 0;
             const cargoMax = scene.rules.units[kind]?.cargo ?? 0;
-            where.x = x;
-            where.y = ground + bob;
-            where.z = z;
+            const base = aloft ? this.flight.y : ground;
+            where.x = aloft ? this.flight.x : x;
+            where.y = base + bob;
+            where.z = aloft ? this.flight.z : z;
             where.yaw = -angle;
             where.width = width;
             where.rise = soldier ? stature(id) : 1;
-            where.aim = TURRETED.has(kind) ? this.turretAim(id, view.units.x[index]!, view.units.y[index]!, angle) : 0;
-            where.spin = kind === "scout" ? seconds * SPIN_PER_SECOND : 0;
-            where.kick = this.kick(id, kind);
+            where.aim = angle - bearing;
+            where.raise = armed ? this.gunnery.raise : 0;
+            where.spin = aloft ? seconds * ROTOR.speed + id : kind === "scout" || kind === "flak" ? seconds * SPIN_PER_SECOND : 0;
+            where.kick = armed ? this.gunnery.kick(id, kind) : 0;
             where.stride = stride;
             where.gait = gait;
             where.sway = soldier ? swayOf(id, seconds) : 0;
-            where.travel = travel;
+            where.travel = aloft ? seconds * ROTOR.tail : travel;
+            where.pivot = aloft ? this.flight.pivot : null;
             where.suspension = bob;
             where.drive = drive;
             where.fill = cargoMax > 0 ? Math.min(u.cargo[index]! / cargoMax, 1) : 1;
             where.gesture = motion?.gesture ?? null;
             tints.body = soldier ? (this.snow ? WINTER_COATS : UNIFORMS)[variant]! : WHITE;
             tints.team = palette.team;
-            tints.light = kind === "truck" || kind === "raider" ? HEADLIGHT : DARK_LAMP;
+            const blink = aloft && (seconds * 1.3 + scatter(id, 9)) % 1 < 0.16;
+            tints.light = kind === "truck" || kind === "raider" ? HEADLIGHT : blink ? palette.lamp : DARK_LAMP;
             pool.add(where, tints);
             if (motion) this.anchorPose(pool, id);
+            const rank = rankOf(u.kills[index]!);
+            if (aloft) {
+                this.altitude.set(id, base + 0.7);
+                this.rotors(id, Math.floor(u.fired_at[index]! / 30) % 2 === 0, scale);
+                where.pivot = null;
+            } else {
+                if (armed) this.aimed(pool, id);
+                if (detailed && scale > 12) this.pennant(actors, kind, rank, angle, tints);
+            }
             if (this.snow && close && scale > 52) {
                 if (motion) this.vapor.breath(pool, view, index, motion.gesture.exhale, gait);
                 if (wheeled) this.vapor.exhaust(view, heights, id, kind === "truck");
             }
-            if (close && soldier && variant < 5) {
+            if (close && motion && variant < 5) {
                 const radio = variant < 2;
-                actors.pool(radio ? "radio" : "bedroll", () => fieldKit(radio), 64).add(where, tints);
+                const kit = actors.pool(radio ? "radio" : "bedroll", () => fieldKit(radio), 64);
+                kit.carry(pool, motion.loadPose(radio), tints);
             }
             where.gesture = null;
             where.drive = null;
@@ -933,9 +1209,23 @@ class ThreeRenderer implements Renderer {
                 }
             }
             const radius = unitRadius(scene, u.kind[index]!) / cell;
-            if (!this.wet(heights, x, z)) this.decals.foot(x, z, radius * (kind === "infantry" ? 0.85 : 1.54), false);
-            const top = ground + pool.model.height;
-            const pixels = this.pixelsAt(x, ground, z, radius * 2);
+            if (close && !aloft) {
+                const pressure = this.decals.pressure;
+                pressure.sweep(view, heights, index, soldier ? 0.51 : radius * 1.16, angle);
+                if (motion && motion.gesture.brush > 0) {
+                    pool.palm(this.palm);
+                    pressure.brush(heights, this.palm, angle, motion.gesture.brush);
+                }
+            }
+            if (!aloft && !this.wet(heights, x, z)) this.decals.foot(x, z, radius * (kind === "infantry" ? 0.85 : 1.54), false);
+            const top = base + pool.model.height;
+            const pixels = this.pixelsAt(x, level, z, radius * 2);
+            if (!this.optics.cinematic) {
+                // Why: 俯视时步兵只有十几个像素高，脚下垫一圈队伍色才看得出是谁的人；拉近后造型已经看得清，圈就淡掉。
+                const strength = 1 - 0.8 * MathUtils.smoothstep(pixels, 24, 80);
+                this.decals.soft(x, z, radius * 1.7, palette.team, 0.34 * strength);
+                this.decals.ring(x, z, radius * 1.25, Math.max(this.decals.pixel * 1.4, 0.05), palette.team, 0.6 * strength, 1);
+            }
             let lift = 4;
             if (pixels < UNIT_MARKER_PIXELS) {
                 badges.add(x, top, z, 6, 6, 4, 1.2, [palette.srgb[0], palette.srgb[1], palette.srgb[2], 1], BADGE.disc, 1);
@@ -946,7 +1236,7 @@ class ThreeRenderer implements Renderer {
             if (close && !soldier && hp < 0.53 * hpMax) {
                 const lift = pool.model.height * 0.71;
                 const r = 0.53 * radius;
-                this.fire.damage(id, x - r * Math.cos(angle), ground + lift, z - r * Math.sin(angle), radius * 0.88, lift, 1 - hp / (0.53 * hpMax), seconds);
+                this.fire.damage(id, where.x - r * Math.cos(angle), base + lift, where.z - r * Math.sin(angle), radius * 0.88, base - ground + lift, 1 - hp / (0.53 * hpMax), seconds);
             }
             if (hp < hpMax && hpMax > 0) {
                 badges.add(x, top, z, 20, 4, lift, 0, health(hp / hpMax), BADGE.bar, hp / hpMax);
@@ -963,11 +1253,18 @@ class ThreeRenderer implements Renderer {
             } else if (rationsMax > 0 && rations < rationsMax) {
                 badges.add(x, top, z, 9, 9, lift + 5, 1.2, [0.95, 0.8, 0.3, 0.6], BADGE.ring, rations / rationsMax);
             }
+            if (pixels >= UNIT_MARKER_PIXELS) {
+                if (rank > 0) badges.add(x, top, z, 13, 5 + 4.4 * rank, lift + 17, 0, [GOLD[0], GOLD[1], GOLD[2], 1], BADGE.rank, rank);
+                if ((state & CODES.unit_state.flanked) !== 0) badges.add(x, top, z, 24, 9, lift + 17 + (rank > 0 ? 14 : 0), 0, [PINCERED[0], PINCERED[1], PINCERED[2], 1], BADGE.pincer, 1);
+                else if ((state & CODES.unit_state.suppressed) !== 0) badges.add(x, top, z, 12, 9, lift + 17 + (rank > 0 ? 14 : 0), 0, [PINNED[0], PINNED[1], PINNED[2], 1], BADGE.pinned, 1);
+            }
             if (!this.optics.cinematic && id === view.selected) {
                 this.decals.ring(x, z, radius, Math.max(this.decals.pixel * 2, 0.07), WHITE, 0.95, 1);
             }
+            if (aloft) continue;
+            if (close && detailed && ground < LEVEL.water) this.wakes.bow(view, index, heights, soldier ? 0.22 : radius);
             if (detailed && scale >= 24 && soldier) {
-                this.footfalls(view, heights, id, stride, motion?.rate ?? stepRate(id, rate), view.tick);
+                this.groundEffects.steps(view, heights, id, stride, motion?.rate ?? stepRate(id, rate), view.tick, this.snow !== undefined);
             } else if (close || this.wet(heights, x, z)) {
                 this.wakes.trail(view, heights, id, soldier ? 0.18 : radius, close);
             }
@@ -975,60 +1272,6 @@ class ThreeRenderer implements Renderer {
                 this.dust(view, scene, heights, id);
                 if (pixels > 9 && this.governor.settings.detail) wheelMarks(view, heights, this.decals, this.snow !== undefined, id, kind, x, z, view.time);
             }
-        }
-    }
-
-    private footfalls(view: View, heights: Heights, id: number, stride: number, rate: number, until: number): void {
-        const { cell } = view.scene.map;
-        const step = stride / Math.PI;
-        const last = Math.floor(step);
-        const duration = this.snow && this.decals.pixel < 0.072 ? 6.9 : 0.81;
-        const steps = Math.ceil(duration * 2 * rate);
-        let checked = until;
-        for (let k = last; k > last - steps; k--) {
-            const age = (step - k) / (2 * rate);
-            const time = view.time - age * view.scene.ticksPerSecond;
-            const tick = Math.ceil(time);
-            if (tick > until) continue;
-            if (view.perspective !== 0) {
-                for (let t = checked - 1; t > tick; t--) {
-                    const sample = view.frame(t)?.units;
-                    if (!sample) return;
-                    const at = findIndex(sample.id, sample.rows, id);
-                    if (at < 0 || !visibleTo(sample.seen[at]!, sample.owner[at]!, view.scene, view.perspective)) return;
-                }
-                checked = tick - 1;
-            }
-            const u = view.frame(tick)?.units;
-            const old = view.frame(tick - 1)?.units;
-            if (!u || !old) return;
-            const i = findIndex(u.id, u.rows, id);
-            const j = findIndex(old.id, old.rows, id);
-            if (i < 0 || j < 0 || !visibleTo(u.seen[i]!, u.owner[i]!, view.scene, view.perspective)
-                || !visibleTo(old.seen[j]!, old.owner[j]!, view.scene, view.perspective)) return;
-            const dx = (u.x[i]! - old.x[j]!) / cell;
-            const dz = (u.y[i]! - old.y[j]!) / cell;
-            const distance = Math.hypot(dx, dz);
-            if (distance < 0.086) continue;
-            const lean = (k % 2 ? -0.078 : 0.078) / distance;
-            const x = u.x[i]! / cell - dx * (tick - time) - dz * lean;
-            const z = u.y[i]! / cell - dz * (tick - time) + dx * lean;
-            const wet = this.wet(heights, x, z);
-            if (wet && age < 0.81) {
-                const hz = view.scene.ticksPerSecond;
-                this.wakes.contact(heights, x, z, dx * hz, dz * hz, 0.17, age, id + k, this.decals.pixel < 0.035);
-            }
-            if (!wet && age < duration && this.decals.pixel < 0.083) {
-                const scale = 0.081 / distance;
-                this.decals.imprint(x - dx * scale, z - dz * scale, x + dx * scale, z + dz * scale,
-                    0.095, PRINT.boot, (this.snow ? 0.81 : 0.42) * (1 - age / duration));
-            }
-            if (age > 0.34) continue;
-            const t = age / 0.34;
-            const h = (wet ? 0.106 : 0.032) + t * (wet ? 0.237 : 0.122);
-            const y = wet ? LEVEL.water : groundAt(heights, x, z);
-            const fade = Math.min(1, distance * 3.36) * (1 - t) * Math.min(1, t * 8);
-            this.puffs.add(x + age * 0.26, y + h, z - age * 0.34, 0.093 + 0.236 * t, wet ? SPRAY : this.dustColor, (wet ? 0.64 : 0.39) * fade, scatter(id, k), t, 0, h);
         }
     }
 
@@ -1059,7 +1302,23 @@ class ThreeRenderer implements Renderer {
     private layers(view: View, scene: Scene): void {
         const cell = scene.map.cell;
         const decals = this.decals;
-        const zone = objectiveAt(scene, view.time);
+        const zone = objectiveAt(scene, view.next);
+        const { occupations, wrecks } = view.next;
+        const t = scene.rules.tactics;
+        if (t) {
+            for (let i = 0; i < occupations.rows; i++) {
+                const player = scene.teams.find(team => team.id === occupations.team[i])?.members[0] ?? 0;
+                const color = this.paletteOf(scene, player).team;
+                decals.ring(occupations.x[i]! / cell, occupations.y[i]! / cell, t.occupy_radius / cell, 0.32, color, 1, occupations.held_ms[i]! / t.occupy_ms);
+            }
+            for (let i = 0; i < wrecks.rows; i++) {
+                const x = wrecks.x[i]! / cell, z = wrecks.y[i]! / cell;
+                const energy = wrecks.energy[i]! > 0;
+                const color = energy ? [1, 0.68, 0.12] as const : [0.22, 1, 0.54] as const;
+                decals.ring(x, z, 0.62, Math.max(decals.pixel * 1.2, 0.05), color, 0.3, 1);
+                if (wrecks.recovered_ms[i]) decals.ring(x, z, 0.9, 0.17, color, 1, wrecks.recovered_ms[i]! / t.recover_ms);
+            }
+        }
         if (zone) {
             decals.ring(zone.at.x / cell, zone.at.y / cell, zone.radius / cell, Math.max(decals.pixel * 2, 0.22), zone.active ? [1, 0.69, 0.21] : [0.38, 0.78, 1], 0.95, 1);
         }
@@ -1110,7 +1369,10 @@ class ThreeRenderer implements Renderer {
         const s = view.next.structures;
         const cell = scene.map.cell;
         const detailed = this.pixelScale / this.uniforms!.range.value > 9;
-        const wire = this.optics.cinematic ? 0.016 : view.layers.network ? 0.065 : 0.035;
+        // Why: 队伍色发光的线是给人看供电关系用的；打开电网图层才画亮，平时压暗，电影镜头里只是普通的黑色导线。
+        const network = view.layers.network;
+        const bare = this.optics.cinematic && !network;
+        const wire = this.optics.cinematic ? 0.016 : network ? 0.065 : 0.032;
         for (let index = 0; index < links.rows; index += 1) {
             const ax = links.ax[index]! / cell;
             const az = links.ay[index]! / cell;
@@ -1129,7 +1391,7 @@ class ThreeRenderer implements Renderer {
             const length = Math.hypot(bx - ax, bz - az);
             const sag = sagOf(length);
             const segments = detailed ? MathUtils.clamp(Math.round(length / 2), 4, 12) : 3;
-            const color = on ? this.paletteOf(scene, owner).srgb : CABLE_OFF;
+            const color = bare ? CABLE_BARE : on ? this.paletteOf(scene, owner).srgb : CABLE_OFF;
             let px = ax;
             let py = ay;
             let pz = az;
@@ -1138,10 +1400,8 @@ class ThreeRenderer implements Renderer {
                 const nx = ax + (bx - ax) * t;
                 const nz = az + (bz - az) * t;
                 const ny = ay + (by - ay) * t - sag * 4 * t * (1 - t);
-                this.lines.add(px, py, pz, nx, ny, nz, wire, on ? 1.12 : 0.85, color, this.optics.cinematic ? 0.54 : on ? 0.91 : 0.6);
-                if (on) {
-                    this.cableGlow.add(px, py, pz, nx, ny, nz, wire * 3.0, 2.3, color, this.optics.cinematic ? 0.047 : view.layers.network ? 0.23 : 0.13);
-                }
+                this.lines.add(px, py, pz, nx, ny, nz, wire, on && !bare ? 1.12 : 0.85, color, bare ? 0.72 : network ? 0.91 : on ? 0.7 : 0.5);
+                if (on && network) this.cableGlow.add(px, py, pz, nx, ny, nz, wire * 3.0, 2.3, color, 0.23);
                 px = nx;
                 py = ny;
                 pz = nz;
@@ -1200,17 +1460,18 @@ class ThreeRenderer implements Renderer {
                 const kind = (structure ? scene.structure_kinds : scene.unit_kinds)[shots.kind[index]!] ?? "";
                 const arc = ARCS.has(kind);
                 const flight = arc ? ARC_FLIGHT_TICKS : SHOT_FLIGHT_TICKS;
+                const flak = kind === "flak";
                 const fx = shots.from_x[index]!;
                 const fy = shots.from_y[index]!;
-                if (age >= flight + (arc ? CRATER_TICKS : detail ? 13 : IMPACT_TICKS) || !pointVisible(view, fx, fy)) {
+                if (age >= flight + (arc ? CRATER_TICKS : flak ? VOLLEY.ticks : detail ? 13 : IMPACT_TICKS) || !pointVisible(view, fx, fy)) {
                     continue;
                 }
                 const tx = shots.to_x[index]!;
                 const ty = shots.to_y[index]!;
                 const model = structure ? this.structurePool(actors, scene, kind).model : this.unitPool(actors, scene, kind).model;
-                const angle = structure || TURRETED.has(kind) ? Math.atan2(ty - fy, tx - fx) : facingAt(frame, shots.shooter[index]!, fx, fy, tx, ty);
+                const angle = swivels(kind) ? Math.atan2(ty - fy, tx - fx) : facingAt(frame, shots.shooter[index]!, fx, fy, tx, ty);
                 const [reach, lift] = model.muzzle ?? [0, model.height * 0.6];
-                const anchor = this.attachment.get(shots.shooter[index]!);
+                const anchor = this.attachment.get(shots.shooter[index]!) ?? this.muzzles.get(shots.shooter[index]!);
                 const x0 = anchor?.x ?? fx / cell + Math.cos(angle) * reach;
                 const z0 = anchor?.z ?? fy / cell + Math.sin(angle) * reach;
                 const y0 = anchor?.y ?? groundAt(heights, fx / cell, fy / cell) + lift;
@@ -1218,13 +1479,27 @@ class ThreeRenderer implements Renderer {
                 const z1 = ty / cell;
                 const at = this.attachment.get(shots.target[index]!);
                 const floor = groundAt(heights, x1, z1);
-                const y1 = !arc && at ? Math.max(floor + 0.09, at.chest) : floor + (arc ? 0.1 : 0.6);
-                const heavy = structure || arc || kind === "heavy";
+                const height = this.heightOf(view, scene, frame, shots.target[index]!);
+                const y1 = height ?? (!arc && at ? Math.max(floor + 0.09, at.chest) : floor + (arc ? 0.1 : 0.6));
+                const gunship = !structure && this.flies(scene, kind);
+                const heavy = structure || arc || kind === "heavy" || gunship;
                 const color = heavy ? HEAVY_FIRE : LIGHT_FIRE;
+                const seed = shots.shooter[index]! * 31 + frame.tick;
+                const flare = scatter(seed, 49);
+                if (flak) {
+                    const missile = this.missileAt(view, scene, heights, frame, shots.target[index]!);
+                    this.volley(seed, new Vector3(x0, y0, z0), missile ?? new Vector3(x1, y1, z1), age / scene.ticksPerSecond);
+                    if (missile !== undefined) continue;
+                }
                 if (detail && age < flight + 13) {
-                    const seed = shots.shooter[index]! * 31 + frame.tick;
-                    if (age < 11 && this.pixelsAt(x0, y0, z0, 1) > 26 && inFrame(this.camera, x0, y0, z0, 1.75)) {
-                        this.fire.exhaust(seed, x0, y0, z0, age / scene.ticksPerSecond, heavy, lift);
+                    if (!flak && age < (heavy ? 15 : 9) && this.pixelsAt(x0, y0, z0, 1) > 26 && inFrame(this.camera, x0, y0, z0, 2.7)) {
+                        const t = age / scene.ticksPerSecond;
+                        const direction = Math.atan2(ty - fy, tx - fx);
+                        if (t < 0.125) this.fire.flash(seed, x0, y0, z0, direction, heavy, t, lift);
+                        const ox = fx / cell + Math.cos(angle) * reach;
+                        const oz = fy / cell + Math.sin(angle) * reach;
+                        const oy = groundAt(heights, fx / cell, fy / cell) + lift * (kind === "infantry" ? 0.81 : 1);
+                        if (!gunship) this.fire.exhaust(seed, ox, oy, oz, direction, heavy, t, lift);
                     }
                     if (!arc && age >= flight && this.pixelsAt(x1, y1, z1, 1) > 19 && inFrame(this.camera, x1, y1, z1, 3.1)) {
                         const turn = scatter(seed, 45) * 6.283;
@@ -1237,14 +1512,16 @@ class ThreeRenderer implements Renderer {
                         else this.fire.contact(seed, hitX, hitY, hitZ, t, heavy, wet, Math.max(LEVEL.water, floor));
                     }
                 }
-                if (age < FLASH_TICKS) {
-                    glows.add(x0, y0, z0, heavy ? 0.9 : 0.45, color, 0.95 * (1 - age / FLASH_TICKS));
-                    this.flashes.add(x0, y0, z0, (heavy ? 0.9 : 0.3) * (1 - age / FLASH_TICKS), MUZZLE_LIGHT);
+                if (gunship && detail && age < ROCKET_TICKS) this.contrail(seed, x0, y0, z0, x1, y1, z1, age, flight, floor);
+                if (!flak && age < FLASH_TICKS) {
+                    const fade = (1 - age / FLASH_TICKS) * (0.69 + 0.63 * flare);
+                    glows.add(x0, y0, z0, heavy ? 0.82 : 0.337, color, 1.24 * fade * fade);
+                    this.flashes.add(x0, y0, z0, (heavy ? 0.9 : 0.31) * fade, MUZZLE_LIGHT);
                 }
                 if (age < flight && arc) {
                     this.lob(x0, y0, z0, x1, y1, z1, age / flight, color);
                 } else if (age < flight) {
-                    this.tracer(x0, y0, z0, x1, y1, z1, age / flight, heavy, color);
+                    if (!flak) this.tracer(x0, y0, z0, x1, y1, z1, age / flight, heavy, color, flare);
                 } else if (arc) {
                     this.impact(shots.shooter[index]! * 31 + frame.tick, x1, y1, z1, age - flight, heights, actors, scene.ticksPerSecond);
                 } else if (age < flight + IMPACT_TICKS) {
@@ -1256,6 +1533,68 @@ class ThreeRenderer implements Renderer {
                 }
             }
         });
+    }
+
+    // Why: 防空车一次开火画成左右两管轮流打出的几发曳光弹，连起来是一串射向天空的火线。导弹还在远处时炮弹飞到头就自毁，在半空留下一团团黑烟。
+    private volley(seed: number, from: Vector3, to: Vector3, seconds: number): void {
+        const { tip, nose } = this;
+        const distance = from.distanceTo(to);
+        const reach = Math.min(distance, VOLLEY.reach);
+        const life = Math.max(reach / VOLLEY.pace, 0.1);
+        const bearing = Math.atan2(to.z - from.z, to.x - from.x);
+        for (let k = 0; k < VOLLEY.rounds; k += 1) {
+            const t = seconds - k * VOLLEY.gap;
+            if (t < 0) break;
+            const side = k % 2 === 0 ? -TWIN : TWIN;
+            const [bx, bz] = [from.x - side * Math.sin(bearing), from.z + side * Math.cos(bearing)];
+            const flash = 1 - t / 0.08;
+            if (flash > 0) {
+                this.glows.add(bx, from.y, bz, 0.52, LIGHT_FIRE, 1.6 * flash);
+                this.flashes.add(bx, from.y, bz, 0.7 * flash, MUZZLE_LIGHT);
+            }
+            tip.lerpVectors(from, to, reach / distance);
+            const miss = 0.02 * reach;
+            tip.x += miss * (scatter(seed, 1400 + k) - 0.5);
+            tip.y += miss * (scatter(seed, 1410 + k) - 0.5);
+            tip.z += miss * (scatter(seed, 1420 + k) - 0.5);
+            nose.set(bx, from.y, bz);
+            if (t < life) {
+                const head = t / life;
+                const tail = Math.max(0, head - 0.3);
+                const [hx, hy, hz] = [MathUtils.lerp(nose.x, tip.x, head), MathUtils.lerp(nose.y, tip.y, head), MathUtils.lerp(nose.z, tip.z, head)];
+                this.tracers.add(MathUtils.lerp(nose.x, tip.x, tail), MathUtils.lerp(nose.y, tip.y, tail), MathUtils.lerp(nose.z, tip.z, tail), hx, hy, hz, 0.05, 1.5, LIGHT_FIRE, 0.95);
+                this.glows.add(hx, hy, hz, 0.2, LIGHT_FIRE, 1);
+                continue;
+            }
+            const p = (t - life) / 1.4;
+            if (distance <= VOLLEY.reach || p >= 1) continue;
+            this.glows.add(tip.x, tip.y, tip.z, 0.9, BLAST_CORE, 1.3 * Math.max(0, 1 - 9 * p));
+            this.puffs.add(tip.x + WIND_X * p, tip.y, tip.z + WIND_Z * p, 0.4 + 0.75 * Math.sqrt(p), SOOT, 0.8 * (1 - p) ** 1.2, scatter(seed, 1430 + k), p * 2, 1.5 * Math.max(0, 1 - 8 * p), 9);
+        }
+    }
+
+    // 空中目标的高度；这一发把它打了下来时按上一个 tick 的位置算。地面目标没有。
+    private heightOf(view: View, scene: Scene, frame: Frame, id: number): number | undefined {
+        const known = this.altitude.get(id);
+        if (known !== undefined) return known;
+        const units = view.frame(frame.tick - 1)?.units;
+        const row = units === undefined ? -1 : findIndex(units.id, units.rows, id);
+        if (units === undefined || row < 0 || !this.flies(scene, scene.unit_kinds[units.kind[row]!] ?? "")) return undefined;
+        return this.airspace!.over(view, frame, units.x[row]! / scene.map.cell, units.y[row]! / scene.map.cell) + layer(id) + 0.7;
+    }
+
+    // 火箭飞过以后留在空中的一道烟。
+    private contrail(seed: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, age: number, flight: number, floor: number): void {
+        const count = MathUtils.clamp(Math.round(Math.hypot(x1 - x0, y1 - y0, z1 - z0) * 2.2), 5, 22);
+        for (let k = 0; k < count; k += 1) {
+            const u = (k + 0.5) / count;
+            const since = age - u * flight;
+            if (since < 0) continue;
+            const p = since / (ROCKET_TICKS - flight);
+            const y = y0 + (y1 - y0) * u + 0.16 * p;
+            this.puffs.add(x0 + (x1 - x0) * u + WIND_X * 0.5 * p, y, z0 + (z1 - z0) * u + WIND_Z * 0.5 * p, 0.09 + 0.24 * Math.sqrt(p) + 0.05 * scatter(seed, k + 60),
+                ROCKET_SMOKE, 0.62 * Math.max(0, 1 - p) ** 1.4, scatter(seed, k + 90), p, 1.1 * Math.max(0, 1 - since * 0.5), y - floor);
+        }
     }
 
     // Why: 炮弹落地炸开，掀起一圈尘土和一道冲击波，留下带隆起边缘的弹坑，弹坑和焦痕停留约 7 秒后淡去；落进河谷和浅滩时溅起水花、荡开涟漪，不留弹坑（《引擎实现说明》8.9）。
@@ -1291,15 +1630,16 @@ class ThreeRenderer implements Renderer {
         }
     }
 
-    private tracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, progress: number, heavy: boolean, color: Srgb): void {
-        const tail = Math.max(progress - 0.35, 0);
+    private tracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, progress: number, heavy: boolean, color: Srgb, flare: number): void {
+        const tail = Math.max(progress - 0.11 - 0.21 * flare, 0);
+        const light = (0.58 + 0.42 * flare) * (heavy ? 1 : 0.86);
         const tx = x0 + (x1 - x0) * progress;
         const ty = y0 + (y1 - y0) * progress;
         const tz = z0 + (z1 - z0) * progress;
         const head = progress * 0.65 + tail * 0.35;
-        this.tracers.add(x0 + (x1 - x0) * tail, y0 + (y1 - y0) * tail, z0 + (z1 - z0) * tail, tx, ty, tz, heavy ? 0.071 : 0.023, 1.15, color, 0.61);
-        this.tracers.add(x0 + (x1 - x0) * head, y0 + (y1 - y0) * head, z0 + (z1 - z0) * head, tx, ty, tz, heavy ? 0.057 : 0.018, 0.85, BLAST_CORE, 0.93);
-        this.glows.add(tx, ty, tz, heavy ? 0.265 : 0.155, color, 0.85);
+        this.tracers.add(x0 + (x1 - x0) * tail, y0 + (y1 - y0) * tail, z0 + (z1 - z0) * tail, tx, ty, tz, heavy ? 0.064 : 0.015, 1.09, color, 0.59 * light);
+        this.tracers.add(x0 + (x1 - x0) * head, y0 + (y1 - y0) * head, z0 + (z1 - z0) * head, tx, ty, tz, heavy ? 0.051 : 0.012, 0.85, BLAST_CORE, 0.98 * light);
+        this.glows.add(tx, ty, tz, heavy ? 0.241 : 0.121, color, 0.92 * light);
     }
 
     private lob(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, progress: number, color: Srgb): void {
@@ -1341,6 +1681,54 @@ class ThreeRenderer implements Renderer {
         });
     }
 
+    // 这辆车掉进了河里：同一个 tick 塌掉的桥原来托着它。
+    private drowned(view: View, scene: Scene, frame: Frame, x: number, z: number): boolean {
+        const { events } = frame;
+        const { cell } = scene.map;
+        const bridge = scene.structure_kinds.indexOf("bridge");
+        for (let i = 0; i < events.rows; i += 1) {
+            if (events.what[i] !== CODES.what.vanished || events.class[i] !== CODES.class.structure || events.kind[i] !== bridge) continue;
+            const span = ruleSpan(events.x[i]! / cell, events.y[i]! / cell, this.deckBefore(view, frame.tick, events.id[i]!));
+            if ((onDeck([span], x, z) ?? -1) >= 0) return true;
+        }
+        return false;
+    }
+
+    private deckBefore(view: View, tick: number, id: number): number {
+        const structures = view.frame(tick - 1)?.structures;
+        const index = structures === undefined ? -1 : findIndex(structures.id, structures.rows, id);
+        return index < 0 ? CODES.deck.across : structures!.deck[index]!;
+    }
+
+    // Why: 被打下来的直升机一路拖着火和黑烟，烟团留在冒出来的地方；坠落的路线由时间直接算出，跳转后烟的位置不变。
+    private falling(view: View, tick: number, id: number, heights: Heights, x: number, z: number, height: number, elapsed: number): void {
+        const { trace } = this;
+        const ground = groundAt(heights, x, z);
+        const burst = elapsed / 0.6;
+        if (burst < 1) {
+            const y = ground + height + 0.8;
+            this.glows.add(x, y, z, 1.7, BLAST_CORE, 1.5 * (1 - burst));
+            this.flashes.add(x, y, z, 3.4 * (1 - burst), FIRE_LIGHT);
+            for (let k = 0; k < 5; k += 1) {
+                const a = scatter(id, 300 + k) * 6.283;
+                const r = (0.2 + 0.75 * Math.sqrt(burst)) * scatter(id, 310 + k);
+                this.flames.add(x + r * Math.cos(a), y + 0.4 * r, z + r * Math.sin(a), 0.5 + 0.65 * burst, 1.3 * (1 - burst), scatter(id, 320 + k), burst, height);
+            }
+        }
+        for (let k = 0; k < 30; k += 1) {
+            const born = 0.055 * k;
+            const age = elapsed - born;
+            if (age < 0 || age > 1.9) continue;
+            trace.x = x;
+            trace.z = z;
+            if (this.crash.plunge(view, tick, id, heights, trace, height, PLUNGE_TURNS, born) >= 0) break;
+            const p = age / 1.9;
+            const y = trace.y + 0.8 + 0.7 * age;
+            this.puffs.add(trace.x + WIND_X * age * 0.7, y, trace.z + WIND_Z * age * 0.7, 0.32 + 0.95 * Math.sqrt(p), k % 3 ? SOOT : SMOKE, 0.82 * (1 - p), scatter(id, 340 + k), p * 2, 1.5 * Math.max(0, 1 - age * 4), y - this.crash.ground);
+            if (age < 0.3) this.fires.add(trace.x, trace.y + 0.8, trace.z, 0.55 * (1 - age / 0.3), 1.1, scatter(id, 380 + k), age * 3, trace.y + 0.8 - this.crash.ground);
+        }
+    }
+
     private wreck(view: View, scene: Scene, heights: Heights, actors: Actors, frame: Frame, row: number, x: number, z: number, age: number): void {
         const events = frame.events;
         const id = events.id[row]!;
@@ -1353,7 +1741,7 @@ class ThreeRenderer implements Renderer {
                 const speed = (scene.rules.units.infantry?.speed ?? 0) / scene.map.cell;
                 const rate = stepRate(id, cadence(speed, shoulderWidth(id)));
                 const stride = phaseAt(id, view.time / scene.ticksPerSecond, rate);
-                this.footfalls(view, heights, id, stride, rate, frame.tick - 1);
+                this.groundEffects.steps(view, heights, id, stride, rate, frame.tick - 1, this.snow !== undefined);
             }
             if (age > REST_TICKS) return;
         }
@@ -1368,6 +1756,7 @@ class ThreeRenderer implements Renderer {
         where.aim = 0;
         where.spin = 0;
         where.kick = 0;
+        where.raise = 0;
         where.stride = 0;
         where.gait = 0;
         where.sway = 0;
@@ -1375,14 +1764,9 @@ class ThreeRenderer implements Renderer {
         where.suspension = 0;
         where.fill = 1;
         if (kind === "infantry" && this.governor.settings.detail && this.pixelsAt(x, ground, z, 1) >= 5.5) {
-            const body = this.downed.at(view, frame, row, heights, pool.model);
-            const elapsed = Math.max(0, age - delay) / scene.ticksPerSecond;
+            const elapsed = (age - delay) / scene.ticksPerSecond;
             const sink = MathUtils.smoothstep(age, REST_TICKS - 19, REST_TICKS);
-            body.sample(elapsed, 0.57 * sink);
-            if (body.contact > 0) {
-                this.impulses.bodies.push(body);
-                this.downed.assist(view, body, this.impulses, heights, elapsed);
-            }
+            const body = this.downed.place(view, frame, row, heights, pool.model, this.impulses, elapsed, 0.57 * sink);
             where.fallen = body;
             where.y = ground;
             where.rise = 1;
@@ -1400,21 +1784,13 @@ class ThreeRenderer implements Renderer {
             }
             where.fallen = null;
             if (age < delay) return;
-            const { center, landing, landed } = body;
-            if (!this.wet(heights, center.x, center.z)) this.decals.soft(center.x, center.z, 0.58, RUT, 0.59 * (1 - sink));
-            const t = (elapsed - landed) / 0.48;
-            if (landed && t >= 0 && t < 1) {
-                const wet = this.wet(heights, landing.x, landing.z);
-                const splash = wet ? SPRAY : this.dustColor;
-                if (wet) this.ripples.add(landing.x, landing.z, 0.24 + t * 0.98, 0.064, (1 - t) * 0.68);
-                for (let k = 0; k < 5; k++) {
-                    const a = scatter(id, k) * 6.283;
-                    const r = 0.087 + 0.46 * Math.sqrt(t);
-                    const h = 0.038 + (0.12 + 0.24 * scatter(id, k + 13)) * Math.sqrt(t);
-                    this.puffs.add(landing.x + r * Math.cos(a), Math.max(landing.y, LEVEL.water) + h, landing.z + r * Math.sin(a),
-                        0.195 + 0.29 * t, splash, 0.55 * (1 - t), scatter(id, k + 31), t * 1.36, 0, h);
-                }
+            const { center } = body;
+            if (near && body.landed && elapsed >= body.landed) {
+                this.decals.pressure.press(center.x, center.z, center.x, center.z, 0.52, 0.92 * (1 - sink));
             }
+            if (near && this.decals.pixel < 0.081) dragMarks(body, this.decals, this.snow !== undefined, 1 - sink);
+            if (!this.wet(heights, center.x, center.z)) this.decals.soft(center.x, center.z, 0.58, RUT, 0.59 * (1 - sink));
+            this.groundEffects.landing(heights, body, elapsed, this.snow !== undefined);
             return;
         }
         if (age < delay && kind === "infantry") {
@@ -1442,52 +1818,102 @@ class ThreeRenderer implements Renderer {
         }
         const sink = MathUtils.smoothstep(age, SINK_FROM_TICKS, WRECK_TICKS) * pool.model.height;
         const elapsed = (age - delay) / scene.ticksPerSecond;
-        this.crash.sample(view, frame.tick, id, kind, heights, where, elapsed, sink);
-        if (pixels > 9 && this.governor.settings.detail) {
+        const aloft = this.flies(scene, kind);
+        const drowned = !aloft && this.drowned(view, scene, frame, x, z);
+        const height = aloft ? this.airspace!.over(view, frame, x, z) + layer(id) - ground : drowned ? Math.max(0, DECK - ground) : 0;
+        // 掉到地面以后过了多少秒，本来就在地上的从被打掉时算起。
+        const landed = height > 0 ? this.crash.plunge(view, frame.tick, id, heights, where, height, aloft ? PLUNGE_TURNS : 0, elapsed) : elapsed;
+        if (aloft) {
+            const run = MathUtils.clamp(elapsed, 0, ROTOR_STOP_SECONDS);
+            where.spin = id + ROTOR.speed * ((frame.tick - 1 + Math.min(age, delay)) / scene.ticksPerSecond + run - run * run / (2 * ROTOR_STOP_SECONDS));
+        }
+        if (height > 0 && landed < 0) {
+            this.crash.colors(this.tints, WHITE, this.paletteOf(scene, events.owner[row]!).team, CHARRED, drowned ? 0 : elapsed);
+            pool.add(where, this.tints);
+            this.tints.burn = 0;
+            where.pivot = null;
+            if (aloft && elapsed >= 0) this.falling(view, frame.tick, id, heights, x, z, height, elapsed);
+            return;
+        }
+        this.crash.sample(view, frame.tick, id, kind, heights, where, landed, sink);
+        if (!aloft && pixels > 9 && this.governor.settings.detail) {
             wheelMarks(view, heights, this.decals, this.snow !== undefined, id, kind, where.x, where.z, frame.tick - 1);
         }
-        this.crash.colors(this.tints, WHITE, this.paletteOf(scene, events.owner[row]!).team, CHARRED, elapsed);
+        this.crash.colors(this.tints, WHITE, this.paletteOf(scene, events.owner[row]!).team, CHARRED, drowned ? 0 : elapsed);
         pool.add(where, this.tints);
+        this.tints.burn = 0;
         where.pivot = null;
         if (age < delay) return;
         const cx = where.x;
         const cz = where.z;
         const base = this.crash.ground;
+        if (drowned) {
+            this.splash(id, cx, cz, landed);
+            return;
+        }
+        if (aloft) this.falling(view, frame.tick, id, heights, x, z, height, elapsed);
         if (close && this.crash.slide > 0.15 && !this.wet(heights, cx, cz)) {
             const shadow = 1 - MathUtils.smoothstep(age, SINK_FROM_TICKS, WRECK_TICKS);
             this.decals.soft(cx, cz, 0.92, RUT, 0.69 * shadow);
             if (elapsed < 0.72) this.fire.earth(id, cx, base + 0.041, cz, elapsed * 0.73, true, this.snow !== undefined);
         }
-        if (!this.wet(heights, x, z)) this.decals.scar(x, z, 1.96, age - delay, Math.min((WRECK_TICKS - age) / 30, 1));
-        this.blast(id, x, ground + pool.model.height * 0.4, z, 1.3, age - delay, 6, heights, actors, scene.ticksPerSecond);
-        this.smolder(id, cx, base, cz, pool.model.height * 0.41, 0.7, age - delay, scene.ticksPerSecond);
+        const [bx, bz] = aloft ? [cx, cz] : [x, z];
+        const since = landed * scene.ticksPerSecond;
+        if (!this.wet(heights, bx, bz)) this.decals.scar(bx, bz, 1.96, since, Math.min((WRECK_TICKS - age) / 30, 1));
+        this.blast(id, bx, (aloft ? base : ground) + pool.model.height * 0.4, bz, aloft ? 1.7 : 1.3, since, 6, heights, actors, scene.ticksPerSecond);
+        this.smolder(id, cx, base, cz, pool.model.height * 0.41, 0.7, since, scene.ticksPerSecond);
+    }
+
+    // 车掉进水里溅起的水柱和一圈圈涟漪。
+    private splash(seed: number, x: number, z: number, seconds: number): void {
+        if (seconds > 1.6) return;
+        for (let k = 0; k < 3; k += 1) {
+            const ripple = seconds - 0.17 * k;
+            if (ripple >= 0) this.ripples.add(x, z, 0.5 + 2.1 * ripple, 0.11, 0.8 * Math.max(0, 1 - ripple / 1.5));
+        }
+        const p = seconds / 0.95;
+        if (p >= 1) return;
+        for (let k = 0; k < 16; k += 1) {
+            const angle = scatter(seed, 400 + k) * 6.283;
+            const reach = (0.25 + 1.15 * scatter(seed, 420 + k)) * Math.sqrt(p);
+            const rise = Math.max(0.05, (2.1 + 2.6 * scatter(seed, 440 + k)) * p * (1 - p) * 1.7);
+            this.puffs.add(x + reach * Math.cos(angle), LEVEL.water + rise, z + reach * Math.sin(angle), 0.24 + 0.5 * p, SPRAY, 0.78 * (1 - p), scatter(seed, 460 + k), p, 0, rise);
+        }
     }
 
     private collapse(view: View, scene: Scene, heights: Heights, actors: Actors, power: Power, frame: Frame, row: number, x: number, z: number, age: number): void {
         const events = frame.events;
         const id = events.id[row]!;
         const kind = scene.structure_kinds[events.kind[row]!] ?? "";
-        const pool = this.structurePool(actors, scene, kind);
+        const guise = this.guise(kind, x, z);
+        const pool = this.structurePool(actors, scene, guise);
         const size = scene.rules.structures[kind]?.size ?? 4;
-        const ground = groundAt(heights, x, z);
+        const bridge = kind === "bridge";
+        const deck = bridge ? this.deckBefore(view, frame.tick, id) : CODES.deck.none;
+        const ground = bridge ? LEVEL.river : groundAt(heights, x, z);
         const built = events.value[row] === 1;
         const height = pool.model.height;
         const after = age - killFlight(scene, frame, id);
+        if (built && kind === "tree" && this.timber?.add(id, x, ground - 0.04, z, this.pixelsAt(x, ground, z, 1),
+            1 - 0.53 * MathUtils.smoothstep(after, 0, 18), after / scene.ticksPerSecond, heights)) return;
         const where = this.where;
         where.x = x;
         where.z = z;
-        where.yaw = 0;
+        where.yaw = bridge ? bridgeYaw(deck) : this.facing(kind, x, z);
         where.width = 1;
         where.aim = -aimBefore(view, power, frame.tick, id);
         where.spin = 0;
         where.kick = 0;
+        where.raise = 0;
         where.stride = 0;
         where.gait = 0;
         where.sway = 0;
         where.travel = 0;
         where.suspension = 0;
         where.fill = 1;
+        if (built && bridge) this.bridges!.show(ruleSpan(x, z, deck), after >= 0);
         if (built && after < 0) {
+            if (bridge) return;
             where.y = ground - 0.04;
             where.rise = 1;
             this.tints.body = WHITE;
@@ -1500,14 +1926,14 @@ class ThreeRenderer implements Renderer {
             return;
         }
         if (built) {
-            const ruins = actors.pool("ruin:" + kind, () => fractured(pool.model), 12);
+            const ruins = actors.pool("ruin:" + guise, () => fractured(bridge ? bridgeModel(true) : pool.model), 12);
             const settle = Math.max(0, age - SINK_FROM_TICKS) / (WRECK_TICKS - SINK_FROM_TICKS);
             where.y = ground - 0.04 - settle * Math.min(height, 3.4);
             where.fall = after / scene.ticksPerSecond;
             where.rubble = heights;
             where.sway = scatter(id, 571) * 2 - 1;
             where.rise = 1;
-            ruins.add(where, CHARRED);
+            ruins.add(where, bridge ? SPLINTERED : CHARRED);
             if (where.fall < 1.85 && this.governor.settings.detail && this.pixelsAt(x, ground, z, size) > 84 && inFrame(this.camera, x, ground, z, size * 2)) {
                 const hit = this.rubble;
                 for (const [i, component] of ruins.model.pieces.entries()) {
@@ -1522,6 +1948,16 @@ class ThreeRenderer implements Renderer {
                 }
             }
             where.rubble = null;
+        }
+        if (built && bridge) {
+            this.blast(id, x, DECK + 0.3, z, 3.4, after, 14, heights, actors, scene.ticksPerSecond);
+            const { dx, dz, half } = ruleSpan(x, z, deck);
+            for (const side of [-1, 1]) {
+                this.splash(id + side, x + side * 1.3 * dx, z + side * 1.3 * dz, after / scene.ticksPerSecond - 0.25);
+                const reach = side * (half - APPROACH);
+                this.smolder(id + side, x + reach * dx, DECK, z + reach * dz, 0.1, 0.62, after, scene.ticksPerSecond);
+            }
+            return;
         }
         if (!this.wet(heights, x, z)) this.decals.scar(x, z, size * (built ? 1.18 : 0.71), after, Math.min((WRECK_TICKS - age) / 30, 1));
         this.blast(id, x, ground + (built ? height * 0.35 : 0.6), z, built ? Math.max(size, 3) : size * 0.5, built ? after : after * 1.42, built ? 18 : 6, heights, actors, scene.ticksPerSecond);
@@ -1541,7 +1977,6 @@ class ThreeRenderer implements Renderer {
                 this.fire.burst(seed, x, y, z, size, seconds, wet, heights, pixels);
                 if (!wet && pixels > 38) {
                     if (seconds < 1.41) this.fire.eject(seed, x, y - elevation, z, size, seconds, this.snow !== undefined, pixels > 96);
-                    this.combustion.plume(seed, x, y, z, size, seconds, elevation, pixels);
                     const spread = Math.min(size, 3.58) * Math.min(1.9, 0.44 + seconds * 1.61);
                     const shade = Math.min(seconds * 4, 1) * (1 - seconds / 3.03);
                     this.decals.soft(x + spread * 0.81, z - spread * 0.23, spread * 1.37, RUT, 0.58 * shade);
@@ -1551,29 +1986,18 @@ class ThreeRenderer implements Renderer {
         if (ticks < 5) {
             this.glows.add(x, y, z, size * 0.36, BLAST_CORE, 0.38 * (1 - ticks / 5));
         }
+        const fire = Math.min(size, 3.35);
+        const lasting = BLAST_SECONDS + 0.32 * fire;
+        if (seconds < lasting) {
+            const t = seconds / lasting;
+            const carry = 0.9 * fire * t * t;
+            this.combustion.add(x + WIND_X * carry, y - elevation, z + WIND_Z * carry, fire * 1.12, t, scatter(seed, 280));
+        }
         if (ticks < FIRE_TICKS) {
             const t = ticks / FIRE_TICKS;
-            const fire = Math.min(size, 3.35);
-            const flare = (1 - t) * (1 - t);
-            const dx = WIND_X * t * t * fire * 0.46;
-            const dz = WIND_Z * t * t * fire * 0.46;
             const rise = fire * (0.081 + 0.73 * t);
-            const radius = fire * (0.52 + 0.84 * Math.sqrt(t));
-            const pixels = this.pixelsAt(x, y, z, radius);
-            this.flashes.add(x, y + 0.18 * rise, z, fire * (3.36 * flare + 0.92 * (1 - t)), FIRE_LIGHT);
-            const volume = pixels > 23 && this.governor.settings.detail;
-            if (volume) {
-                this.combustion.add(x + dx, y + rise, z + dz, radius, t, scatter(seed, 280), elevation + rise, pixels);
-                if (this.optics.cinematic) this.post.heat(this.camera, x + dx, y + rise + radius * 0.53, z + dz, radius * (1 - t * t));
-            }
-            const blobs = volume ? 3 : 4;
-            for (let k = 0; k < blobs; k++) {
-                const angle = scatter(seed, 300 + k) * Math.PI * 2;
-                const reach = fire * (volume ? 0.49 : 0.34) * (0.23 + scatter(seed, 330 + k)) * (0.61 + t);
-                const up = rise * (0.29 + 0.97 * scatter(seed, 360 + k));
-                const width = radius * (volume ? 0.43 : 0.77) * (0.61 + 0.66 * scatter(seed, 390 + k));
-                this.flames.add(x + dx + Math.cos(angle) * reach, y + up, z + dz + Math.sin(angle) * reach, width, (volume ? 0.78 : 1.1) * Math.pow(1 - t, 1.26), scatter(seed, 420 + k), seconds * 3.4 + k, elevation + up);
-            }
+            this.flashes.add(x, y + 0.18 * rise, z, fire * (3.36 * (1 - t) * (1 - t) + 0.92 * (1 - t)), FIRE_LIGHT);
+            if (this.optics.cinematic) this.post.heat(this.camera, x, y + rise + fire * 0.6, z, fire * (1 - t * t));
         }
         if (ticks < SHOCK_TICKS) {
             this.decals.ring(x, z, size * (0.3 + 1.2 * (ticks / SHOCK_TICKS)), 0.16 * size, SHOCK, 0.085 * (1 - ticks / SHOCK_TICKS), 1);
@@ -1679,12 +2103,13 @@ class ThreeRenderer implements Renderer {
             return;
         }
         const heat = Math.sqrt(1 - after / BURN_TICKS) * 1.04;
-        const fires = 2 + Math.round(size * 1.12);
+        const fires = 3 + Math.round(size * 2.3);
         for (let k = 0; k < fires; k += 1) {
             const angle = scatter(seed, 860 + k) * Math.PI * 2;
-            const reach = size * 0.65 * scatter(seed, 880 + k);
+            const reach = size * 0.94 * Math.sqrt(scatter(seed, 880 + k));
             const flicker = 0.75 + 0.25 * Math.sin(seconds * 9 + k * 2.1);
-            this.flames.add(x + Math.cos(angle) * reach, y + size * 0.15, z + Math.sin(angle) * reach, size * (0.47 + scatter(seed, 820 + k) * 0.57) * flicker, heat * flicker, scatter(seed, 900 + k), seconds * 2 + k, elevation + size * 0.15);
+            const width = size * (0.21 + scatter(seed, 820 + k) * 0.29) * flicker * (0.45 + 0.55 * heat);
+            this.fires.add(x + Math.cos(angle) * reach, y + width * 0.6, z + Math.sin(angle) * reach, width, (0.55 + 0.45 * heat) * flicker, scatter(seed, 900 + k), seconds * 2 + k, elevation + width * 0.6);
         }
         if (this.governor.settings.detail && this.pixelsAt(x, y, z, size) > 24) {
             if (this.optics.cinematic) this.post.heat(this.camera, x, y + size * 0.76, z, size * heat);
@@ -1703,6 +2128,99 @@ class ThreeRenderer implements Renderer {
         this.flashes.add(x, y, z, size * 1.49 * heat, FIRE_LIGHT);
     }
 
+    // Why: 导弹整局威力最大，从点火、飞越到落地全程公开（规则 5.10）。位置只由剩余的飞行时间算出，暂停和跳转后一致。
+    private strikes(view: View, scene: Scene, heights: Heights, actors: Actors): void {
+        const rules = scene.rules.strike;
+        if (rules === undefined) return;
+        const { cell } = scene.map;
+        const rows = view.next.strikes;
+        const flight = rules.flight_ms / 1000;
+        const { launch, target, nose, tail, where, attitude } = this;
+        for (let i = 0; i < rows.rows; i += 1) {
+            const seconds = airborneSeconds(view, i);
+            if (seconds < 0) continue;
+            launch.set(rows.from_x[i]! / cell, 0, rows.from_y[i]! / cell);
+            target.set(rows.x[i]! / cell, 0, rows.y[i]! / cell);
+            const pad = groundAt(heights, launch.x, launch.z);
+            launch.y = pad + LAUNCH_LEVEL;
+            target.y = groundAt(heights, target.x, target.z);
+            const progress = seconds / flight;
+            const radius = rules.radius / cell;
+            const beat = 0.62 + 0.38 * Math.sin(seconds * (flight - seconds < 3 ? 19 : 6.5));
+            const line = Math.max(this.decals.pixel * 1.8, 0.26);
+            this.decals.disc(target.x, target.z, radius, DANGER, 0.05 + 0.09 * beat);
+            this.decals.ring(target.x, target.z, radius, line, DANGER, beat, 1);
+            this.decals.ring(target.x, target.z, radius * Math.max(0.04, 1 - progress), line, DANGER, 0.85, 1);
+            for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+                this.decals.line(target.x + dx * radius * 0.82, target.z + dz * radius * 0.82, target.x + dx * radius * 1.14, target.z + dz * radius * 1.14, line, DANGER, beat);
+            }
+            trajectory(tail, launch, target, progress - 0.002);
+            trajectory(nose, launch, target, progress + 0.002);
+            const heading = Math.atan2(target.z - launch.z, target.x - launch.x);
+            const pitch = Math.atan2(nose.y - tail.y, Math.hypot(nose.x - tail.x, nose.z - tail.z));
+            trajectory(tail, launch, target, progress);
+            const seed = Math.round(launch.x * 31 + launch.z * 7) + Math.round(view.time - seconds * scene.ticksPerSecond);
+            attitude.place(tail.x, tail.y, tail.z, -heading, 0, pitch, 0, 0);
+            Object.assign(where, pose(), { x: tail.x, y: tail.y, z: tail.z, yaw: -heading, pivot: attitude });
+            this.tints.body = WHITE;
+            this.tints.team = this.paletteOf(scene, rows.by[i]!).team;
+            this.tints.light = DARK_LAMP;
+            actors.pool("missile", missile, 8).add(where, this.tints);
+            where.pivot = null;
+            this.missiles.ignition(seed, launch.x, pad + 0.6, launch.z, seconds);
+            this.missiles.plume(seed, seconds, flight, tail, (back) => {
+                trajectory(nose, launch, target, (seconds - back) / flight);
+                return nose;
+            });
+        }
+        eachRecent(view, Math.floor(CLOUD_SECONDS * scene.ticksPerSecond), (frame, age) => {
+            const { events, tick } = frame;
+            for (let i = 0; i < events.rows; i += 1) {
+                const stopped = events.what[i] === CODES.what.intercepted;
+                if (!stopped && events.what[i] !== CODES.what.struck) continue;
+                const x = events.x[i]! / cell;
+                const z = events.y[i]! / cell;
+                const ground = groundAt(heights, x, z);
+                const seed = tick * 13 + i;
+                const radius = rules.radius / cell;
+                if (stopped) {
+                    const seconds = age / scene.ticksPerSecond;
+                    const from = this.missileAt(view, scene, heights, frame, events.id[i]!);
+                    if (from !== undefined && seconds < SHATTER_SECONDS) this.missiles.shatter(seed, from, target.set(x, ground, z), seconds, (px, pz) => groundAt(heights, px, pz));
+                    if (seconds < 1.4) this.decals.ring(x, z, radius * (1 + 0.3 * ease(seconds / 1.4)), Math.max(this.decals.pixel * 2, 0.34), this.paletteOf(scene, events.value[i]!).team, 1 - seconds / 1.4, 1);
+                    continue;
+                }
+                this.missiles.cloud(seed, x, Math.max(ground, LEVEL.water), z, age / scene.ticksPerSecond);
+                if (!this.wet(heights, x, z)) this.decals.scar(x, z, radius * 0.86, age, Math.min((CLOUD_SECONDS * scene.ticksPerSecond - age) / 30, 1));
+                this.blast(seed, x, ground + 1.2, z, radius * 0.56, age, 16, heights, actors, scene.ticksPerSecond);
+                for (let k = 0; k < 6; k += 1) {
+                    const late = age - 2 - 1.4 * k;
+                    if (late < 0) continue;
+                    const angle = (k * Math.PI) / 3 + scatter(seed, 5);
+                    const bx = x + radius * 0.56 * Math.cos(angle);
+                    const bz = z + radius * 0.56 * Math.sin(angle);
+                    this.blast(seed + k + 1, bx, groundAt(heights, bx, bz) + 0.5, bz, radius * 0.24, late, 4, heights, actors, scene.ticksPerSecond);
+                }
+            }
+        });
+    }
+
+    // Why: 导弹落地时电影镜头跟着抖一下，离得越近抖得越厉害；抖动由落地后的时间算出，不保存状态。
+    private tremor(view: View, scene: Scene, placement: Placement): void {
+        eachRecent(view, Math.ceil(TREMOR_SECONDS * scene.ticksPerSecond), ({ events }, age) => {
+            for (let i = 0; i < events.rows; i += 1) {
+                if (events.what[i] !== CODES.what.struck) continue;
+                const { focus, distance } = placement;
+                const seconds = age / scene.ticksPerSecond;
+                const away = Math.hypot(events.x[i]! / scene.map.cell - focus.x, events.y[i]! / scene.map.cell - focus.z) + distance;
+                const force = distance * 0.016 * Math.min(1, 60 / away) * (1 - ease(seconds / TREMOR_SECONDS));
+                this.camera.position.x += force * Math.sin(seconds * 61);
+                this.camera.position.y += force * Math.sin(seconds * 47 + 1.3);
+                this.camera.updateMatrixWorld();
+            }
+        });
+    }
+
     private effects(view: View, scene: Scene, power: Power): void {
         const cell = scene.map.cell;
         eachRecent(view, 16, (frame, age) => {
@@ -1715,7 +2233,10 @@ class ThreeRenderer implements Renderer {
                 }
                 const what = events.what[index];
                 const team = this.paletteOf(scene, events.owner[index]!).team;
-                if (what === CODES.what.completed) {
+                if (what === CODES.what.claimed || what === CODES.what.promoted) {
+                    const claimed = what === CODES.what.claimed;
+                    this.decals.ring(x / cell, y / cell, (claimed ? 4 : 0.8) + age * (claimed ? 0.35 : 0.11), claimed ? 0.4 : 0.14, claimed ? team : toLinear(GOLD), 0.95 * (1 - age / 16), 1);
+                } else if (what === CODES.what.completed) {
                     this.decals.ring(x / cell, y / cell, 3 + age * 0.15, 0.22, team, 0.8 * (1 - age / 16), 1);
                 } else if (what === CODES.what.appeared && events.class[index] === CODES.class.unit && age < 10) {
                     this.decals.ring(x / cell, y / cell, 0.9 + age * 0.06, 0.12, team, 0.7 * (1 - age / 10), 1);
@@ -1736,21 +2257,19 @@ class ThreeRenderer implements Renderer {
         }
     }
 
-    private props(view: View, scene: Scene): void {
+    private props(view: View, scene: Scene, heights: Heights, actors: Actors): void {
         const crystals = this.crystals;
         const hubs = this.hubs;
         if (crystals === undefined || hubs === undefined) {
             return;
         }
         updateCrystals(crystals, view);
-        const colors = hubs.beams.instanceColor;
+        const colors = hubs.instanceColor;
         if (colors === null) {
             return;
         }
         const array = colors.array as Float32Array;
-        for (let hub = 0; hub < scene.map.hubs.length; hub += 1) {
-            array.set(HUB_IDLE, hub * 3);
-        }
+        const owners: (Palette | undefined)[] = [];
         const s = view.next.structures;
         const station = scene.structure_kinds.indexOf("hubstation");
         for (let index = 0; index < s.rows; index += 1) {
@@ -1759,22 +2278,43 @@ class ThreeRenderer implements Renderer {
                 continue;
             }
             const hub = this.hubAt.get(`${s.x[index]},${s.y[index]}`);
-            if (hub !== undefined) {
-                array.set(this.paletteOf(scene, s.owner[index]!).team, hub * 3);
-            }
+            if (hub !== undefined) owners[hub] = this.paletteOf(scene, s.owner[index]!);
         }
         colors.needsUpdate = true;
+        const size = scene.rules.structures["hubstation"]?.size ?? 6;
+        const pads = actors.pool("pad", () => pad(size / 2), 16);
+        const where = pose();
+        scene.map.hubs.forEach((site, hub) => {
+            const palette = owners[hub];
+            array.set(palette?.team ?? HUB_IDLE, hub * 3);
+            where.x = site.x / scene.map.cell;
+            where.z = site.y / scene.map.cell;
+            where.y = groundAt(heights, where.x, where.z);
+            pads.add(where, { body: WHITE, team: palette?.team ?? HUB_IDLE, light: palette?.lamp ?? HUB_LAMP, burn: 0 });
+        });
+        const { wrecks } = view.next;
+        for (let i = 0; i < wrecks.rows; i += 1) {
+            const metal = wrecks.energy[i]! > 0;
+            const seed = wrecks.x[i]! * 31 + wrecks.y[i]!;
+            where.x = wrecks.x[i]! / scene.map.cell;
+            where.z = wrecks.y[i]! / scene.map.cell;
+            where.y = groundAt(heights, where.x, where.z);
+            where.yaw = scatter(seed, 5) * 6.28;
+            where.width = 0.8 + 0.45 * scatter(seed, 6);
+            actors.pool(metal ? "scrap" : "cache", () => salvage(!metal), 32).add(where, metal ? CHARRED : SCAFFOLD);
+            if (metal && !this.wet(heights, where.x, where.z)) this.decals.soft(where.x, where.z, 0.85 * where.width, RUT, 0.5);
+        }
     }
 
     lens(lens: Lens): void {
-        const { cinematic, bearing, elevation } = this.optics;
-        if (cinematic !== lens.cinematic || bearing !== lens.bearing || elevation !== lens.elevation) this.invalidate();
+        const { cinematic, bearing, elevation, rise } = this.optics;
+        if (cinematic !== lens.cinematic || bearing !== lens.bearing || elevation !== lens.elevation || rise !== lens.rise) this.invalidate();
         Object.assign(this.optics, lens);
         this.overlay.hidden = lens.cinematic;
         this.overlay3d.visible = !lens.cinematic;
     }
 
-    draw(view: View): void {
+    draw(view: View, frameTime: number): void {
         const renderer = this.renderer;
         const scene = this.scene;
         const heights = this.heights;
@@ -1783,8 +2323,8 @@ class ThreeRenderer implements Renderer {
         if (renderer === undefined || scene === undefined || heights === undefined || uniforms === undefined || actors === undefined) {
             return;
         }
-        const now = performance.now();
-        if (this.governor.sample(now)) {
+        // 多个窗口共用显卡时，回调实际开始的间隔可能掩盖画面时间的跳变。
+        if (this.governor.sample(frameTime)) {
             this.applyTier();
         }
         const last = this.last;
@@ -1794,13 +2334,26 @@ class ThreeRenderer implements Renderer {
         if (last?.next === view.next && last.time === view.time && last.perspective === view.perspective && last.selected === view.selected
             && drawn.x === camera.x && drawn.y === camera.y && drawn.span === camera.span
             && drawn.network === layers.network && drawn.supply === layers.supply) return;
+        const canvas = renderer.domElement;
+        const continuous = this.renderScale > 0 && last !== undefined && last.perspective === view.perspective
+            && view.time > last.time && view.time - last.time <= scene.ticksPerSecond;
+        const scale = this.governor.resolution(frameTime, canvas.width * canvas.height, continuous);
+        const ratio = renderer.getPixelRatio() * scale;
+        if (this.renderScale !== scale) {
+            this.renderScale = scale;
+            canvas.dataset.renderScale = String(scale);
+            this.cinders.resize(this.width * ratio, this.height * ratio);
+        }
         drawn.x = camera.x;
         drawn.y = camera.y;
         drawn.span = camera.span;
         drawn.network = layers.network;
         drawn.supply = layers.supply;
-        const placement = place(this.camera, view.camera, scene.map.cell, this.viewport(), heights, this.optics, this.clearance);
+        if (scene.rules.map.bridges !== undefined) this.spans(view, scene, heights);
+        this.hover = this.optics.cinematic ? this.hovering(view, scene, heights) : 0;
+        const placement = place(this.camera, view.camera, scene.map.cell, this.viewport(), heights, this.optics, this.clearance, this.hover);
         this.placement = placement;
+        if (this.optics.cinematic) this.tremor(view, scene, placement);
         this.pixelScale = this.height / (2 * Math.tan(MathUtils.degToRad(FOV_Y / 2)));
         const fog = this.world.fog as Fog;
         fog.near = placement.distance * (this.optics.cinematic ? 1.15 : 1.3);
@@ -1812,7 +2365,8 @@ class ThreeRenderer implements Renderer {
         uniforms.range.value = placement.distance;
         uniforms.cinematic.value = this.optics.cinematic;
         uniforms.time.value = view.time / scene.ticksPerSecond;
-        this.snow?.update(this.pixelScale * renderer.getPixelRatio(), placement.distance, this.governor.settings.detail);
+        this.storm?.update(scene, uniforms.time.value);
+        this.snow?.update(this.pixelScale * ratio, placement.distance, this.governor.settings.detail);
         const power = powerOf(view, scene);
         const [x0, z0, x1, z1] = this.footprint(placement, scene.map.side);
         if (this.optics.cinematic) {
@@ -1825,7 +2379,8 @@ class ThreeRenderer implements Renderer {
             this.decals.begin(x0, z0, x1, z1);
         }
         uniforms.decalRect.value.copy(this.decals.rect.value);
-        for (const layer of [this.lines, this.cableGlow, this.tracers, this.glows, this.puffs, this.flames, this.combustion, this.cinders, this.badges, this.ripples]) {
+        this.decals.pressure.begin(heights, placement.focus.x, placement.focus.z, placement.distance, this.governor.settings.grass);
+        for (const layer of [this.lines, this.cableGlow, this.tracers, this.glows, this.puffs, this.flames, this.fires, this.combustion, this.cinders, this.badges, this.ripples]) {
             layer.reset();
         }
         uniforms.gustCount.value = 0;
@@ -1838,15 +2393,13 @@ class ThreeRenderer implements Renderer {
             this.scenery.crops.visible = grass && placement.distance < 136;
             this.scenery.herbs.visible = grass && placement.distance < 122;
         }
-        const overhead = placement.pitch > 1.18 && placement.distance > 328;
-        for (const canopy of this.crowns) {
-            const count = canopy.getAttribute("position").count;
-            canopy.setDrawRange(overhead ? count - 12 : 0, overhead ? 12 : count);
-        }
-        this.tiles?.update(this.camera, this.pixelScale * renderer.getPixelRatio());
+        this.tiles?.update(this.camera, this.pixelScale * ratio);
         actors.window(x0, z0, x1, z1);
         actors.begin();
-        this.collectFired(view);
+        this.timber?.begin(this.governor.settings.shadowMap > 0);
+        this.collectFired(view, scene, heights);
+        this.altitude.clear();
+        this.storm?.bolts(heights, placement.focus.x, placement.focus.z, this.cableGlow, this.glows, this.flashes);
         if (!this.optics.cinematic) this.layers(view, scene);
         this.structures(view, scene, heights, actors, power);
         this.ghosts(view, scene, heights, actors);
@@ -1857,19 +2410,22 @@ class ThreeRenderer implements Renderer {
         this.links(view, scene, heights, actors, power);
         this.pulses(view, scene, heights, actors);
         this.shots(view, scene, heights, actors);
+        this.strikes(view, scene, heights, actors);
         if (!this.optics.cinematic) this.effects(view, scene, power);
-        this.props(view, scene);
+        this.props(view, scene, heights, actors);
         actors.commit();
-        for (const layer of [this.lines, this.cableGlow, this.tracers, this.glows, this.puffs, this.flames, this.combustion, this.cinders, this.badges, this.ripples]) {
+        this.timber?.commit(uniforms, this.puffs);
+        this.decals.pressure.commit();
+        for (const layer of [this.lines, this.cableGlow, this.tracers, this.glows, this.puffs, this.flames, this.fires, this.combustion, this.cinders, this.badges, this.ripples]) {
             layer.commit();
         }
         // Why: 上一帧仍在 GPU 执行时，先在 CPU 整理本帧的实例与特效，提交绘制前再等栅栏。
-        this.queue?.begin(now);
+        this.queue?.begin(frameTime);
         uniforms.decalOn.value = this.decals.empty() ? 0 : 1;
         if (!this.decals.empty()) {
             this.decals.render(renderer);
         }
-        this.post.render(renderer, this.world, this.overlay3d, this.camera, this.governor.settings.bloom, this.optics.cinematic ? placement.distance : 0, this.sun, uniforms);
+        this.post.render(renderer, this.world, this.overlay3d, this.camera, this.governor.settings.bloom, this.optics.cinematic ? placement.distance : 0, this.sun, uniforms, scale);
         this.queue?.end();
         if (!this.optics.cinematic) this.labels.draw(view, power, this.probeFor(scene, heights));
     }
@@ -1899,7 +2455,7 @@ class ThreeRenderer implements Renderer {
         if (scene === undefined || heights === undefined) {
             return toWorld(camera, this.viewport(), x, y);
         }
-        const placement = place(this.probe, camera, scene.map.cell, this.viewport(), heights, this.optics, this.clearance);
+        const placement = place(this.probe, camera, scene.map.cell, this.viewport(), heights, this.optics, this.clearance, this.hover);
         const minY = this.optics.cinematic ? 0.5 * this.height * (1 - 0.55 * Math.tan(placement.pitch) * this.probe.projectionMatrix.elements[5]!) : -Infinity;
         const point = onPlane(this.probe, this.viewport(), x, Math.max(minY, y), placement.focus.y);
         return [point.x * scene.map.cell, point.z * scene.map.cell];
@@ -1912,10 +2468,15 @@ class ThreeRenderer implements Renderer {
             return toScreen(camera, this.viewport(), x, y);
         }
         const cell = scene.map.cell;
-        place(this.probe, camera, cell, this.viewport(), heights, this.optics, this.clearance);
+        place(this.probe, camera, cell, this.viewport(), heights, this.optics, this.clearance, this.hover);
         const point = new Vector3(x / cell, 0, y / cell);
         point.y = groundAt(heights, point.x, point.z);
         return toCanvas(this.probe, this.viewport(), point);
+    }
+
+    tilt(x: number, y: number): number {
+        const { scene, heights } = this;
+        return scene && heights ? sightPitch(heights, x / scene.map.cell, y / scene.map.cell, this.clearance) : 0;
     }
 
     // Why: 单位按球、建筑按占地方块加造型高度和射线求交，同类里取离镜头最近的；单位优先（《引擎实现说明》8.9）。
@@ -1935,13 +2496,13 @@ class ThreeRenderer implements Renderer {
         const units = view.next.units;
         let best = Infinity;
         for (let index = 0; index < units.rows; index += 1) {
-            if (units.order[index] === CODES.order.sheltered || !visibleTo(units.seen[index]!, units.owner[index]!, scene, view.perspective)) {
+            if (!visibleUnit(units, index, scene, view.perspective)) {
                 continue;
             }
             const kind = scene.unit_kinds[units.kind[index]!] ?? "";
             const height = this.unitPool(actors, scene, kind).model.height;
             center.set(view.units.x[index]! / cell, 0, view.units.y[index]! / cell);
-            center.y = groundAt(heights, center.x, center.z) + height * 0.45;
+            center.y = this.altitude.get(units.id[index]!) ?? groundAt(heights, center.x, center.z) + height * 0.45;
             const distance = center.distanceTo(origin);
             const radius = Math.max((unitRadius(scene, units.kind[index]!) / cell) * PICK_UNIT_SCALE, (PICK_UNIT_PIXELS * distance) / this.pixelScale);
             const along = center.clone().sub(origin).dot(direction);
@@ -1979,11 +2540,12 @@ class ThreeRenderer implements Renderer {
         this.environment?.dispose();
         this.snow?.dispose();
         this.decals.dispose();
-        for (const layer of [this.lines, this.cableGlow, this.tracers, this.glows, this.puffs, this.flames, this.combustion, this.cinders, this.badges, this.ripples]) {
+        for (const layer of [this.lines, this.cableGlow, this.tracers, this.glows, this.puffs, this.flames, this.fires, this.combustion, this.cinders, this.badges, this.ripples]) {
             layer.dispose();
         }
-        for (const plants of [this.trees?.conifers, this.trees?.broadleaves]) {
-            (plants?.material as MeshLambertMaterial | undefined)?.map?.dispose();
+        for (const atlas of [this.flora.needles, this.flora.leaves, this.outcrop, ...Object.values(this.volumes)]) {
+            atlas?.color.dispose();
+            atlas?.relief.dispose();
         }
         this.world.traverse((object) => {
             if (object instanceof InstancedMesh) object.dispose();
@@ -1995,7 +2557,10 @@ class ThreeRenderer implements Renderer {
         });
         this.surface?.dispose();
         this.foundations?.map.dispose();
-        if (this.scans) for (const map of Object.values(this.scans)) map.dispose();
+        for (const layers of [this.scans, this.facades]) {
+            layers?.color.dispose();
+            layers?.relief.dispose();
+        }
         this.uniforms?.grainMap.value.dispose();
         this.uniforms?.fowMap.value.dispose();
         this.sun.shadow.dispose();
@@ -2035,6 +2600,12 @@ function slab(origin: Vector3, direction: Vector3, x0: number, y0: number, z0: n
     return near;
 }
 
-export async function create(options: RendererOptions): Promise<Renderer> {
-    return new ThreeRenderer(options, options.quality === "low" ? undefined : await loadScans());
+export async function create(options: RendererOptions, scene: Scene): Promise<Renderer> {
+    const season = seasonOf(scene.setup.seed);
+    const detailed = options.quality !== "low";
+    const [scans, facades, crags, flora, rocks, volumes] = await Promise.all([
+        detailed ? loadScans(season) : undefined, detailed ? loadFacades() : undefined, detailed ? loadAtlas("crags", CRAG_SIZE) : undefined,
+        loadFlora(season), loadRocks(), loadVolumes(),
+    ]);
+    return new ThreeRenderer(options, scans, facades, crags, flora, rocks, volumes);
 }

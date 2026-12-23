@@ -4,6 +4,7 @@ import { groundAt, hash, type Heights } from "./heights.js";
 import { homestead } from "./homestead.js";
 import { meadow, type Clump } from "./meadow.js";
 import type { Site } from "./rural.js";
+import type { Scans } from "./scans.js";
 import { screenedDepth } from "./screening.js";
 import type { Surface } from "./surface.js";
 import type { LandscapeTiles } from "./tiles.js";
@@ -11,7 +12,7 @@ import { weathered } from "./weathering.js";
 
 const RADIUS: Record<Site, number> = { apartment: 3.15, mill: 1.62, house: 2.76, cottage: 2.36, barn: 2.87, silo: 2.14, fence: 2.62, hay: 1.49, cart: 1.29, logs: 0.94, casks: 0.62 };
 
-export function settlements(heights: Heights, surface: Surface, uniforms: GroundUniforms): Map<Site, InstancedMesh> {
+export function settlements(heights: Heights, surface: Surface, uniforms: GroundUniforms, facades: Scans | undefined): Map<Site, InstancedMesh> {
     const groups = new Map<Site, Clump[]>();
     for (const { x, z, size, yaw, site } of surface.rural.lots) {
         const instances = groups.get(site) ?? [];
@@ -30,12 +31,12 @@ export function settlements(heights: Heights, surface: Surface, uniforms: Ground
         groups.set(site, instances);
     }
     const result = new Map<Site, InstancedMesh>();
-    const material = weathered(uniforms, true, false);
+    const material = weathered(uniforms, facades, true, false);
     const depth = screenedDepth(uniforms, false);
     for (const [kind, group] of groups) {
         const shape = homestead(kind, true);
         const mill = kind === "mill";
-        const mesh = meadow(shape, mill ? weathered(uniforms, true, true) : material, group);
+        const mesh = meadow(shape, mill ? weathered(uniforms, facades, true, true) : material, group);
         mesh.customDepthMaterial = mill ? screenedDepth(uniforms, true) : depth;
         mesh.castShadow = true;
         shape.computeBoundingBox();

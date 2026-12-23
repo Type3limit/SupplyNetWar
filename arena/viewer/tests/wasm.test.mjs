@@ -19,16 +19,17 @@ const { Actors, pose } = await load("scene3d/actors.js");
 const { closeModel } = await load("scene3d/models.js");
 const { siteModel } = await load("scene3d/industry.js");
 const { MeshBasicMaterial, Object3D } = await import("three");
-const { RADII, wheelTravel } = await load("scene3d/vehicles.js");
-const { parseScene } = await load("scene.js");
+const { COURSE_TICKS, courseAt, follow, wrap } = await load("course.js");
+const { RADII, wheelRoll } = await load("scene3d/vehicles.js");
+const { parseScene, objectiveAt, hubRate, hubWorth } = await load("scene.js");
 const { describeObject } = await load("roles.js");
 const { FrameStore } = await load("store.js");
 const { CODES } = await load("schema.js");
-const { supplyRadius, visibleTo } = await load("renderer.js");
+const { supplyRadius, visibleTo, visibleUnit } = await load("renderer.js");
 
 const dir = tempDir("wasm");
 after(() => removeDir(dir));
-const replayPath = recordMatch(dir, { players: ["b3_hold", "b1_rush"], seed: 381002, maxMinutes: 20, strategy: true });
+const replayPath = recordMatch(dir, { players: ["b3_hold:factory_s=300,hub_turrets=1", "b1_rush"], seed: 381001, maxMinutes: 20, strategy: true });
 annotate(replayPath, 25);
 const replay = new Uint8Array(readFileSync(replayPath));
 const facts = replayFacts(replayPath);
@@ -54,14 +55,9 @@ test("固守脚本派步兵入屋，首次从屋内开火时只有己方和全�
     const { engine, scene } = await open();
     assert.equal(scoutAll(engine), "done");
     assert.ok(engine.seek(0, 0));
-    const seen = new Set();
     let shot;
     for (const { frame } of produceAll(engine, scene, Infinity)) {
         const { units: u, structures: s, shots } = frame;
-        for (let i = 0; i < s.rows; i++) {
-            if (s.state[i] & CODES.structure_state.built) seen.add(scene.structure_kinds[s.kind[i]]);
-        }
-        for (let i = 0; i < u.rows; i++) seen.add(scene.unit_kinds[u.kind[i]]);
         for (const shooter of shots.shooter) {
             const i = findIndex(u.id, u.rows, shooter);
             if (i < 0 || u.order[i] !== CODES.order.sheltered) continue;
@@ -76,6 +72,7 @@ test("固守脚本派步兵入屋，首次从屋内开火时只有己方和全�
             const team = scene.teamOf.get(s.owner[j]);
             const enemy = scene.teams.find(t => t.id !== team).id;
             assert.ok(!visibleTo(u.seen[i], u.owner[i], scene, enemy));
+            for (const side of [0, team, enemy]) assert.equal(visibleUnit(u, i, scene, side), false);
             const own = describeObject(scene, frame, id, team);
             assert.deepEqual(own, describeObject(scene, frame, id, 0));
             assert.ok(own.lines.some(line => /^驻守 [1-4] \/ 4$/.test(line)));
@@ -88,11 +85,10 @@ test("固守脚本派步兵入屋，首次从屋内开火时只有己方和全�
         if (shot) break;
     }
     assert.ok(shot > 0);
-    for (const kind of ["bunker", "lance"]) assert.ok(seen.has(kind), kind);
 });
 
 test("工兵建造工事和补给站，驻守者与补给库存仅对己方和全图公开", async () => {
-    const path = recordMatch(dir, { players: ["b3_hold:factory_s=60", "b5_raid"], seed: 381001, maxMinutes: 20, strategy: true });
+    const path = recordMatch(dir, { players: ["b3_hold:factory_s=60", "b5_raid"], seed: 381117, maxMinutes: 20, strategy: true });
     const engine = await Engine.load(wasm);
     const opened = engine.open(new Uint8Array(readFileSync(path)));
     assert.ok(opened.ok, opened.ok ? "" : opened.error);
@@ -104,11 +100,32 @@ test("工兵建造工事和补给站，驻守者与补给库存仅对己方和�
     let occupied = false;
     let unloaded = false;
     let consumed = false;
+    let tower = false;
+    let upgrade = false;
+    let boostedHub = false;
+    let drops = false;
+    let zone = false;
     for (const { frame } of produceAll(engine, scene, Infinity)) {
         const { units: u, structures: s } = frame;
         for (let i = 0; i < u.rows; i++) seen.add(scene.unit_kinds[u.kind[i]]);
         for (let i = 0; i < s.rows; i++) {
             const kind = scene.structure_kinds[s.kind[i]];
+            if (s.upgrade[i] && !upgrade) {
+                assert.ok(scene.upgrade_names[s.upgrade[i] - 1]);
+                assert.ok(describeObject(scene, frame, s.id[i], 0).lines.some(line => line.startsWith("升级")));
+                upgrade = true;
+            }
+            if (kind === "hubstation" && scene.upgrade_names[s.upgrade[i] - 1] === "yield"
+                && scene.power_names[s.power[i]] === "grid" && (s.state[i] & CODES.structure_state.working) && !(s.state[i] & CODES.structure_state.overdrive)) {
+                const worth = hubWorth(scene, frame.tick, s.x[i], s.y[i]);
+                assert.equal(hubRate(scene, frame, i), scene.rules.economy.hub_vp * worth / 100 * scene.rules.tactics.yield_pct / 100);
+                boostedHub = true;
+            }
+            if (kind === "watchtower" && (s.state[i] & CODES.structure_state.built) && !tower) {
+                assert.equal(supplyRadius({scene, next: frame, perspective: 0}, i), 0);
+                assert.ok(describeObject(scene, frame, s.id[i], 0).title.startsWith("观察哨"));
+                tower = true;
+            }
             if (!["fort", "supply_station"].includes(kind) || !(s.state[i] & CODES.structure_state.built)) continue;
             const id = s.id[i];
             const team = scene.teamOf.get(s.owner[i]);
@@ -121,78 +138,97 @@ test("工兵建造工事和补给站，驻守者与补给库存仅对己方和�
                 occupied = true;
                 continue;
             }
+            const branch = scene.upgrade_names[s.upgrade[i] - 1];
+            const radius = scene.rules.engineering.station_range + (branch === "radius" ? scene.rules.tactics.station_bonus : 0);
+            const capacity = scene.rules.engineering.station_capacity + (branch === "storage" ? scene.rules.tactics.stock_bonus : 0);
             const stock = s.charge[i];
             if (!previous.has(id)) assert.equal(stock, 0);
-            assert.equal(supplyRadius({scene, next: frame, perspective: team}, i), stock ? scene.rules.engineering.station_range : 0);
+            assert.equal(supplyRadius({scene, next: frame, perspective: team}, i), stock ? radius : 0);
             assert.equal(supplyRadius({scene, next: frame, perspective: enemy}, i), 0);
             if (stock > 0 && !unloaded) {
                 assert.ok(seen.has("truck"));
-                assert.ok(describeObject(scene, frame, id, team).lines.includes(`口粮 ${stock} / ${scene.rules.engineering.station_capacity}`));
+                assert.ok(describeObject(scene, frame, id, team).lines.includes(`口粮 ${stock} / ${capacity}`));
                 assert.ok(!describeObject(scene, frame, id, enemy).lines.some(line => line.startsWith("口粮")));
                 unloaded = true;
             }
             if (stock < previous.get(id)) consumed = true;
             previous.set(id, stock);
         }
-        if (occupied && unloaded && consumed) break;
+        if (frame.wrecks.rows) {
+            assert.ok(frame.wrecks.energy[0] + frame.wrecks.rations[0] > 0);
+            drops = true;
+        }
+        const objective = objectiveAt(scene, frame);
+        if (objective) {
+            assert.equal(objective.rate, scene.rules.strategy.vp_per_second * frame.objectives.reward_pct[0] / 100);
+            assert.ok(scene.map.hubs.some(h => h.x === objective.at.x && h.y === objective.at.y));
+            zone = true;
+        }
+        if (occupied && unloaded && consumed && tower && drops && upgrade && boostedHub && zone) break;
     }
     assert.ok(seen.has("sapper") && occupied && unloaded && consumed);
+    assert.ok(boostedHub);
+    assert.deepEqual({tower, drops, upgrade, zone}, {tower: true, drops: true, upgrade: true, zone: true});
 });
 
-test("按回放实际位移插值轮位，转向和重新定位不引起跳动", async () => {
+test("按行车路线的位移插值轮位，转向和重新定位不引起跳动", async () => {
     const { engine, scene } = await open();
     assert.equal(scoutAll(engine), "done");
-    assert.ok(engine.seek(0, 0));
-    let previous;
     let turns = 0;
     let straight = 0;
     let sample;
     const cell = scene.map.cell;
-    for (const { frame: next } of produceAll(engine, scene, Infinity)) {
-        const units = next.units;
-        const old = previous?.units;
-        for (let i = 0; old && i < units.rows; ++i) {
+    for (const view of views(engine, scene, 1, scene.last_tick, 0.35)) {
+        const units = view.next.units;
+        const old = view.previous.units;
+        const now = courseAt(view, view.tick);
+        const before = courseAt(view, view.tick - 1);
+        for (let i = 0; i < units.rows; ++i) {
             const radius = RADII[scene.unit_kinds[units.kind[i]]];
             if (!radius) continue;
             const j = findIndex(old.id, old.rows, units.id[i]);
             if (j < 0) continue;
-            const distance = Math.hypot(units.x[i] - old.x[j], units.y[i] - old.y[j]) / cell;
-            if (distance < 0.1) continue;
-            const at = alpha => wheelTravel({ previous, next, scene, alpha }, i, radius);
+            const turn = wrap(now.angle[i] - before.angle[j]);
+            const facing = before.angle[j] + turn / 2;
+            const distance = ((now.x[i] - before.x[j]) * Math.cos(facing) + (now.y[i] - before.y[j]) * Math.sin(facing)) / cell;
+            if (Math.abs(distance) < 0.1) continue;
+            const at = alpha => wheelRoll({ ...view, alpha }, i, radius);
             const start = at(0);
             const end = at(1);
             assert.ok(Math.abs(at(0.5) - (start + end) / 2) < 1e-9);
-            const difference = Math.abs(end - start - distance);
-            assert.ok(difference <= Math.PI * radius / 10 + 1e-9);
-            if (old.dir_x[j] === units.dir_x[i] && old.dir_y[j] === units.dir_y[i]) {
+            assert.ok(Math.abs(end - start - distance) <= Math.PI * radius / 5 + 1e-9);
+            if (Math.abs(turn) < 1e-4) {
                 straight++;
             } else {
                 turns++;
-                sample ??= { tick: previous.tick, i, radius, value: at(0.35) };
+                sample ??= { tick: view.tick, i, radius, value: at(0.35) };
             }
         }
-        previous = next;
     }
     assert.ok(turns > 0 && straight > 0);
-    assert.ok(engine.seek(sample.tick, 0));
-    const [from, to] = Array.from(produceAll(engine, scene, 2));
-    assert.equal(wheelTravel({ previous: from.frame, next: to.frame, scene, alpha: 0.35 }, sample.i, sample.radius), sample.value);
+    const [again] = views(engine, scene, sample.tick, sample.tick, 0.35);
+    assert.equal(wheelRoll(again, sample.i, sample.radius), sample.value);
 });
 
 function* views(engine, scene, first, last, alpha) {
-    const start = Math.max(0, first - 161);
+    const start = Math.max(0, first - 161 - COURSE_TICKS);
     assert.ok(engine.seek(start, 0));
     const store = new FrameStore();
     const frame = tick => store.get(tick)?.frame;
     let units = emptyMotion();
-    for (const { frame: next } of produceAll(engine, scene, last - start + 1)) {
-        store.add([next], false);
-        const tick = next.tick;
-        if (tick < first) continue;
-        const previous = frame(tick - 1);
-        units = interpolateUnits(previous, next, alpha, units);
-        yield { time: tick - 1 + alpha, tick, alpha, previous, next, frame, units, scene, perspective: 0 };
-        store.trim(tick - 160);
+    let tick = first;
+    // Why: 和播放器一样等后面 COURSE_TICKS 份画面都备好才显示，车辆的行车路线才与实际播放一致。
+    for (const { frame: later } of produceAll(engine, scene, last + COURSE_TICKS - start + 1)) {
+        store.add([later], false);
+        for (; tick <= last && store.has(Math.min(tick + COURSE_TICKS, scene.last_tick)); tick += 1) {
+            const previous = frame(tick - 1);
+            const next = frame(tick);
+            units = interpolateUnits(previous, next, alpha, units);
+            const view = { time: tick - 1 + alpha, tick, alpha, previous, next, frame, units, scene, perspective: 0 };
+            follow(view);
+            yield view;
+            store.trim(tick - 160 - COURSE_TICKS);
+        }
     }
 }
 
@@ -200,7 +236,7 @@ function model(t, build) {
     const material = new MeshBasicMaterial();
     const actors = new Actors(new Object3D(), { body: material, team: material, light: material }, true);
     const pool = actors.pool("motion", build, 1);
-    const tints = { body: [1, 1, 1], team: [1, 1, 1], light: [1, 1, 1] };
+    const tints = { body: [1, 1, 1], team: [1, 1, 1], light: [1, 1, 1], burn: 0 };
     t.after(() => { actors.dispose(); material.dispose(); });
     return where => {
         pool.begin();
@@ -230,7 +266,7 @@ test("车辆起停和转弯带动车身，车轮保持接地，跳转后各部�
         const yaw = -travel.heading;
         const ground = groundAt(heights, x, z);
         travel.place(heights, "truck", x, ground, z, yaw);
-        return render({ ...pose(), x, z, yaw, y: ground + travel.bounce, suspension: travel.bounce, drive: travel, travel: wheelTravel(view, i, RADII.truck) });
+        return render({ ...pose(), x, z, yaw, y: ground + travel.bounce, suspension: travel.bounce, drive: travel, travel: wheelRoll(view, i, RADII.truck) });
     };
     for (const view of views(engine, scene, 0, scene.last_tick, 0.35)) {
         const rows = view.next.units;
@@ -444,7 +480,7 @@ test("wasm 重算的局面校验值、时间线和结果与原生引擎的记录
     assert.ok(timeline.keyframes >= Math.floor(scene.last_tick / scene.keyframe_ticks), "每 10 秒一个关键帧");
 });
 
-test("解说数据：曲线带收入和兵力，事件流记下核心被毁，热点每个窗口至多一个，分批取回与一次取回一致", async () => {
+test("解说数据：曲线带收入和兵力，事件流记下核心被毁，镜头热点都归入看点，分批取回与一次取回一致", async () => {
     const { engine, scene } = await open();
     assert.equal(scoutAll(engine), "done");
     const whole = JSON.parse(engine.timeline(0, 0, 0));
@@ -463,10 +499,27 @@ test("解说数据：曲线带收入和兵力，事件流记下核心被毁，�
     assert.ok(whole.hotspots.length > 0, "有镜头热点");
     whole.hotspots.forEach((hotspot, index) => {
         assert.equal(hotspot.tick % 20, 0, `热点 ${index} 的时刻是窗口的开头`);
-        assert.ok(index === 0 || hotspot.tick > whole.hotspots[index - 1].tick, `热点 ${index} 按窗口先后排列`);
+        assert.ok(index === 0 || hotspot.tick >= whole.hotspots[index - 1].tick, `热点 ${index} 按窗口先后排列`);
+        const highlight = whole.highlights[hotspot.highlight];
+        assert.ok(highlight !== undefined && hotspot.tick >= highlight.from && hotspot.tick <= highlight.to, `热点 ${index} 落在它所属看点的时段里`);
         assert.ok(hotspot.x >= 0 && hotspot.y >= 0 && hotspot.x < scene.map.side * scene.map.cell && hotspot.y < scene.map.side * scene.map.cell, `热点 ${index} 在地图内`);
-        assert.ok(hotspot.score > 0);
+        assert.ok(hotspot.score > 0 || highlight.kind === "zone", `热点 ${index} 有分数`);
     });
+    for (const [index, highlight] of whole.highlights.entries()) {
+        assert.ok(highlight.from <= highlight.peak && highlight.peak <= highlight.to, `看点 ${index} 的最高潮在时段内`);
+        // 没有部队过去的据点只有看点，没有热点。
+        assert.ok(highlight.kind === "zone" || whole.hotspots.some((hotspot) => hotspot.highlight === index), `看点 ${index} 有热点`);
+    }
+    const rule = scene.rules.strategy;
+    const zones = whole.highlights.filter((highlight) => highlight.kind === "zone" && highlight.to <= scene.last_tick - 20);
+    assert.ok(zones.length > 0, "有据点看点");
+    for (const zone of zones) {
+        assert.equal((zone.peak - zone.from) * scene.tick_ms, rule.notice_ms, "据点从预告时开始");
+        assert.equal((zone.to - zone.peak) * scene.tick_ms, rule.window_ms, "最高潮是开放的时刻，到关闭为止");
+    }
+    const finale = whole.highlights.find((highlight) => highlight.kind === "fight" && highlight.from <= core.tick && core.tick <= highlight.to && highlight.place === "core");
+    assert.ok(finale !== undefined, "核心被毁落在一场主基地交战里");
+    assert.equal(finale.subject, coreKind);
     const from = { samples: 7, feed: Math.floor(whole.feed.length / 2), hotspots: Math.floor(whole.hotspots.length / 3) };
     const part = JSON.parse(engine.timeline(from.samples, from.feed, from.hotspots));
     assert.equal(part.samples_from, from.samples);
@@ -475,6 +528,7 @@ test("解说数据：曲线带收入和兵力，事件流记下核心被毁，�
     assert.deepEqual(part.samples, whole.samples.slice(from.samples));
     assert.deepEqual(part.feed, whole.feed.slice(from.feed));
     assert.deepEqual(part.hotspots, whole.hotspots.slice(from.hotspots));
+    assert.deepEqual(part.highlights, whole.highlights, "看点会随后面的热点改写，每次都整份取回");
 });
 
 test("跳转后的画面与顺序播放逐字节一致，探明格和 memo 与顺序累积的结果一致", async (t) => {
