@@ -60,13 +60,20 @@ impl Orders {
         true
     }
 
+    pub fn upgrade(&mut self, at: u32, branch: snw_protocol::Upgrade, cost: u32) {
+        self.energy -= cost;
+        self.commands.push(Command::Upgrade { at: i64::from(at), branch });
+    }
+
     pub fn train(&mut self, situation: &Situation, at: u32, kind: UnitKind) -> bool {
         let rules = &situation.memory.rules;
         let spec = &rules.units[kind];
-        if self.energy < spec.cost || self.pop + spec.pop > rules.game.pop_cap || self.busy.contains(&at) {
+        let branch = situation.my_structures().find(|s| s.id == at).and_then(|s| s.upgrade);
+        let cost = rules.train_cost(kind, branch);
+        if self.energy < cost || self.pop + spec.pop > rules.game.pop_cap || self.busy.contains(&at) {
             return false;
         }
-        self.energy -= spec.cost;
+        self.energy -= cost;
         self.pop += spec.pop;
         self.busy.push(at);
         self.commands.push(Command::Train { at: i64::from(at), kind });
@@ -109,6 +116,10 @@ impl Orders {
 
     pub fn garrison(&mut self, units: &[u32], target: u32) {
         self.steer(units, |ids| Command::Garrison { ids, target: i64::from(target), queue: false });
+    }
+
+    pub fn capture(&mut self, units: &[u32], target: u32) {
+        self.steer(units, |ids| Command::Capture { ids, target: i64::from(target), queue: false });
     }
 
     pub fn follow(&mut self, units: &[u32], target: u32) {
@@ -168,6 +179,11 @@ impl Orders {
     pub(crate) fn repair(&mut self, at: u32, target: u32, cost: u32) {
         self.energy -= cost;
         self.commands.push(Command::Repair { at: i64::from(at), target: i64::from(target) });
+    }
+
+    pub(crate) fn launch(&mut self, at: u32, to: Point, cost: u32) {
+        self.energy -= cost;
+        self.commands.push(Command::Launch { at: i64::from(at), x: i64::from(to.x), y: i64::from(to.y) });
     }
 
     pub(crate) fn retain_order(&mut self, id: u32) {

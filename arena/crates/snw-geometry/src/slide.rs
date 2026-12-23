@@ -27,6 +27,12 @@ impl Square {
         (i64::from(center.x - nearest_x), i64::from(center.y - nearest_y))
     }
 
+    // 圆心斜对着格子，离它最近的是一个角。
+    fn faces_corner(self, center: Point) -> bool {
+        let (gx, gy) = self.gap(center);
+        gx != 0 && gy != 0
+    }
+
     pub fn hit_by(self, center: Point, radius: i32) -> bool {
         let (gx, gy) = self.gap(center);
         gx * gx + gy * gy < i64::from(radius) * i64::from(radius)
@@ -68,21 +74,29 @@ fn cell_range(center: Point, radius: i32) -> (i32, i32, i32, i32) {
     )
 }
 
-pub fn touches_blocked(pass: &Passability, center: Point, radius: i32) -> bool {
+pub fn touches_blocked(pass: &Passability, class: usize, center: Point) -> bool {
+    let radius = pass.class_radius(class);
     let (i0, j0, i1, j1) = cell_range(center, radius);
-    (j0..=j1).any(|j| (i0..=i1).any(|i| pass.is_blocked(i, j) && circle_hits_cell(center, radius, i, j)))
+    (j0..=j1).any(|j| (i0..=i1).any(|i| pass.blocks(class, i, j) && circle_hits_cell(center, radius, i, j)))
 }
 
+// Why: 贴墙走时圆会同时碰到前面那一格的角。按格子顺序处理，往西往北走时先碰到的是角，每一步都被顶回来一截；先离开正对着的墙面就碰不到角了，往哪边走都一样快。
 // Why: 一轮里没有推出时，之后的轮次和最后的检查扫的是同一个包围盒和圆心，结果必然是原地且不接触岩壁。
-pub fn slide(pass: &Passability, start: Point, radius: i32) -> Option<Point> {
+pub fn slide(pass: &Passability, class: usize, start: Point, walls_first: bool) -> Option<Point> {
+    let radius = pass.class_radius(class);
+    let sweeps: &[Option<bool>] = if walls_first { &[Some(false), Some(true)] } else { &[None] };
     let mut center = start;
     for _ in 0..ROUNDS {
         let (i0, j0, i1, j1) = cell_range(center, radius);
         let mut pushed = false;
-        for j in j0..=j1 {
-            for i in i0..=i1 {
-                if pass.is_blocked(i, j) && circle_hits_cell(center, radius, i, j) {
-                    center = push_out_of(center, radius, Square::cell(i, j));
+        for corners in sweeps {
+            for (i, j) in (j0..=j1).flat_map(|j| (i0..=i1).map(move |i| (i, j))) {
+                let cell = Square::cell(i, j);
+                if pass.blocks(class, i, j)
+                    && corners.is_none_or(|corners| cell.faces_corner(center) == corners)
+                    && cell.hit_by(center, radius)
+                {
+                    center = push_out_of(center, radius, cell);
                     pushed = true;
                 }
             }
@@ -91,5 +105,5 @@ pub fn slide(pass: &Passability, start: Point, radius: i32) -> Option<Point> {
             return Some(center);
         }
     }
-    (!touches_blocked(pass, center, radius)).then_some(center)
+    (!touches_blocked(pass, class, center)).then_some(center)
 }

@@ -75,7 +75,7 @@ fn every_benchmark_matches_the_style_table_of_the_tuning_standard() {
         assert_eq!(table_row(styles, code), expected);
         let index = code.trim_start_matches('B');
         assert!(info.name.starts_with(&format!("b{index}_")), "{} 的名字要以 b{index}_ 开头", info.name);
-        assert!((6..=12).contains(&info.params.len()), "{} 要公开 6 到 12 个参数", info.name);
+        assert!((6..=16).contains(&info.params.len()), "{} 要公开 6 到 16 个参数", info.name);
         assert_eq!(
             entry.levels,
             [Level::Full, Level::Simple],

@@ -5,6 +5,7 @@ pub mod expand;
 pub mod hold;
 pub mod raid;
 pub mod rush;
+mod tactics;
 
 use std::collections::BTreeSet;
 
@@ -14,7 +15,7 @@ use crate::Conduct;
 use crate::driver::Policy;
 use crate::geometry::{cells, toward};
 use crate::kernel::squad::{Squad, Task};
-use crate::kernel::{Kernel, armed, spendable};
+use crate::kernel::{Kernel, Level, armed, spendable};
 use crate::memory::MapMemory;
 use crate::orders::Orders;
 use crate::situation::Situation;
@@ -26,6 +27,16 @@ pub trait Strategy: Send {
     fn start(&mut self, kernel: &mut Kernel, memory: &MapMemory);
     fn plan(&mut self, kernel: &mut Kernel, situation: &mut Situation, orders: &mut Orders);
     fn conduct(&self, kernel: &Kernel) -> Vec<Conduct>;
+
+    // 磁暴前要不要补中继塔。
+    fn braces(&self) -> bool {
+        true
+    }
+
+    // 防空车要不要由内核派去守核心和枢纽。
+    fn posts_flaks(&self) -> bool {
+        true
+    }
 }
 
 pub struct Styled<S> {
@@ -48,6 +59,14 @@ impl<S: Strategy> Policy for Styled<S> {
         self.kernel.observe(situation);
         situation.may_build = situation.memory.my_build_turn(situation.state.tick);
         orders.energy = spendable(situation.state);
+        crate::kernel::strike::dodge(situation, orders);
+        crate::kernel::strike::launch(&self.kernel, situation, orders);
+        if self.kernel.level == Level::Full && self.strategy.posts_flaks() {
+            crate::kernel::flak::guard(&self.kernel, situation, orders);
+        }
+        if self.kernel.level == Level::Full && self.strategy.braces() {
+            crate::kernel::storm::brace(&self.kernel, situation, orders);
+        }
         if situation.memory.rules.features.strategy {
             crate::kernel::strategy::contest(situation, orders);
         }
@@ -58,6 +77,7 @@ impl<S: Strategy> Policy for Styled<S> {
         if situation.memory.rules.features.overdrive {
             crate::kernel::overdrive::plan(situation, orders);
         }
+        tactics::upgrade(situation, orders, &self.kernel.ledger);
         self.kernel.settle(situation, orders);
     }
 
@@ -102,7 +122,7 @@ pub fn threat_at_home(kernel: &Kernel, situation: &Situation) -> Option<Point> {
         .battle
         .foes
         .iter()
-        .filter(|foe| !foe.structure && foe.weapon.is_some())
+        .filter(|foe| !foe.structure && foe.bites(false))
         .filter(|foe| mine.iter().any(|at| crate::geometry::within(*at, foe.at, cells(HOME_RADIUS_CELLS / 2))))
         .min_by_key(|foe| (crate::geometry::d2(foe.at, memory.home), foe.id))
         .map(|foe| foe.at)

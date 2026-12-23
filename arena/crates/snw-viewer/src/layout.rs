@@ -107,6 +107,7 @@ section!(UnitRow, "units" {
     order_x: i32,
     order_y: i32,
     seen: u32,
+    kills: u16,
 });
 section!(StructureRow, "structures" {
     id: u32,
@@ -123,19 +124,30 @@ section!(StructureRow, "structures" {
     training: u8,
     training_progress: u16,
     charge: u32,
+    upgrade: u8,
+    emergency_seconds: u32,
     fired_at: u32,
     aim_x: i32,
     aim_y: i32,
     toward: u32,
     cut: u16,
     seen: u32,
+    deck: u8,
+    arm: u16,
+    holder: u8,
+    claimant: u8,
+    claim: u16,
 });
 section!(LinkRow, "links" { a: u32, b: u32, ax: i32, ay: i32, bx: i32, by: i32 });
 section!(ShotRow, "shots" { shooter: u32, target: u32, class: u8, kind: u8, owner: u8, from_x: i32, from_y: i32, to_x: i32, to_y: i32 });
 section!(EventRow, "events" { what: u8, class: u8, kind: u8, owner: u8, id: u32, x: i32, y: i32, value: u32 });
-section!(GhostRow, "ghosts" { id: u32, kind: u8, owner: u8, built: u8, x: i32, y: i32, hp: u32, hp_max: u32 });
+section!(GhostRow, "ghosts" { id: u32, kind: u8, owner: u8, built: u8, x: i32, y: i32, hp: u32, hp_max: u32, deck: u8 });
 section!(VisibleRow, "visible" { word: u32 });
 section!(ExploredRow, "explored" { word: u32 });
+section!(OccupationRow, "occupations" { x: i32, y: i32, team: u8, held_ms: u32 });
+section!(WreckRow, "wrecks" { x: i32, y: i32, energy: u32, rations: u32, recovered_ms: u32, remaining_ms: u32 });
+section!(ObjectiveRow, "objectives" { x: i32, y: i32, starts_in_ms: u32, remaining_ms: u32, controller: u8, decisive: u8, reward_pct: u32 });
+section!(StrikeRow, "strikes" { x: i32, y: i32, from_x: i32, from_y: i32, by: u8, left_ms: u32, id: u32 });
 section!(NoteRow, "notes" { byte: u8 });
 
 pub const HEADER: [&str; 4] = ["length", "tick", "stream", "flags"];
@@ -153,6 +165,10 @@ pub fn sections() -> Vec<SectionInfo> {
         GhostRow::info(),
         VisibleRow::info(),
         ExploredRow::info(),
+        OccupationRow::info(),
+        WreckRow::info(),
+        ObjectiveRow::info(),
+        StrikeRow::info(),
         NoteRow::info(),
     ]
 }

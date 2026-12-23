@@ -18,7 +18,10 @@ const EDGE_PCT: u32 = 60;
 const CELL: i32 = 1000;
 const JITTER: i32 = 500;
 
-pub const ARMED: [UnitKind; 4] = [UnitKind::Infantry, UnitKind::Raider, UnitKind::Heavy, UnitKind::Siege];
+pub const ARMED: [UnitKind; 6] =
+    [UnitKind::Infantry, UnitKind::Raider, UnitKind::Heavy, UnitKind::Siege, UnitKind::Gunship, UnitKind::Flak];
+// Why: 武装直升机和防空车看对手的阵容才出，U2 只列出它们的占比，达标与否只看前四种。
+pub const MAINSTAY: usize = 4;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Skirmish {
@@ -329,6 +332,17 @@ mod tests {
         }
         let rate = 100.0 * points / f64::from(games);
         assert!(rate >= 75.0, "完整内核合计得分 {rate:.1}%");
+    }
+
+    // Why: 防空车平时由内核停在核心旁边，对打时不上前的话，U1 里它整场不开火。
+    #[test]
+    fn flaks_come_forward_and_beat_the_same_cost_of_gunships() {
+        let rules = rules();
+        let army = |kind| [(kind, count_for(&rules, kind))];
+        let (flaks, gunships) = (army(UnitKind::Flak), army(UnitKind::Gunship));
+        let result = matchup(&rules, (&flaks, Level::Full), (&gunships, Level::Full), 5, 1, 16).expect("对打");
+        assert_eq!(result.first_wins, result.games, "{result:?}");
+        assert_eq!(result.second_value_left, 0, "{result:?}");
     }
 
     #[test]

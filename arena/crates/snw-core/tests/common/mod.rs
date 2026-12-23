@@ -24,6 +24,12 @@ pub fn rules() -> Rules {
     pack_rules().with_ruleset(Ruleset::Basic)
 }
 
+// 每座枢纽同分、后期也不加成的规则，单独量别的得分时用。
+pub fn even_hubs(mut rules: Rules) -> Rules {
+    rules.economy.hub_worth = None;
+    rules
+}
+
 pub fn first_batch() -> Rules {
     let mut rules = rules();
     rules.features.capture = true;

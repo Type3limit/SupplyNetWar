@@ -3,3 +3,9 @@ lint = "clippy --workspace --all-targets -- -D warnings"
 wasm = "build -p snw-core -p snw-bots --target wasm32-unknown-unknown --release"
 viewer-wasm = "rustc -p snw-viewer --lib --target wasm32-unknown-unknown --release --crate-type cdylib"
 lint-wasm = "clippy -p snw-viewer --target wasm32-unknown-unknown -- -D warnings"
+linux = "build -p snw-arena --target x86_64-unknown-linux-musl --release"
+
+# 起步包里的 Linux 版引擎：静态链接，不依赖系统库，在 Windows 上也能编。
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = ["-C", "linker-flavor=ld.lld", "-C", "link-self-contained=yes"]

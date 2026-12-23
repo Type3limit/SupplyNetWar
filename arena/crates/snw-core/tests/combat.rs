@@ -2,6 +2,7 @@ mod common;
 
 use common::*;
 use snw_core::{Order, ScenarioUnit, World};
+use snw_protocol::rules::CoreLossRules;
 use snw_protocol::{Command, Stance, StructureKind, UnitKind};
 
 fn passive(id: u32, owner: u32, kind: UnitKind, x: i32, y: i32) -> ScenarioUnit {
@@ -109,6 +110,34 @@ fn damage_subtracts_armor_with_a_floor_and_scales_against_structures() {
 }
 
 #[test]
+fn a_core_loses_at_most_so_much_per_window_and_other_structures_are_not_capped() {
+    let mut rules = rules();
+    rules.units[UnitKind::Raider].hp = 10_000;
+    let raid = rules.units[UnitKind::Raider].weapon().unwrap();
+    let hit = raid.attack * raid.structure_damage_pct / 100;
+    rules.combat.core_loss = Some(CoreLossRules { hp: hit + 1, window_ms: 4 * raid.cooldown_ms });
+    let mut scenario = duel();
+    scenario.structures.push(place_structure(20, 2, StructureKind::Factory, 30_000, 46_000));
+    scenario.units.extend((0..3).map(|k| place_unit(10 + k, 1, UnitKind::Raider, 56_000, 45_000 + 2000 * k as i32)));
+    scenario
+        .units
+        .extend((0..3).map(|k| place_unit(20 + 1 + k, 1, UnitKind::Raider, 28_000 + 2000 * k as i32, 40_000)));
+    let mut world = start_with(rules.clone(), &scenario);
+    let attack = |list: &[u32], target| Command::Attack { ids: ids(list), target, queue: false };
+    decide(&mut world, vec![(1, vec![attack(&[10, 11, 12], 2), attack(&[21, 22, 23], 20)])]);
+    let lost = |world: &World, id: u32, kind: StructureKind| rules.structures[kind].hp - structure(world, id).hp;
+    assert_eq!(lost(&world, 2, StructureKind::Core), hit + 1, "三发里第一发全额，第二发只剩一点，第三发作废");
+    assert_eq!(lost(&world, 20, StructureKind::Factory), 3 * hit);
+    let mut before = hit + 1;
+    for _ in 0..3 {
+        ticks(&mut world, ms_to_ticks(&rules, 4 * raid.cooldown_ms));
+        let now = lost(&world, 2, StructureKind::Core);
+        assert_eq!(now - before, hit + 1, "每个时段都只掉这么多");
+        before = now;
+    }
+}
+
+#[test]
 fn sustained_fire_uses_each_units_cooldown_and_applies_armor_per_hit() {
     let mut scenario = duel();
     scenario.units.extend([
@@ -118,19 +147,21 @@ fn sustained_fire_uses_each_units_cooldown_and_applies_armor_per_hit() {
         passive(13, 2, UnitKind::Heavy, 30_000, 40_000),
     ]);
     let mut world = start(&scenario);
-    let mut shots = [Vec::new(), Vec::new()];
-    for elapsed in (0..=2100).step_by(world.rules.game.tick_ms as usize) {
+    let infantry = world.rules.units[UnitKind::Infantry].weapon().unwrap();
+    let heavy = world.rules.units[UnitKind::Heavy].weapon().unwrap();
+    assert!(infantry.cooldown_ms < heavy.cooldown_ms && infantry.attack < heavy.attack);
+    let tick_ms = world.rules.game.tick_ms;
+    for elapsed in (0..=heavy.cooldown_ms).step_by(tick_ms as usize) {
         tick(&mut world);
-        for (index, shooter) in [10, 12].into_iter().enumerate() {
-            if unit(&world, shooter).fired_at == Some(shooter + 1) {
-                shots[index].push(elapsed);
-            }
+        let target = &world.rules.units[UnitKind::Heavy];
+        for (id, weapon) in [(10, infantry), (12, heavy)] {
+            let fired = elapsed.is_multiple_of(weapon.cooldown_ms);
+            assert_eq!(unit(&world, id).fired_at, fired.then_some(id + 1), "单位 {id}，{elapsed} ms");
+            let damage = weapon.attack.saturating_sub(target.armor).max(world.rules.combat.min_damage);
+            let hits = 1 + elapsed / weapon.cooldown_ms;
+            assert_eq!(unit(&world, id + 1).hp, target.hp - hits * damage, "单位 {id}，{elapsed} ms");
         }
     }
-    assert_eq!(shots[0], [0, 300, 600, 900, 1200, 1500, 1800, 2100]);
-    assert_eq!(shots[1], [0, 2100]);
-    assert_eq!(unit(&world, 11).hp, 300 - 8);
-    assert_eq!(unit(&world, 13).hp, 300 - 2 * (42 - 5));
 }
 
 #[test]
@@ -250,7 +281,9 @@ fn an_unreachable_target_is_abandoned_and_the_attack_move_goes_on() {
         place_unit(10, 1, UnitKind::Infantry, 16_500, 18_500),
         passive(31, 2, UnitKind::Infantry, 32_500, 32_000),
     ]);
-    let mut world = start(&scenario);
+    let mut rules = rules();
+    rules.vision.rock_blocks = false;
+    let mut world = start_with(rules, &scenario);
     decide(&mut world, vec![(1, vec![Command::AttackMove { ids: ids(&[10]), x: 48_500, y: 18_500, queue: false }])]);
     run_until(&mut world, 100, |world| unit(world, 10).engaged == Some(31));
     run_until(&mut world, 200, |world| unit(world, 10).engaged.is_none());

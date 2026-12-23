@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 
 use snw_geometry::line::segment_enters;
-use snw_protocol::{Event, HighRun, InitMsg, Point, Rules, StateMsg, StructureKind, Terrain, TerrainRun};
+use snw_geometry::passability::CellRect;
+use snw_protocol::{
+    DeckView, Event, HighRun, InitMsg, Point, Rules, StateMsg, StormSpan, StructureKind, Terrain, TerrainRun,
+};
 
 use crate::geometry::{CELL, d2, distance};
 
@@ -31,6 +34,8 @@ pub struct MapMemory {
     pub friends: Vec<Point>,
     pub mates: Vec<u32>,
     pub hubs: Vec<Point>,
+    hub_worth: Vec<u32>,
+    pub storms: Vec<StormSpan>,
     pub vp_goal: u32,
     terrain: Vec<Option<Terrain>>,
     high: Vec<bool>,
@@ -68,6 +73,8 @@ impl MapMemory {
             friends,
             mates,
             hubs: init.map.hubs.clone(),
+            hub_worth: init.map.hub_worth.clone(),
+            storms: init.storms.clone(),
             vp_goal: init.vp_goal,
             terrain: vec![None; (side * side) as usize],
             high: vec![false; (side * side) as usize],
@@ -244,7 +251,41 @@ impl MapMemory {
         self.rules.structures[kind].half_extent()
     }
 
+    // 枢纽的分值，普通枢纽是 100。
+    pub fn worth(&self, hub: Point) -> u32 {
+        self.hubs.iter().position(|at| *at == hub).and_then(|index| self.hub_worth.get(index)).copied().unwrap_or(100)
+    }
+
+    pub fn wet_block(&self, point: Point) -> bool {
+        let size = BLOCK_CELLS * CELL;
+        let (i, j) = (point.x.div_euclid(size), point.y.div_euclid(size));
+        i >= 0
+            && j >= 0
+            && i < self.block_side
+            && j < self.block_side
+            && self.block_wet[(j * self.block_side + i) as usize]
+    }
+
+    // 桥架在这里时桥面盖住哪些格子；跨不过河就是 None。
+    pub fn deck(&self, center: Point) -> Option<DeckView> {
+        let bridges = self.rules.map.bridges?;
+        let (i0, j0, i1, j1) = self.footprint(StructureKind::Bridge, center);
+        let rect = CellRect { i0, j0, i1: i1 - 1, j1: j1 - 1 };
+        let is = |i, j, wanted| self.terrain(i, j) == Some(wanted);
+        let deck = snw_geometry::deck::strip(
+            rect,
+            bridges.deck_width as i32,
+            |i, j| is(i, j, Terrain::Plain),
+            |i, j| is(i, j, Terrain::River),
+        )?;
+        let span = |from: i32, to: i32| (to - from + 1) as u32;
+        Some(DeckView { i: deck.i0 as u32, j: deck.j0 as u32, w: span(deck.i0, deck.i1), h: span(deck.j0, deck.j1) })
+    }
+
     pub fn fits_terrain(&self, kind: StructureKind, center: Point) -> bool {
+        if kind == StructureKind::Bridge {
+            return self.footprint_level(kind, center) && self.deck(center).is_some();
+        }
         let wanted = self.rules.structures[kind].terrain;
         let (i0, j0, i1, j1) = self.footprint(kind, center);
         let cells_fit = (j0..j1).all(|j| (i0..i1).all(|i| self.terrain(i, j) == Some(wanted)))

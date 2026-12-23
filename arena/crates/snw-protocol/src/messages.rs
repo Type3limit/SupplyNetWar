@@ -70,6 +70,12 @@ pub struct InitMap {
     pub terrain: Vec<TerrainRun>,
     pub high: Vec<HighRun>,
     pub hubs: Vec<Point>,
+    // 和 hubs 一一对应的分值，普通枢纽是 100；没有分值规则时不写。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hub_worth: Vec<u32>,
+    // 开阔图是 open，隘口图是 choke（规则 2.8）；没有自然地形的规则不分这两种，不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +156,12 @@ pub struct StateMsg {
     pub storm: StormStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<FieldView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub occupations: Vec<OccupationView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wrecks: Vec<WreckView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strikes: Vec<StrikeView>,
     pub me: Me,
     pub allies: Vec<Ally>,
     pub teams: Vec<TeamStatus>,
@@ -173,7 +185,50 @@ pub struct StormStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OccupationView {
+    pub at: Point,
+    pub team: u32,
+    pub held_ms: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WreckView {
+    pub id: u32,
+    pub at: Point,
+    pub energy: u32,
+    pub rations: u32,
+    pub remaining_ms: u32,
+    pub recovered_ms: u32,
+}
+
+// 桥面盖住的格子：左下角的格子和宽高，车辆从这里过河。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeckView {
+    pub i: u32,
+    pub j: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+// 飞行中的导弹，所有人都看得见落点。编号和耐久只在导弹打得下来的规则里有。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StrikeView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u32>,
+    pub by: u32,
+    pub x: i32,
+    pub y: i32,
+    pub lands_in_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hp: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FieldView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reward_pct: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub decisive: bool,
     pub zone: Option<Point>,
     pub starts_in_ms: u32,
     pub remaining_ms: u32,
@@ -232,6 +287,10 @@ pub struct PlayerStatus {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StructureView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade: Option<crate::Upgrade>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emergency_seconds: Option<u32>,
     pub id: u32,
     #[serde(rename = "type")]
     pub kind: StructureKind,
@@ -262,9 +321,23 @@ pub struct StructureView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stock: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arming: Option<Progress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deck: Option<DeckView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<ClaimView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timers: Option<Timers>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "nullable")]
     pub training: Option<Option<TrainingView>>,
+}
+
+// 中立设施现在归哪个选手，哪支队伍正在占、占了多久；0 表示没有。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimView {
+    pub holder: u32,
+    pub claimant: u32,
+    pub held_ms: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,6 +377,12 @@ pub struct TrainingView {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnitView {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub concealed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flanked: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub suppressed: bool,
     pub id: u32,
     #[serde(rename = "type")]
     pub kind: UnitKind,
@@ -458,6 +537,8 @@ pub enum Event {
         id: u32,
     },
     Trained {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        paid: Option<u32>,
         tick: u32,
         id: u32,
         at: u32,
@@ -531,6 +612,33 @@ pub enum Event {
         tick: u32,
         id: u32,
     },
+    Launched {
+        tick: u32,
+        id: u32,
+        by: u32,
+        x: i32,
+        y: i32,
+    },
+    Struck {
+        tick: u32,
+        by: u32,
+        x: i32,
+        y: i32,
+    },
+    Intercepted {
+        tick: u32,
+        id: u32,
+        by: u32,
+        x: i32,
+        y: i32,
+    },
+    Claimed {
+        tick: u32,
+        id: u32,
+        by: u32,
+        x: i32,
+        y: i32,
+    },
     Damaged {
         tick: u32,
         id: u32,
@@ -557,6 +665,10 @@ impl Event {
             | Event::TeamEliminated { tick, .. }
             | Event::ResearchDone { tick, .. }
             | Event::Flanked { tick, .. }
+            | Event::Launched { tick, .. }
+            | Event::Struck { tick, .. }
+            | Event::Intercepted { tick, .. }
+            | Event::Claimed { tick, .. }
             | Event::Damaged { tick, .. } => tick,
         }
     }
@@ -767,6 +879,10 @@ pub enum Command {
         y: i64,
         decoy: bool,
     },
+    Upgrade {
+        at: i64,
+        branch: crate::Upgrade,
+    },
     Repair {
         at: i64,
         target: i64,
@@ -774,6 +890,11 @@ pub enum Command {
     Give {
         to: i64,
         amount: i64,
+    },
+    Launch {
+        at: i64,
+        x: i64,
+        y: i64,
     },
 }
 
@@ -801,7 +922,9 @@ impl Command {
             Command::Research { .. } => Op::Research,
             Command::Give { .. } => Op::Give,
             Command::Radar { .. } => Op::Radar,
+            Command::Upgrade { .. } => Op::Upgrade,
             Command::Repair { .. } => Op::Repair,
+            Command::Launch { .. } => Op::Launch,
         }
     }
 

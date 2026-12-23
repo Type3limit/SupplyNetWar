@@ -4,7 +4,7 @@ use snw_geometry::line::segment_walkable;
 
 use crate::mechanisms::capture;
 use crate::navigation::{Planning, advance, plan_routes, route_blocked, separate};
-use crate::phases::combat::{Target, target_of};
+use crate::phases::combat::{Target, sight_needed, target_of};
 use crate::world::{Order, Unit, World};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -81,9 +81,15 @@ fn intent_of(world: &mut World, index: usize) -> Intent {
     if unit.fired_at.is_some() || unit.channel.is_some() {
         return Intent::Stay;
     }
-    let range = world.rules.units[unit.kind].weapon().map_or(0, |weapon| weapon.range);
+    let weapon = world.rules.units[unit.kind].weapon();
+    let range = weapon.map_or(0, |weapon| weapon.range);
     let high = world.is_unit_high(unit);
-    let reach = |target: &Target| range + world.range_bonus(high, target.high);
+    let lines = weapon.and_then(|weapon| sight_needed(world, weapon, world.flies(unit.kind)));
+    // 站在这里就打得到：射程够，中间也没有岩壁。
+    let placed = |target: &Target| {
+        let line = target.air || lines.is_none_or(|lines| lines.clear(unit.pos.cell(), target.body.center.cell()));
+        line && edge_within(unit.body(), target.body, range + world.range_bonus(high, target.high))
+    };
     match unit.order {
         None | Some(Order::Hold | Order::Sheltered { .. }) => Intent::Stay,
         Some(Order::Clear { target }) => match target_of(world, target) {
@@ -109,14 +115,10 @@ fn intent_of(world: &mut World, index: usize) -> Intent {
                 world.units[index].engaged = None;
                 return Intent::Route(to);
             };
-            if edge_within(unit.body(), target.body, reach(&target)) {
-                Intent::Stay
-            } else {
-                chase(world, unit, target, true)
-            }
+            if placed(&target) { Intent::Stay } else { chase(world, unit, target, true) }
         }
         Some(Order::Attack { target }) => match target_of(world, target) {
-            Some(target) if !edge_within(unit.body(), target.body, reach(&target)) => chase(world, unit, target, false),
+            Some(target) if !placed(&target) => chase(world, unit, target, false),
             _ => Intent::Stay,
         },
         Some(Order::Follow { target }) => match target_of(world, target) {

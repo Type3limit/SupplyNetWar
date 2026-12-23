@@ -152,7 +152,8 @@ pub fn launch_for(path: &Path) -> io::Result<Launch> {
         return Ok(Launch { program: command[0].clone(), args: command[1..].to_vec(), dir: Some(path.to_path_buf()) });
     }
     match path.extension().and_then(|extension| extension.to_str()) {
-        Some("py") => Ok(Launch { program: python, args: vec![file], dir: None }),
+        // Why: 中文 Windows 上 Python 默认用 GBK 读写标准流，脚本在备注里写中文，整条回复就不是合法的 UTF-8。
+        Some("py") => Ok(Launch { program: python, args: vec!["-X".into(), "utf8".into(), file], dir: None }),
         Some("js") => Ok(Launch { program: "node".into(), args: vec![file], dir: None }),
         _ => Err(io::Error::other(format!("不知道怎样运行 {file}：脚本应是 .py、.js 文件或带 bot.json 的目录"))),
     }

@@ -1,7 +1,8 @@
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use snw_protocol::Point;
+use snw_protocol::{DeckView, Point, Terrain};
 
 use crate::geometry::CELL;
 use crate::memory::{BLOCK_CELLS, MapMemory};
@@ -17,24 +18,50 @@ const NEIGHBORS: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Field {
     side: i32,
+    far: bool,
     cost: Vec<u32>,
 }
 
 struct Blocks<'a> {
     side: i32,
-    open: &'a [bool],
-    wet: &'a [bool],
+    // 自己的家在东南半边。
+    far: bool,
+    open: Cow<'a, [bool]>,
+    wet: Cow<'a, [bool]>,
     river: u32,
 }
 
-impl Blocks<'_> {
-    fn of(memory: &MapMemory) -> Blocks<'_> {
+impl<'a> Blocks<'a> {
+    fn of(memory: &'a MapMemory) -> Blocks<'a> {
         Blocks {
             side: memory.block_side,
-            open: &memory.block_open,
-            wet: &memory.block_wet,
+            far: Blocks::far(memory),
+            open: Cow::Borrowed(&memory.block_open),
+            wet: Cow::Borrowed(&memory.block_wet),
             river: PLAIN_WEIGHT * 100 / memory.rules.movement.river_speed_pct.max(1),
         }
+    }
+
+    fn far(memory: &MapMemory) -> bool {
+        let (home, middle) = (memory.home, memory.map_center());
+        (home.y, home.x) > (middle.y, middle.x)
+    }
+
+    // 车辆能走的方块：河谷只有桥面盖住的地方能过。
+    fn dry(memory: &'a MapMemory, decks: &[DeckView]) -> Blocks<'a> {
+        let side = memory.block_side;
+        let covered = |i: i32, j: i32| {
+            let inside = |at: i32, from: u32, span: u32| (from as i32..(from + span) as i32).contains(&at);
+            decks.iter().any(|deck| inside(i, deck.i, deck.w) && inside(j, deck.j, deck.h))
+        };
+        let mut open = memory.block_open.clone();
+        for index in (0..open.len()).filter(|index| memory.block_wet[*index]) {
+            let (i0, j0) = (index as i32 % side * BLOCK_CELLS, index as i32 / side * BLOCK_CELLS);
+            open[index] &= (j0..j0 + BLOCK_CELLS)
+                .all(|j| (i0..i0 + BLOCK_CELLS).all(|i| memory.terrain(i, j) != Some(Terrain::River) || covered(i, j)));
+        }
+        let wet = Cow::Owned(vec![false; open.len()]);
+        Blocks { side, far: Blocks::far(memory), open: Cow::Owned(open), wet, river: PLAIN_WEIGHT }
     }
 
     fn open_at(&self, i: i32, j: i32) -> bool {
@@ -52,9 +79,15 @@ impl Blocks<'_> {
 }
 
 impl Field {
+    // Why: 路程一样时、点落在方块边上时都要挑一个。总挑西北那个的话，家在西北的一方塔偏向家里，家在东南的一方塔偏向前线，两边就不公平了；从自己家那一头数起，转 180 度看两边选得一样。
+    fn rank(&self, index: usize) -> usize {
+        if self.far { self.cost.len() - 1 - index } else { index }
+    }
+
     fn block_of(&self, point: Point) -> Option<usize> {
         let size = BLOCK_CELLS * CELL;
-        let (i, j) = (point.x.div_euclid(size), point.y.div_euclid(size));
+        let edge = i32::from(self.far);
+        let (i, j) = ((point.x - edge).div_euclid(size), (point.y - edge).div_euclid(size));
         (i >= 0 && j >= 0 && i < self.side && j < self.side).then(|| (j * self.side + i) as usize)
     }
 
@@ -66,15 +99,24 @@ impl Field {
 
     // 从目标出发算路程；stops 里任何一点所在的方块定下来就停，路程更远的方块不再展开。
     pub fn toward(memory: &MapMemory, target: Point, stops: &[Point]) -> Field {
-        let blocks = Blocks::of(memory);
-        let mut field = Field { side: blocks.side, cost: vec![UNREACHED; (blocks.side * blocks.side) as usize] };
+        Field::spread(&Blocks::of(memory), target, stops)
+    }
+
+    pub fn on_dry_land(memory: &MapMemory, decks: &[DeckView], target: Point, stops: &[Point]) -> Field {
+        Field::spread(&Blocks::dry(memory, decks), target, stops)
+    }
+
+    fn spread(blocks: &Blocks, target: Point, stops: &[Point]) -> Field {
+        let cost = vec![UNREACHED; (blocks.side * blocks.side) as usize];
+        let mut field = Field { side: blocks.side, far: blocks.far, cost };
         let Some(start) = field.block_of(target) else {
             return field;
         };
         let stop_blocks: Vec<usize> = stops.iter().filter_map(|point| field.block_of(*point)).collect();
         field.cost[start] = 0;
-        let mut queue = BinaryHeap::from([Reverse((0_u32, start))]);
-        while let Some(Reverse((cost, index))) = queue.pop() {
+        let mut queue = BinaryHeap::from([Reverse((0_u32, field.rank(start)))]);
+        while let Some(Reverse((cost, rank))) = queue.pop() {
+            let index = field.rank(rank);
             if cost > field.cost[index] {
                 continue;
             }
@@ -93,7 +135,7 @@ impl Field {
                 let total = cost + blocks.step(index, next, diagonal);
                 if total < field.cost[next] {
                     field.cost[next] = total;
-                    queue.push(Reverse((total, next)));
+                    queue.push(Reverse((total, field.rank(next))));
                 }
             }
         }
@@ -107,8 +149,26 @@ impl Field {
     pub fn nearest(&self, points: &[Point]) -> Option<(Point, u32)> {
         points
             .iter()
-            .filter_map(|point| Some((*point, self.cost(*point)?)))
-            .min_by_key(|(point, cost)| (*cost, point.y, point.x))
+            .filter_map(|point| Some((*point, self.block_of(*point)?, self.cost(*point)?)))
+            .min_by_key(|(_, index, cost)| (*cost, self.rank(*index)))
+            .map(|(point, _, cost)| (point, cost))
+    }
+
+    fn downhill(&self, index: usize) -> Option<usize> {
+        let (i, j) = (index as i32 % self.side, index as i32 / self.side);
+        NEIGHBORS
+            .iter()
+            .map(|(di, dj)| (i + di, j + dj))
+            .filter(|(ni, nj)| *ni >= 0 && *nj >= 0 && *ni < self.side && *nj < self.side)
+            .map(|(ni, nj)| (nj * self.side + ni) as usize)
+            .filter(|next| self.cost[*next] < self.cost[index])
+            .min_by_key(|next| (self.cost[*next], self.rank(*next)))
+    }
+
+    // 从 from 到目标一路经过的方块中心。
+    pub fn route(&self, from: Point) -> Vec<Point> {
+        let start = self.block_of(from);
+        std::iter::successors(start, |index| self.downhill(*index)).map(|index| self.center(index)).collect()
     }
 
     // 从 from 沿路程下降最快的方向走 length 远，返回走到的方块中心。
@@ -117,13 +177,7 @@ impl Field {
         let mut walked = 0_i64;
         while walked < i64::from(length) && self.cost[index] > 0 {
             let (i, j) = (index as i32 % self.side, index as i32 / self.side);
-            let next = NEIGHBORS
-                .iter()
-                .map(|(di, dj)| (i + di, j + dj))
-                .filter(|(ni, nj)| *ni >= 0 && *nj >= 0 && *ni < self.side && *nj < self.side)
-                .map(|(ni, nj)| (nj * self.side + ni) as usize)
-                .filter(|next| self.cost[*next] < self.cost[index])
-                .min_by_key(|next| (self.cost[*next], *next))?;
+            let next = self.downhill(index)?;
             let diagonal = next as i32 % self.side != i && next as i32 / self.side != j;
             walked += i64::from(if diagonal { DIAGONAL } else { STRAIGHT });
             index = next;

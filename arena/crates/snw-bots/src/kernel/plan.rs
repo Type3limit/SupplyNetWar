@@ -6,6 +6,8 @@ use crate::orders::Orders;
 use crate::situation::{Situation, site_of, working};
 
 const DANGER_CELLS: i32 = 24;
+const SPARE_ENERGY: u32 = 220;
+const MOST_FACTORIES: usize = 3;
 
 pub fn count_mine(situation: &Situation, kind: StructureKind) -> usize {
     situation.my_structures().filter(|structure| structure.kind == kind).count()
@@ -74,11 +76,19 @@ pub fn grow_extractors(
     Step::Stuck
 }
 
+// 近的、分值高的排在前面。
 pub fn hubs_by_distance(situation: &Situation) -> Vec<Point> {
     let memory = situation.memory;
     let mut hubs = memory.hubs.clone();
-    hubs.sort_by_key(|hub| (d2(*hub, memory.home), hub.y, hub.x));
+    hubs.sort_by_key(|hub| (d2(*hub, memory.home) * 100 / i64::from(memory.worth(*hub).max(1)), hub.y, hub.x));
     hubs
+}
+
+pub fn hubs_held(situation: &Situation) -> Vec<Point> {
+    hubs_by_distance(situation)
+        .into_iter()
+        .filter(|hub| situation.my_structures().any(|structure| site_of(structure) == *hub))
+        .collect()
 }
 
 pub fn claim_hubs(
@@ -87,6 +97,17 @@ pub fn claim_hubs(
     orders: &mut Orders,
     count: usize,
     spacing: i32,
+) -> Step {
+    visit_hubs(network, situation, orders, count, spacing, true)
+}
+
+pub fn visit_hubs(
+    network: &Network,
+    situation: &mut Situation,
+    orders: &mut Orders,
+    count: usize,
+    spacing: i32,
+    expand: bool,
 ) -> Step {
     let me = situation.memory.me;
     let mut claimed = 0;
@@ -110,7 +131,7 @@ pub fn claim_hubs(
             Some(_) => continue,
             None => {}
         }
-        if situation.danger_near(hub, cells(DANGER_CELLS)) {
+        if !expand || situation.danger_near(hub, cells(DANGER_CELLS)) {
             continue;
         }
         match reach_and_build(network, situation, orders, StructureKind::Hubstation, hub, spacing) {
@@ -138,6 +159,65 @@ pub fn keep_near(
     radius: i32,
 ) -> Step {
     if mine_near(situation, kind, at, radius) >= count {
+        return Step::Arrived;
+    }
+    network.place(situation, orders, kind, at, |site| within(site, at, radius))
+}
+
+// Why: 一座兵工厂每秒只练得掉三四点能量，收入比这多时钱越攒越多；攒下一笔就再开一座，等上一座完工再看要不要接着开。
+pub fn keep_factories(
+    network: &Network,
+    situation: &mut Situation,
+    orders: &mut Orders,
+    at: Point,
+    radius: i32,
+) -> Step {
+    let factories = || situation.my_structures().filter(|structure| structure.kind == StructureKind::Factory);
+    let more = orders.energy >= SPARE_ENERGY && factories().all(|structure| structure.built);
+    let count = if more { (factories().count() + 1).min(MOST_FACTORIES) } else { 1 };
+    keep_near(network, situation, orders, StructureKind::Factory, at, count, radius)
+}
+
+// 附近的防御塔不论哪一种，凑够 count 座为止。
+pub fn keep_towers(
+    network: &Network,
+    situation: &mut Situation,
+    orders: &mut Orders,
+    kind: StructureKind,
+    at: Point,
+    count: usize,
+    radius: i32,
+) -> Step {
+    if towers_near(situation, at, radius) >= count {
+        return Step::Arrived;
+    }
+    network.place(situation, orders, kind, at, |site| within(site, at, radius))
+}
+
+pub fn towers_near(situation: &Situation, at: Point, radius: i32) -> usize {
+    let armed = |structure: &&StructureView| {
+        structure.kind != StructureKind::Core
+            && situation.memory.rules.structures[structure.kind].weapon().is_some()
+            && within(site_of(structure), at, radius)
+    };
+    situation.my_structures().filter(armed).count()
+}
+
+// 离前线远的一侧，放怕挨打又贵的建筑。
+pub fn rear(memory: &crate::memory::MapMemory, distance: i32) -> Point {
+    memory.clamp(crate::geometry::toward(memory.home, memory.map_center(), -distance), cells(6))
+}
+
+// Why: 机场和发射井都贵，规则里有、家里还没有时才造；造了几座由调用方决定。
+pub fn keep_costly(
+    network: &Network,
+    situation: &mut Situation,
+    orders: &mut Orders,
+    kind: StructureKind,
+    at: Point,
+    radius: i32,
+) -> Step {
+    if !situation.memory.rules.structures[kind].buildable || count_mine(situation, kind) > 0 {
         return Step::Arrived;
     }
     network.place(situation, orders, kind, at, |site| within(site, at, radius))

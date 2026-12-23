@@ -1,7 +1,7 @@
-use snw_core::world::team_bit;
+use snw_core::world::{footprint, team_bit};
 use snw_core::{Order, Structure, World};
 use snw_geometry::grid::Point;
-use snw_protocol::Stance;
+use snw_protocol::{Stance, StructureKind};
 
 use crate::layout::*;
 use crate::network::Network;
@@ -23,6 +23,10 @@ pub mod what {
     pub const COMPLETED: u8 = 3;
     pub const CAPTURED: u8 = 4;
     pub const POWER: u8 = 5;
+    pub const CLAIMED: u8 = 6;
+    pub const STRUCK: u8 = 7;
+    pub const PROMOTED: u8 = 8;
+    pub const INTERCEPTED: u8 = 9;
 }
 
 pub mod unit_state {
@@ -32,6 +36,16 @@ pub mod unit_state {
     pub const PASSIVE: u16 = 8;
     pub const HOLD: u16 = 16;
     pub const QUEUED: u16 = 32;
+    pub const CONCEALED: u16 = 64;
+    pub const FLANKED: u16 = 128;
+    pub const SUPPRESSED: u16 = 256;
+}
+
+// 桥面的走向：不是桥、横着跨、竖着跨。
+pub mod deck_code {
+    pub const NONE: u8 = 0;
+    pub const ACROSS: u8 = 1;
+    pub const DOWN: u8 = 2;
 }
 
 pub mod structure_state {
@@ -42,6 +56,7 @@ pub mod structure_state {
     pub const WAITING: u16 = 16;
     pub const AIMING: u16 = 32;
     pub const ALERT: u16 = 64;
+    pub const OVERDRIVE: u16 = 128;
 }
 
 pub mod player_state {
@@ -80,6 +95,10 @@ pub struct Frame {
     pub ghosts: Vec<GhostRow>,
     pub visible: Vec<VisibleRow>,
     pub explored: Vec<ExploredRow>,
+    pub occupations: Vec<OccupationRow>,
+    pub wrecks: Vec<WreckRow>,
+    pub objectives: Vec<ObjectiveRow>,
+    pub strikes: Vec<StrikeRow>,
     pub notes: Vec<NoteRow>,
 }
 
@@ -101,6 +120,10 @@ impl Frame {
             self.ghosts.len(),
             self.visible.len(),
             self.explored.len(),
+            self.occupations.len(),
+            self.wrecks.len(),
+            self.objectives.len(),
+            self.strikes.len(),
             self.notes.len(),
         ];
         for count in counts {
@@ -117,6 +140,10 @@ impl Frame {
         GhostRow::write(&self.ghosts, out);
         VisibleRow::write(&self.visible, out);
         ExploredRow::write(&self.explored, out);
+        OccupationRow::write(&self.occupations, out);
+        WreckRow::write(&self.wrecks, out);
+        ObjectiveRow::write(&self.objectives, out);
+        StrikeRow::write(&self.strikes, out);
         NoteRow::write(&self.notes, out);
         let length = (out.len() - start) as u32;
         out[start..start + 4].copy_from_slice(&length.to_le_bytes());
@@ -163,6 +190,16 @@ fn order_of(world: &World, order: Option<Order>) -> (u8, i32, i32) {
             let (x, y) = at(target);
             (order_code::CAPTURE, x, y)
         }
+    }
+}
+
+pub fn deck_of(world: &World, kind: StructureKind, pos: Point, half: i32) -> u8 {
+    if kind != StructureKind::Bridge {
+        return deck_code::NONE;
+    }
+    match world.deck(footprint(pos, half)) {
+        Some(deck) if deck.i1 - deck.i0 < deck.j1 - deck.j0 => deck_code::DOWN,
+        _ => deck_code::ACROSS,
     }
 }
 
@@ -217,6 +254,51 @@ pub fn describe(world: &mut World, tracker: &Tracker, scratch: &mut Scratch, sig
     scratch.by_x.extend(world.units.iter().enumerate().map(|(index, unit)| (unit.pos.x, index as u32)));
     scratch.by_x.sort_unstable();
     let widest = world.units.iter().map(|unit| i64::from(unit.radius)).max().unwrap_or(0);
+    let team = (sight.perspective != 0).then_some(sight.perspective);
+    frame.wrecks = world
+        .visible_wrecks(team)
+        .into_iter()
+        .map(|w| WreckRow {
+            x: w.at.x,
+            y: w.at.y,
+            energy: w.energy,
+            rations: w.rations,
+            remaining_ms: w.remaining_ms,
+            recovered_ms: w.recovered_ms,
+        })
+        .collect();
+    frame.occupations = world
+        .occupations(team)
+        .into_iter()
+        .map(|o| OccupationRow { x: o.at.x, y: o.at.y, team: o.team as u8, held_ms: o.held_ms })
+        .collect();
+    frame.objectives = snw_core::mechanisms::strategy::objective(world)
+        .into_iter()
+        .map(|z| ObjectiveRow {
+            x: z.at.x,
+            y: z.at.y,
+            starts_in_ms: z.starts_in_ms,
+            remaining_ms: z.remaining_ms,
+            decisive: z.decisive as u8,
+            controller: z.controller.unwrap_or(0) as u8,
+            reward_pct: z.reward_pct,
+        })
+        .collect();
+    frame.strikes = world
+        .strikes
+        .iter()
+        .map(|strike| StrikeRow {
+            x: strike.at.x,
+            y: strike.at.y,
+            from_x: strike.from.x,
+            from_y: strike.from.y,
+            by: strike.by as u8,
+            left_ms: strike.left_ms,
+            id: strike.id,
+        })
+        .collect();
+    let charge_ms = world.rules.strike.map_or(0, |rules| rules.charge_ms);
+    let claim_ms = world.rules.facilities.map_or(0, |rules| rules.claim_ms);
     frame.players = world
         .players
         .iter()
@@ -248,10 +330,13 @@ pub fn describe(world: &mut World, tracker: &Tracker, scratch: &mut Scratch, sig
             let (dir_x, dir_y) = tracker.dir(index);
             let (order, order_x, order_y) = order_of(world, unit.order);
             let state = (if unit.step != (0, 0) { unit_state::MOVING } else { 0 })
+                | (if unit.concealed && team.is_none_or(|id| id == unit.team) { unit_state::CONCEALED } else { 0 })
                 | (if unit.fired_at.is_some() { unit_state::FIRED } else { 0 })
                 | (if world.is_starved(unit) { unit_state::STARVED } else { 0 })
                 | (if unit.stance == Stance::Passive { unit_state::PASSIVE } else { 0 })
                 | (if unit.is_anchor() { unit_state::HOLD } else { 0 })
+                | (if unit.flanked { unit_state::FLANKED } else { 0 })
+                | (if unit.suppressed_ms > 0 { unit_state::SUPPRESSED } else { 0 })
                 | (if unit.queue.is_empty() { 0 } else { unit_state::QUEUED });
             UnitRow {
                 id: unit.id,
@@ -272,6 +357,7 @@ pub fn describe(world: &mut World, tracker: &Tracker, scratch: &mut Scratch, sig
                 order_x,
                 order_y,
                 seen: unit.seen_by as u32,
+                kills: tracker.kills(index),
             }
         })
         .collect();
@@ -288,6 +374,11 @@ pub fn describe(world: &mut World, tracker: &Tracker, scratch: &mut Scratch, sig
                 | (if structure.reboot_ms > 0 { structure_state::REBOOTING } else { 0 })
                 | (if structure.training.is_some_and(|training| training.waiting) {
                     structure_state::WAITING
+                } else {
+                    0
+                })
+                | (if structure.overdrive_ms > 0 && team.is_none_or(|id| world.sees_structure(id, structure)) {
+                    structure_state::OVERDRIVE
                 } else {
                     0
                 })
@@ -310,22 +401,32 @@ pub fn describe(world: &mut World, tracker: &Tracker, scratch: &mut Scratch, sig
                 y: structure.pos.y,
                 half: structure.half,
                 hp: structure.hp,
-                hp_max: world.structure_max_hp(structure.kind, structure.owner),
+                hp_max: world.max_hp(structure),
                 progress,
                 power: structure.power.index() as u8,
                 training,
                 training_progress,
-                charge: if structure.kind == snw_protocol::StructureKind::SupplyStation {
-                    structure.stock
+                upgrade: structure
+                    .upgrade
+                    .filter(|_| team.is_none_or(|id| world.sees_structure(id, structure)))
+                    .map_or(0, |u| u.index() as u8 + 1),
+                emergency_seconds: if team.is_none_or(|id| id == structure.team) {
+                    structure.emergency_seconds
                 } else {
-                    structure.charge
+                    0
                 },
+                charge: if structure.kind == StructureKind::SupplyStation { structure.stock } else { structure.charge },
                 fired_at: structure.fired_at.unwrap_or(0),
                 aim_x: aim.map_or(0, |at| at.x),
                 aim_y: aim.map_or(0, |at| at.y),
                 toward: scratch.network.toward(index),
                 cut: scratch.network.cut(index),
                 seen: structure.seen_by as u32,
+                deck: deck_of(world, structure.kind, structure.pos, structure.half),
+                arm: if structure.kind == StructureKind::Silo { permille(structure.arm_ms, charge_ms) } else { 0 },
+                holder: structure.holder as u8,
+                claimant: structure.claimant as u8,
+                claim: if structure.claim_ms > 0 { permille(structure.claim_ms, claim_ms) } else { 0 },
             }
         })
         .collect();
@@ -355,6 +456,12 @@ pub fn describe(world: &mut World, tracker: &Tracker, scratch: &mut Scratch, sig
             y: view.y,
             hp: view.hp,
             hp_max: view.max_hp,
+            deck: deck_of(
+                world,
+                view.kind,
+                Point::new(view.x, view.y),
+                world.rules.structures[view.kind].half_extent(),
+            ),
         })
         .collect();
     frame.visible = words(world.team_visible(team)).map(|word| VisibleRow { word }).collect();

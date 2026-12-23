@@ -81,7 +81,7 @@
     },
     {
       "id": 829915003, "type": "raider", "owner": 2, "team": 2, "x": 79400, "y": 175600, "vx": 8120,
-      "vy": -5820, "hp": 50, "max_hp": 50, "starved": false, "channel": null
+      "vy": -5820, "hp": 60, "max_hp": 60, "starved": false, "channel": null
     }
   ],
   "cables": [],

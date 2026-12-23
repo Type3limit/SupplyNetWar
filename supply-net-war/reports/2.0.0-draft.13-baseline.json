@@ -1,0 +1,1892 @@
+{
+  "rules_version": "2.0.0-draft.13",
+  "ruleset": "完整规则",
+  "seed": 1,
+  "jobs": 8,
+  "elapsed_s": 2382,
+  "games_total": 6150,
+  "game_ms": 4413.434996666667,
+  "search_games": 0,
+  "searches": [],
+  "checks": [],
+  "styles": [
+    {
+      "style": "b0_balanced",
+      "code": "B0",
+      "constraint": "任何一类花费（经济、防守建筑、部队）不超过总花费的六成",
+      "params": [
+        [
+          "eco_pct",
+          44
+        ],
+        [
+          "defense_pct",
+          21
+        ],
+        [
+          "hubs",
+          2
+        ],
+        [
+          "factory_s",
+          115
+        ],
+        [
+          "heavy_pct",
+          12
+        ],
+        [
+          "siege_pct",
+          26
+        ],
+        [
+          "raider_pct",
+          18
+        ],
+        [
+          "attack_pop",
+          16
+        ],
+        [
+          "guard_pop",
+          1
+        ],
+        [
+          "spacing_pct",
+          78
+        ],
+        [
+          "redundancy",
+          0
+        ],
+        [
+          "trucks",
+          1
+        ],
+        [
+          "airfield_s",
+          99
+        ],
+        [
+          "silo_s",
+          656
+        ]
+      ],
+      "average_pct": 63.25,
+      "against_mix_pct": 49.995953215682285,
+      "play": {
+        "spec": "b0_balanced",
+        "games": 1200,
+        "wins": 759,
+        "draws": 0,
+        "score_pct": 63.25,
+        "low_pct": 60.483870967741936,
+        "high_pct": 65.93156441844175,
+        "ranks": {
+          "1": 759,
+          "2": 441
+        },
+        "decisions": 4291027,
+        "average_us": 73.079,
+        "longest_us": 7183.6,
+        "commands": 3983434,
+        "rejected": 158,
+        "rejected_pct": 0.003966426957243424,
+        "conduct": [
+          {
+            "rule": "任何一类花费（经济、防守建筑、部队）不超过总花费的六成",
+            "broken": 4,
+            "games": 1200,
+            "broken_pct": 0.3333333333333333
+          }
+        ],
+        "trained": {
+          "flak": 746,
+          "gunship": 4383,
+          "heavy": 6975,
+          "infantry": 31699,
+          "raider": 10743,
+          "sapper": 45,
+          "scout": 1899,
+          "siege": 2280,
+          "truck": 1906
+        },
+        "unit_spend": {
+          "flak": 59648,
+          "gunship": 569790,
+          "heavy": 627336,
+          "infantry": 950910,
+          "raider": 483151,
+          "sapper": 2925,
+          "scout": 75956,
+          "siege": 250679,
+          "truck": 114330
+        },
+        "units_lost_value": 2347530,
+        "structures_lost_value": 1300710,
+        "outages": 4673
+      },
+      "buckets": {
+        "central": [
+          642,
+          65.88785046728972
+        ],
+        "choke": [
+          474,
+          65.82278481012658
+        ],
+        "open": [
+          726,
+          61.570247933884296
+        ],
+        "poor": [
+          594,
+          62.96296296296296
+        ],
+        "rich": [
+          606,
+          63.53135313531353
+        ],
+        "spread": [
+          558,
+          60.215053763440864
+        ]
+      }
+    },
+    {
+      "style": "b1_rush",
+      "code": "B1",
+      "constraint": "第一波进攻出发前不建采集站以外的经济建筑；以拆核心为目标",
+      "params": [
+        [
+          "wave",
+          37
+        ],
+        [
+          "followup",
+          15
+        ],
+        [
+          "raider_pct",
+          12
+        ],
+        [
+          "heavy_pct",
+          35
+        ],
+        [
+          "siege_pct",
+          22
+        ],
+        [
+          "factory",
+          1
+        ],
+        [
+          "extractors",
+          3
+        ],
+        [
+          "later_extractors",
+          5
+        ],
+        [
+          "later_hubs",
+          4
+        ],
+        [
+          "trucks",
+          1
+        ],
+        [
+          "depart_cargo",
+          354
+        ],
+        [
+          "regroup_pct",
+          80
+        ]
+      ],
+      "average_pct": 52.0,
+      "against_mix_pct": 50.00410757960743,
+      "play": {
+        "spec": "b1_rush",
+        "games": 1200,
+        "wins": 624,
+        "draws": 0,
+        "score_pct": 52.0,
+        "low_pct": 49.17137220176549,
+        "high_pct": 54.8158633282245,
+        "ranks": {
+          "1": 624,
+          "2": 576
+        },
+        "decisions": 4379843,
+        "average_us": 61.671,
+        "longest_us": 8292.6,
+        "commands": 6192351,
+        "rejected": 336,
+        "rejected_pct": 0.005426049007880852,
+        "conduct": [
+          {
+            "rule": "以拆核心为目标",
+            "broken": 0,
+            "games": 1200,
+            "broken_pct": 0.0
+          },
+          {
+            "rule": "第一波进攻出发前不建采集站以外的经济建筑",
+            "broken": 0,
+            "games": 1200,
+            "broken_pct": 0.0
+          }
+        ],
+        "trained": {
+          "flak": 1975,
+          "gunship": 18,
+          "heavy": 12758,
+          "infantry": 49104,
+          "raider": 12505,
+          "sapper": 31,
+          "siege": 2726,
+          "truck": 1617
+        },
+        "unit_spend": {
+          "flak": 158000,
+          "gunship": 2340,
+          "heavy": 1148220,
+          "infantry": 1473120,
+          "raider": 562725,
+          "sapper": 2015,
+          "siege": 299860,
+          "truck": 97020
+        },
+        "units_lost_value": 2557495,
+        "structures_lost_value": 983065,
+        "outages": 4314
+      },
+      "buckets": {
+        "central": [
+          642,
+          54.205607476635514
+        ],
+        "choke": [
+          474,
+          46.835443037974684
+        ],
+        "open": [
+          726,
+          55.37190082644628
+        ],
+        "poor": [
+          594,
+          50.0
+        ],
+        "rich": [
+          606,
+          53.960396039603964
+        ],
+        "spread": [
+          558,
+          49.46236559139785
+        ]
+      }
+    },
+    {
+      "style": "b3_hold",
+      "code": "B3",
+      "constraint": "不主动进攻敌方核心；占的枢纽不超过自己应得的份额加一",
+      "params": [
+        [
+          "hubs",
+          3
+        ],
+        [
+          "hub_turrets",
+          2
+        ],
+        [
+          "depots",
+          2
+        ],
+        [
+          "core_turrets",
+          0
+        ],
+        [
+          "extractors",
+          3
+        ],
+        [
+          "factory_s",
+          476
+        ],
+        [
+          "siege",
+          1
+        ],
+        [
+          "guards",
+          15
+        ],
+        [
+          "reserve",
+          0
+        ],
+        [
+          "clear_cells",
+          35
+        ],
+        [
+          "spacing_pct",
+          67
+        ],
+        [
+          "silo_s",
+          441
+        ],
+        [
+          "demolish_s",
+          112
+        ]
+      ],
+      "average_pct": 41.416666666666664,
+      "against_mix_pct": 49.992875927065505,
+      "play": {
+        "spec": "b3_hold",
+        "games": 1200,
+        "wins": 497,
+        "draws": 0,
+        "score_pct": 41.416666666666664,
+        "low_pct": 38.661352860081664,
+        "high_pct": 44.22676132371129,
+        "ranks": {
+          "1": 497,
+          "2": 703
+        },
+        "decisions": 4056974,
+        "average_us": 65.823,
+        "longest_us": 6914.3,
+        "commands": 4279233,
+        "rejected": 232,
+        "rejected_pct": 0.0054215323166558116,
+        "conduct": [
+          {
+            "rule": "不主动进攻敌方核心",
+            "broken": 0,
+            "games": 1200,
+            "broken_pct": 0.0
+          },
+          {
+            "rule": "占的枢纽不超过自己应得的份额加一",
+            "broken": 11,
+            "games": 1200,
+            "broken_pct": 0.9166666666666666
+          }
+        ],
+        "trained": {
+          "flak": 434,
+          "heavy": 422,
+          "infantry": 46932,
+          "raider": 524,
+          "sapper": 577,
+          "scout": 926,
+          "siege": 121,
+          "truck": 203
+        },
+        "unit_spend": {
+          "flak": 34560,
+          "heavy": 37629,
+          "infantry": 1407651,
+          "raider": 23336,
+          "sapper": 37469,
+          "scout": 36844,
+          "siege": 13222,
+          "truck": 12138
+        },
+        "units_lost_value": 917680,
+        "structures_lost_value": 3236645,
+        "outages": 5237
+      },
+      "buckets": {
+        "central": [
+          642,
+          42.21183800623053
+        ],
+        "choke": [
+          474,
+          49.15611814345991
+        ],
+        "open": [
+          726,
+          36.36363636363637
+        ],
+        "poor": [
+          594,
+          43.93939393939394
+        ],
+        "rich": [
+          606,
+          38.943894389438945
+        ],
+        "spread": [
+          558,
+          40.50179211469534
+        ]
+      }
+    },
+    {
+      "style": "b5_raid",
+      "code": "B5",
+      "constraint": "游骑和武装直升机占武装单位花费的六成以上；不夺取",
+      "params": [
+        [
+          "squad",
+          6
+        ],
+        [
+          "squads",
+          3
+        ],
+        [
+          "first_raid_s",
+          81
+        ],
+        [
+          "extractors",
+          10
+        ],
+        [
+          "turrets",
+          0
+        ],
+        [
+          "prey",
+          0
+        ],
+        [
+          "retreat_pct",
+          31
+        ],
+        [
+          "guards",
+          8
+        ],
+        [
+          "hubs",
+          1
+        ],
+        [
+          "gunships",
+          5
+        ],
+        [
+          "strike",
+          24
+        ]
+      ],
+      "average_pct": 43.333333333333336,
+      "against_mix_pct": 41.401458821647076,
+      "play": {
+        "spec": "b5_raid",
+        "games": 1200,
+        "wins": 520,
+        "draws": 0,
+        "score_pct": 43.333333333333336,
+        "low_pct": 40.55524700524719,
+        "high_pct": 46.153967894786156,
+        "ranks": {
+          "1": 520,
+          "2": 680
+        },
+        "decisions": 5146210,
+        "average_us": 74.537,
+        "longest_us": 8924.9,
+        "commands": 3976930,
+        "rejected": 374,
+        "rejected_pct": 0.009404238948133359,
+        "conduct": [
+          {
+            "rule": "不夺取",
+            "broken": 0,
+            "games": 1200,
+            "broken_pct": 0.0
+          },
+          {
+            "rule": "游骑和武装直升机占武装单位花费的六成以上",
+            "broken": 0,
+            "games": 1200,
+            "broken_pct": 0.0
+          }
+        ],
+        "trained": {
+          "flak": 1104,
+          "gunship": 3672,
+          "heavy": 43,
+          "infantry": 25050,
+          "raider": 81646,
+          "sapper": 87,
+          "scout": 3930
+        },
+        "unit_spend": {
+          "flak": 88208,
+          "gunship": 477360,
+          "heavy": 3870,
+          "infantry": 751467,
+          "raider": 3671166,
+          "sapper": 5649,
+          "scout": 157136
+        },
+        "units_lost_value": 3957120,
+        "structures_lost_value": 1568965,
+        "outages": 3280
+      },
+      "buckets": {
+        "central": [
+          642,
+          37.69470404984423
+        ],
+        "choke": [
+          474,
+          38.18565400843882
+        ],
+        "open": [
+          726,
+          46.69421487603306
+        ],
+        "poor": [
+          594,
+          43.0976430976431
+        ],
+        "rich": [
+          606,
+          43.56435643564357
+        ],
+        "spread": [
+          558,
+          49.82078853046595
+        ]
+      }
+    }
+  ],
+  "matrix": [
+    {
+      "first": "b0_balanced",
+      "second": "b1_rush",
+      "games": 400,
+      "score_pct": 43.0,
+      "low_pct": 38.23751858037104,
+      "high_pct": 47.89565838802449
+    },
+    {
+      "first": "b0_balanced",
+      "second": "b3_hold",
+      "games": 400,
+      "score_pct": 71.5,
+      "low_pct": 66.88796049741063,
+      "high_pct": 75.7029959568031
+    },
+    {
+      "first": "b0_balanced",
+      "second": "b5_raid",
+      "games": 400,
+      "score_pct": 75.25,
+      "low_pct": 70.79383715578093,
+      "high_pct": 79.22577449393518
+    },
+    {
+      "first": "b1_rush",
+      "second": "b3_hold",
+      "games": 400,
+      "score_pct": 40.5,
+      "low_pct": 35.8017113551682,
+      "high_pct": 45.379028816225734
+    },
+    {
+      "first": "b1_rush",
+      "second": "b5_raid",
+      "games": 400,
+      "score_pct": 58.5,
+      "low_pct": 53.61280807400124,
+      "high_pct": 63.22547703580419
+    },
+    {
+      "first": "b3_hold",
+      "second": "b5_raid",
+      "games": 400,
+      "score_pct": 36.25,
+      "low_pct": 31.690358933984026,
+      "high_pct": 41.071238682507186
+    }
+  ],
+  "weights": [
+    {
+      "style": "b0_balanced",
+      "point_pct": 25.029556980373442,
+      "median_pct": 25.995402391096857,
+      "low_pct": 17.46830842066833,
+      "high_pct": 34.907106939054025
+    },
+    {
+      "style": "b1_rush",
+      "point_pct": 56.570849240482154,
+      "median_pct": 56.418080632085974,
+      "low_pct": 47.65827366135298,
+      "high_pct": 66.6252430953224
+    },
+    {
+      "style": "b3_hold",
+      "point_pct": 18.39959377914439,
+      "median_pct": 17.578161483213584,
+      "low_pct": 7.834679036632227,
+      "high_pct": 24.96951248597502
+    },
+    {
+      "style": "b5_raid",
+      "point_pct": 5.724552820811488e-178,
+      "median_pct": 3.963228302821654e-193,
+      "low_pct": 0.0,
+      "high_pct": 8.295059369705818e-89
+    }
+  ],
+  "metrics": [
+    {
+      "code": "A1",
+      "name": "任意两个流派之间的胜率",
+      "value": "离 50% 最远的一格差 25.2 个百分点",
+      "target": "35% 到 65%",
+      "floor": "30% 到 70%",
+      "status": "crossed",
+      "detail": [
+        "b0_balanced 对 b1_rush：43.0%（38.2% 到 47.9%），达标",
+        "b0_balanced 对 b3_hold：71.5%（66.9% 到 75.7%），越过硬线",
+        "b0_balanced 对 b5_raid：75.2%（70.8% 到 79.2%），越过硬线",
+        "b1_rush 对 b3_hold：40.5%（35.8% 到 45.4%），达标",
+        "b1_rush 对 b5_raid：58.5%（53.6% 到 63.2%），达标",
+        "b3_hold 对 b5_raid：36.2%（31.7% 到 41.1%），达标"
+      ]
+    },
+    {
+      "code": "A2",
+      "name": "每个流派对其余流派的平均胜率",
+      "value": "离 50% 最远的差 13.2 个百分点",
+      "target": "45% 到 55%",
+      "floor": "42% 到 58%",
+      "status": "crossed",
+      "detail": [
+        "b0_balanced：63.2%（60.5% 到 65.9%），越过硬线",
+        "b1_rush：52.0%（49.2% 到 54.8%），达标",
+        "b3_hold：41.4%（38.7% 到 44.2%），越过硬线",
+        "b5_raid：43.3%（40.6% 到 46.2%），未达标"
+      ]
+    },
+    {
+      "code": "A3",
+      "name": "均衡混合策略里单个流派的权重",
+      "value": "最大权重的中位数 56.4%，区间上界最大 66.6%，权重不低于 5% 的流派 3 个",
+      "target": "不超过 35%，并且至少 4 个流派的权重不低于 5%",
+      "floor": "不超过 50%",
+      "status": "crossed",
+      "detail": [
+        "b0_balanced：中位数 26.0%，90% 区间 17.5% 到 34.9%",
+        "b1_rush：中位数 56.4%，90% 区间 47.7% 到 66.6%",
+        "b3_hold：中位数 17.6%，90% 区间 7.8% 到 25.0%",
+        "b5_raid：中位数 0.0%，90% 区间 0.0% 到 0.0%"
+      ]
+    },
+    {
+      "code": "A4",
+      "name": "每个流派至少有一个明显占优和一个明显吃亏的对手",
+      "value": "不满足的流派 0 个",
+      "target": "全部流派满足",
+      "floor": "至多 2 个流派不满足",
+      "status": "met",
+      "detail": [
+        "b0_balanced：有明显占优的对手，有明显吃亏的对手",
+        "b1_rush：有明显占优的对手，有明显吃亏的对手",
+        "b3_hold：有明显占优的对手，有明显吃亏的对手",
+        "b5_raid：有明显占优的对手，有明显吃亏的对手"
+      ]
+    },
+    {
+      "code": "A5",
+      "name": "每个流派对均衡混合策略的胜率",
+      "value": "最低 41.4%",
+      "target": "不低于 45%",
+      "floor": "不低于 40%",
+      "status": "missed",
+      "detail": [
+        "b0_balanced：50.0%",
+        "b1_rush：50.0%",
+        "b3_hold：50.0%",
+        "b5_raid：41.4%"
+      ]
+    },
+    {
+      "code": "W1",
+      "name": "以拆光核心结束的对局比例",
+      "value": "14.9%（358/2400 局）",
+      "target": "30% 到 55%",
+      "floor": "25% 到 60%",
+      "status": "crossed",
+      "detail": []
+    },
+    {
+      "code": "W2",
+      "name": "以胜利点达标结束的对局比例",
+      "value": "78.6%（1886/2400 局）",
+      "target": "35% 到 60%",
+      "floor": "30% 到 65%",
+      "status": "crossed",
+      "detail": []
+    },
+    {
+      "code": "W3",
+      "name": "打到时间用完的对局比例",
+      "value": "6.5%（156/2400 局）",
+      "target": "不超过 5%",
+      "floor": "不超过 10%",
+      "status": "missed",
+      "detail": []
+    },
+    {
+      "code": "W4",
+      "name": "平局比例",
+      "value": "0.0%（0/2400 局）",
+      "target": "不超过 1%",
+      "floor": "不超过 3%",
+      "status": "met",
+      "detail": []
+    },
+    {
+      "code": "W5",
+      "name": "对局长度的中位数占时间上限的比例",
+      "value": "58.5%",
+      "target": "40% 到 75%",
+      "floor": "30% 到 90%",
+      "status": "met",
+      "detail": []
+    },
+    {
+      "code": "W6",
+      "name": "在时间上限的 15% 之前结束的对局比例（不含快攻斩首）",
+      "value": "0.0%（0/1200 局）",
+      "target": "不超过 5%",
+      "floor": "不超过 10%",
+      "status": "met",
+      "detail": [
+        "快攻斩首参与的对局在时间上限的 8% 之前结束 0.0%（0/1200 局），达标"
+      ]
+    },
+    {
+      "code": "U1",
+      "name": "等造价对打时，每种有武器的单位至少有一种占优和一种吃亏的对手",
+      "value": "全部满足",
+      "target": "全部满足",
+      "floor": "没有哪种单位对其余所有单位都占优",
+      "status": "met",
+      "detail": [
+        "步兵×30 对 游骑×20：50 局，前者胜 50，后者胜 0，平 0",
+        "步兵×30 对 重甲×10：50 局，前者胜 0，后者胜 50，平 0",
+        "步兵×30 对 攻城炮×8：50 局，前者胜 15，后者胜 35，平 0",
+        "步兵×30 对 武装直升机×7：50 局，前者胜 50，后者胜 0，平 0",
+        "步兵×30 对 防空车×11：50 局，前者胜 50，后者胜 0，平 0",
+        "游骑×20 对 重甲×10：50 局，前者胜 0，后者胜 50，平 0",
+        "游骑×20 对 攻城炮×8：50 局，前者胜 50，后者胜 0，平 0",
+        "游骑×20 对 武装直升机×7：50 局，前者胜 0，后者胜 50，平 0",
+        "游骑×20 对 防空车×11：50 局，前者胜 50，后者胜 0，平 0",
+        "重甲×10 对 攻城炮×8：50 局，前者胜 2，后者胜 48，平 0",
+        "重甲×10 对 武装直升机×7：50 局，前者胜 50，后者胜 0，平 0",
+        "重甲×10 对 防空车×11：50 局，前者胜 50，后者胜 0，平 0",
+        "攻城炮×8 对 武装直升机×7：50 局，前者胜 0，后者胜 50，平 0",
+        "攻城炮×8 对 防空车×11：50 局，前者胜 50，后者胜 0，平 0",
+        "武装直升机×7 对 防空车×11：50 局，前者胜 0，后者胜 50，平 0",
+        "占优关系：infantry 胜 raider，heavy 胜 infantry，siege 胜 infantry，infantry 胜 gunship，infantry 胜 flak，heavy 胜 raider，raider 胜 siege，gunship 胜 raider，raider 胜 flak，siege 胜 heavy，heavy 胜 gunship，heavy 胜 flak，gunship 胜 siege，siege 胜 flak，flak 胜 gunship"
+      ]
+    },
+    {
+      "code": "U2",
+      "name": "每种有武器的单位占武装单位总花费的比例",
+      "value": "不满足的单位：攻城炮",
+      "target": "步兵、游骑、重甲、攻城炮各在至少 2 个流派里不低于 10%",
+      "floor": "没有哪种单位合计超过 60%",
+      "status": "missed",
+      "detail": [
+        "b0_balanced：步兵 32%，游骑 16%，重甲 21%，攻城炮 9%，武装直升机 19%，防空车 2%",
+        "b1_rush：步兵 40%，游骑 15%，重甲 32%，攻城炮 8%，武装直升机 0%，防空车 4%",
+        "b3_hold：步兵 93%，游骑 2%，重甲 2%，攻城炮 1%，武装直升机 0%，防空车 2%",
+        "b5_raid：步兵 15%，游骑 74%，重甲 0%，攻城炮 0%，武装直升机 10%，防空车 2%",
+        "全部对局合计占比最高的一种 36.2%"
+      ]
+    },
+    {
+      "code": "U3",
+      "name": "补给车在需要离开电网作战的流派里的使用",
+      "value": "快攻斩首平均每局 1.35 辆",
+      "target": "平均每局不少于 1 辆",
+      "floor": "不为 0",
+      "status": "met",
+      "detail": [
+        "运营转后期（B2）和机动（B7）还没有实现，只统计快攻斩首"
+      ]
+    },
+    {
+      "code": "S1",
+      "name": "陪练梯队高一级对低一级的合并胜率",
+      "value": "96.2%，83.9%",
+      "target": "不低于 75%",
+      "floor": "不低于 65%",
+      "status": "met",
+      "detail": [
+        "难度 1 对难度 0：800 局，96.2%（94.7% 到 97.4%）",
+        "难度 2 对难度 1：800 局，83.9%（81.2% 到 86.3%）"
+      ]
+    },
+    {
+      "code": "S2",
+      "name": "同一流派完整内核对简化内核的胜率",
+      "value": "55.5%",
+      "target": "不低于 70%",
+      "floor": "不低于 60%",
+      "status": "crossed",
+      "detail": [
+        "全部流派合并：800 局，55.5%（52.0% 到 58.9%）",
+        "b0_balanced 完整内核对简化内核：200 局，52.5%（45.6% 到 59.3%），只统计",
+        "b1_rush 完整内核对简化内核：200 局，72.5%（65.9% 到 78.2%），只统计",
+        "b3_hold 完整内核对简化内核：200 局，49.5%（42.6% 到 56.4%），只统计",
+        "b5_raid 完整内核对简化内核：200 局，47.5%（40.7% 到 54.4%），只统计"
+      ]
+    },
+    {
+      "code": "S5",
+      "name": "每局大面积断电次数的中位数",
+      "value": "7 次",
+      "target": "不少于 3 次",
+      "floor": "不少于 1 次",
+      "status": "met",
+      "detail": [
+        "夹击和夺取的次数还没有统计，这一版只统计大面积断电"
+      ]
+    },
+    {
+      "code": "P1",
+      "name": "镜像对局里胜率和出生位置的关系",
+      "value": "未测",
+      "target": "",
+      "floor": "",
+      "status": "skipped",
+      "detail": []
+    },
+    {
+      "code": "P2",
+      "name": "每个流派在每类地图上的胜率与总体胜率的差",
+      "value": "最大差 7.7 个百分点",
+      "target": "不超过 10 个百分点",
+      "floor": "不超过 15 个百分点",
+      "status": "met",
+      "detail": [
+        "b0_balanced（总体 63.2%）：枢纽集中 65.9%（642 局），多隘口 65.8%（474 局），开阔 61.6%（726 局），矿少 63.0%（594 局），矿多 63.5%（606 局），枢纽分散 60.2%（558 局）",
+        "b1_rush（总体 52.0%）：枢纽集中 54.2%（642 局），多隘口 46.8%（474 局），开阔 55.4%（726 局），矿少 50.0%（594 局），矿多 54.0%（606 局），枢纽分散 49.5%（558 局）",
+        "b3_hold（总体 41.4%）：枢纽集中 42.2%（642 局），多隘口 49.2%（474 局），开阔 36.4%（726 局），矿少 43.9%（594 局），矿多 38.9%（606 局），枢纽分散 40.5%（558 局）",
+        "b5_raid（总体 43.3%）：枢纽集中 37.7%（642 局），多隘口 38.2%（474 局），开阔 46.7%（726 局），矿少 43.1%（594 局），矿多 43.6%（606 局），枢纽分散 49.8%（558 局）"
+      ]
+    },
+    {
+      "code": "P7",
+      "name": "在隘口图和开阔图上胜率相差 10 个百分点以上的对阵",
+      "value": "6 组对阵里有 4 组",
+      "target": "不少于一半",
+      "floor": "不少于三分之一",
+      "status": "met",
+      "detail": [
+        "b0_balanced 对 b1_rush：隘口图 54.4%，开阔图 35.5%",
+        "b0_balanced 对 b3_hold：隘口图 63.3%，开阔图 76.9%",
+        "b0_balanced 对 b5_raid：隘口图 79.7%，开阔图 72.3%",
+        "b1_rush 对 b3_hold：隘口图 32.9%，开阔图 45.5%",
+        "b1_rush 对 b5_raid：隘口图 62.0%，开阔图 56.2%",
+        "b3_hold 对 b5_raid：隘口图 43.7%，开阔图 31.4%"
+      ]
+    },
+    {
+      "code": "脚本",
+      "name": "基准脚本的决策用时和被拒绝的指令",
+      "value": "最慢平均 74.5 微秒",
+      "target": "平均不超过 100 微秒，被拒绝不超过 1%",
+      "floor": "同左",
+      "status": "met",
+      "detail": [
+        "b0_balanced：平均 73.1 微秒，被拒绝 0.00%",
+        "b1_rush：平均 61.7 微秒，被拒绝 0.01%",
+        "b3_hold：平均 65.8 微秒，被拒绝 0.01%",
+        "b5_raid：平均 74.5 微秒，被拒绝 0.01%"
+      ]
+    },
+    {
+      "code": "约束",
+      "name": "各脚本违反行为约束的对局比例",
+      "value": "最高 0.9%",
+      "target": "不超过 5%",
+      "floor": "超过时参数范围要改",
+      "status": "met",
+      "detail": [
+        "b0_balanced“任何一类花费（经济、防守建筑、部队）不超过总花费的六成”：1200 局里违反 4 局（0.3%）",
+        "b1_rush“以拆核心为目标”：1200 局里违反 0 局（0.0%）",
+        "b1_rush“第一波进攻出发前不建采集站以外的经济建筑”：1200 局里违反 0 局（0.0%）",
+        "b3_hold“不主动进攻敌方核心”：1200 局里违反 0 局（0.0%）",
+        "b3_hold“占的枢纽不超过自己应得的份额加一”：1200 局里违反 11 局（0.9%）",
+        "b5_raid“不夺取”：1200 局里违反 0 局（0.0%）",
+        "b5_raid“游骑和武装直升机占武装单位花费的六成以上”：1200 局里违反 0 局（0.0%）"
+      ]
+    },
+    {
+      "code": "耗时",
+      "name": "一局两人对局用一个线程的耗时",
+      "value": "4413 毫秒",
+      "target": "不超过 2000 毫秒",
+      "floor": "超出时按实测缩减局数",
+      "status": "missed",
+      "detail": []
+    }
+  ],
+  "ladder": {
+    "ruleset": "完整规则",
+    "games_per_pair": 200,
+    "seed": 40001,
+    "jobs": 8,
+    "elapsed_ms": 1048526,
+    "pairs": [
+      {
+        "first": "t20_turtle",
+        "second": "t10_farmer",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 200,
+        "wins": 200,
+        "draws": 0,
+        "losses": 0,
+        "score_pct": 100.0
+      },
+      {
+        "first": "t20_turtle",
+        "second": "t11_rusher",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 200,
+        "wins": 183,
+        "draws": 0,
+        "losses": 17,
+        "score_pct": 91.5
+      },
+      {
+        "first": "t21_expander",
+        "second": "t10_farmer",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 200,
+        "wins": 200,
+        "draws": 0,
+        "losses": 0,
+        "score_pct": 100.0
+      },
+      {
+        "first": "t21_expander",
+        "second": "t11_rusher",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 200,
+        "wins": 88,
+        "draws": 0,
+        "losses": 112,
+        "score_pct": 44.0
+      },
+      {
+        "first": "t10_farmer",
+        "second": "t00_dummy",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 200,
+        "wins": 200,
+        "draws": 0,
+        "losses": 0,
+        "score_pct": 100.0
+      },
+      {
+        "first": "t10_farmer",
+        "second": "t01_random",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 200,
+        "wins": 170,
+        "draws": 0,
+        "losses": 30,
+        "score_pct": 85.0
+      },
+      {
+        "first": "t11_rusher",
+        "second": "t00_dummy",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 200,
+        "wins": 200,
+        "draws": 0,
+        "losses": 0,
+        "score_pct": 100.0
+      },
+      {
+        "first": "t11_rusher",
+        "second": "t01_random",
+        "group": "tiers",
+        "same_tier": false,
+        "games": 200,
+        "wins": 200,
+        "draws": 0,
+        "losses": 0,
+        "score_pct": 100.0
+      },
+      {
+        "first": "t20_turtle",
+        "second": "t21_expander",
+        "group": "tiers",
+        "same_tier": true,
+        "games": 200,
+        "wins": 138,
+        "draws": 0,
+        "losses": 62,
+        "score_pct": 69.0
+      },
+      {
+        "first": "t10_farmer",
+        "second": "t11_rusher",
+        "group": "tiers",
+        "same_tier": true,
+        "games": 200,
+        "wins": 12,
+        "draws": 0,
+        "losses": 188,
+        "score_pct": 6.0
+      },
+      {
+        "first": "t00_dummy",
+        "second": "t01_random",
+        "group": "tiers",
+        "same_tier": true,
+        "games": 200,
+        "wins": 162,
+        "draws": 0,
+        "losses": 38,
+        "score_pct": 81.0
+      },
+      {
+        "first": "b0_balanced@full",
+        "second": "b0_balanced@simple",
+        "group": "kernels",
+        "same_tier": false,
+        "games": 200,
+        "wins": 105,
+        "draws": 0,
+        "losses": 95,
+        "score_pct": 52.5
+      },
+      {
+        "first": "b1_rush@full",
+        "second": "b1_rush@simple",
+        "group": "kernels",
+        "same_tier": false,
+        "games": 200,
+        "wins": 145,
+        "draws": 0,
+        "losses": 55,
+        "score_pct": 72.5
+      },
+      {
+        "first": "b3_hold@full",
+        "second": "b3_hold@simple",
+        "group": "kernels",
+        "same_tier": false,
+        "games": 200,
+        "wins": 99,
+        "draws": 0,
+        "losses": 101,
+        "score_pct": 49.5
+      },
+      {
+        "first": "b5_raid@full",
+        "second": "b5_raid@simple",
+        "group": "kernels",
+        "same_tier": false,
+        "games": 200,
+        "wins": 95,
+        "draws": 0,
+        "losses": 105,
+        "score_pct": 47.5
+      }
+    ],
+    "s1": [
+      {
+        "label": "难度 1 对难度 0",
+        "judged": true,
+        "games": 800,
+        "score_pct": 96.25,
+        "low_pct": 94.69713051145669,
+        "high_pct": 97.36080727131046,
+        "target_pct": 75.0,
+        "floor_pct": 65.0,
+        "passed": true
+      },
+      {
+        "label": "难度 2 对难度 1",
+        "judged": true,
+        "games": 800,
+        "score_pct": 83.875,
+        "low_pct": 81.16560100427586,
+        "high_pct": 86.26061829066983,
+        "target_pct": 75.0,
+        "floor_pct": 65.0,
+        "passed": true
+      }
+    ],
+    "s2": [
+      {
+        "label": "全部流派合并",
+        "judged": true,
+        "games": 800,
+        "score_pct": 55.5,
+        "low_pct": 52.038056317674474,
+        "high_pct": 58.909374121357295,
+        "target_pct": 70.0,
+        "floor_pct": 60.0,
+        "passed": false
+      },
+      {
+        "label": "b0_balanced 完整内核对简化内核",
+        "judged": false,
+        "games": 200,
+        "score_pct": 52.5,
+        "low_pct": 45.597270710507,
+        "high_pct": 59.308499259901396,
+        "target_pct": 70.0,
+        "floor_pct": 60.0,
+        "passed": false
+      },
+      {
+        "label": "b1_rush 完整内核对简化内核",
+        "judged": false,
+        "games": 200,
+        "score_pct": 72.5,
+        "low_pct": 65.93153404748534,
+        "high_pct": 78.22039568619023,
+        "target_pct": 70.0,
+        "floor_pct": 60.0,
+        "passed": true
+      },
+      {
+        "label": "b3_hold 完整内核对简化内核",
+        "judged": false,
+        "games": 200,
+        "score_pct": 49.5,
+        "low_pct": 42.64572195415849,
+        "high_pct": 56.373124051759824,
+        "target_pct": 70.0,
+        "floor_pct": 60.0,
+        "passed": false
+      },
+      {
+        "label": "b5_raid 完整内核对简化内核",
+        "judged": false,
+        "games": 200,
+        "score_pct": 47.5,
+        "low_pct": 40.691500740098604,
+        "high_pct": 54.402729289493,
+        "target_pct": 70.0,
+        "floor_pct": 60.0,
+        "passed": false
+      }
+    ],
+    "bots": [
+      {
+        "name": "t00_dummy",
+        "role": "难度 0",
+        "games": 600,
+        "decisions": 2763303,
+        "average_us": 0.775,
+        "longest_us": 1108.1,
+        "commands": 0,
+        "rejected": 0,
+        "rejected_pct": 0.0,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "t01_random",
+        "role": "难度 0",
+        "games": 600,
+        "decisions": 2973850,
+        "average_us": 9.12,
+        "longest_us": 1946.8,
+        "commands": 13635821,
+        "rejected": 11,
+        "rejected_pct": 8.066987678996372e-05,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "t10_farmer",
+        "role": "难度 1",
+        "games": 1000,
+        "decisions": 4280207,
+        "average_us": 18.982,
+        "longest_us": 6049.4,
+        "commands": 143505,
+        "rejected": 447,
+        "rejected_pct": 0.3114874046200481,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "t11_rusher",
+        "role": "难度 1",
+        "games": 1000,
+        "decisions": 3029927,
+        "average_us": 5.619,
+        "longest_us": 2444.2,
+        "commands": 121635,
+        "rejected": 0,
+        "rejected_pct": 0.0,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "t20_turtle",
+        "role": "难度 2",
+        "games": 600,
+        "decisions": 1794743,
+        "average_us": 30.976,
+        "longest_us": 3306.0,
+        "commands": 448574,
+        "rejected": 81,
+        "rejected_pct": 0.018057221328030604,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "t21_expander",
+        "role": "难度 2",
+        "games": 600,
+        "decisions": 1575054,
+        "average_us": 29.967,
+        "longest_us": 8328.1,
+        "commands": 97552,
+        "rejected": 393,
+        "rejected_pct": 0.4028620633098245,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b0_balanced@full",
+        "role": "流派基准 B0，完整内核",
+        "games": 200,
+        "decisions": 630111,
+        "average_us": 72.271,
+        "longest_us": 7765.4,
+        "commands": 429245,
+        "rejected": 46,
+        "rejected_pct": 0.010716490582301483,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b0_balanced@simple",
+        "role": "流派基准 B0，简化内核",
+        "games": 200,
+        "decisions": 630111,
+        "average_us": 63.21,
+        "longest_us": 32043.7,
+        "commands": 196650,
+        "rejected": 49,
+        "rejected_pct": 0.024917365878464277,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b1_rush@full",
+        "role": "流派基准 B1，完整内核",
+        "games": 200,
+        "decisions": 683294,
+        "average_us": 62.045,
+        "longest_us": 7531.4,
+        "commands": 455126,
+        "rejected": 80,
+        "rejected_pct": 0.017577549953199774,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b1_rush@simple",
+        "role": "流派基准 B1，简化内核",
+        "games": 200,
+        "decisions": 683294,
+        "average_us": 53.336,
+        "longest_us": 6106.7,
+        "commands": 122592,
+        "rejected": 215,
+        "rejected_pct": 0.17537849125554686,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b3_hold@full",
+        "role": "流派基准 B3，完整内核",
+        "games": 200,
+        "decisions": 520660,
+        "average_us": 78.645,
+        "longest_us": 5168.0,
+        "commands": 283690,
+        "rejected": 43,
+        "rejected_pct": 0.01515739010892171,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b3_hold@simple",
+        "role": "流派基准 B3，简化内核",
+        "games": 200,
+        "decisions": 520660,
+        "average_us": 69.342,
+        "longest_us": 5121.4,
+        "commands": 133764,
+        "rejected": 45,
+        "rejected_pct": 0.03364133847672019,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b5_raid@full",
+        "role": "流派基准 B5，完整内核",
+        "games": 200,
+        "decisions": 1153250,
+        "average_us": 82.485,
+        "longest_us": 7008.4,
+        "commands": 1837051,
+        "rejected": 75,
+        "rejected_pct": 0.004082630259040168,
+        "rejected_ok": true,
+        "time_ok": true
+      },
+      {
+        "name": "b5_raid@simple",
+        "role": "流派基准 B5，简化内核",
+        "games": 200,
+        "decisions": 1153250,
+        "average_us": 74.585,
+        "longest_us": 7193.0,
+        "commands": 772886,
+        "rejected": 73,
+        "rejected_pct": 0.009445118685032462,
+        "rejected_ok": true,
+        "time_ok": true
+      }
+    ],
+    "games": []
+  },
+  "u1": {
+    "matchups": [
+      {
+        "first": [
+          [
+            "infantry",
+            30
+          ]
+        ],
+        "second": [
+          [
+            "raider",
+            20
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 50,
+        "second_wins": 0,
+        "draws": 0,
+        "first_score_pct": 100.0,
+        "first_value_left": 31944,
+        "second_value_left": 0,
+        "average_ms": 6842
+      },
+      {
+        "first": [
+          [
+            "infantry",
+            30
+          ]
+        ],
+        "second": [
+          [
+            "heavy",
+            10
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 0,
+        "second_wins": 50,
+        "draws": 0,
+        "first_score_pct": 0.0,
+        "first_value_left": 0,
+        "second_value_left": 33788,
+        "average_ms": 17366
+      },
+      {
+        "first": [
+          [
+            "infantry",
+            30
+          ]
+        ],
+        "second": [
+          [
+            "siege",
+            8
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 15,
+        "second_wins": 35,
+        "draws": 0,
+        "first_score_pct": 30.0,
+        "first_value_left": 3908,
+        "second_value_left": 1936,
+        "average_ms": 39202
+      },
+      {
+        "first": [
+          [
+            "infantry",
+            30
+          ]
+        ],
+        "second": [
+          [
+            "gunship",
+            7
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 50,
+        "second_wins": 0,
+        "draws": 0,
+        "first_score_pct": 100.0,
+        "first_value_left": 20153,
+        "second_value_left": 0,
+        "average_ms": 13110
+      },
+      {
+        "first": [
+          [
+            "infantry",
+            30
+          ]
+        ],
+        "second": [
+          [
+            "flak",
+            11
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 50,
+        "second_wins": 0,
+        "draws": 0,
+        "first_score_pct": 100.0,
+        "first_value_left": 45000,
+        "second_value_left": 0,
+        "average_ms": 6486
+      },
+      {
+        "first": [
+          [
+            "raider",
+            20
+          ]
+        ],
+        "second": [
+          [
+            "heavy",
+            10
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 0,
+        "second_wins": 50,
+        "draws": 0,
+        "first_score_pct": 0.0,
+        "first_value_left": 0,
+        "second_value_left": 41196,
+        "average_ms": 10926
+      },
+      {
+        "first": [
+          [
+            "raider",
+            20
+          ]
+        ],
+        "second": [
+          [
+            "siege",
+            8
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 50,
+        "second_wins": 0,
+        "draws": 0,
+        "first_score_pct": 100.0,
+        "first_value_left": 37107,
+        "second_value_left": 0,
+        "average_ms": 9354
+      },
+      {
+        "first": [
+          [
+            "raider",
+            20
+          ]
+        ],
+        "second": [
+          [
+            "gunship",
+            7
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 0,
+        "second_wins": 50,
+        "draws": 0,
+        "first_score_pct": 0.0,
+        "first_value_left": 0,
+        "second_value_left": 20356,
+        "average_ms": 21566
+      },
+      {
+        "first": [
+          [
+            "raider",
+            20
+          ]
+        ],
+        "second": [
+          [
+            "flak",
+            11
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 50,
+        "second_wins": 0,
+        "draws": 0,
+        "first_score_pct": 100.0,
+        "first_value_left": 45000,
+        "second_value_left": 0,
+        "average_ms": 6082
+      },
+      {
+        "first": [
+          [
+            "heavy",
+            10
+          ]
+        ],
+        "second": [
+          [
+            "siege",
+            8
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 2,
+        "second_wins": 48,
+        "draws": 0,
+        "first_score_pct": 4.0,
+        "first_value_left": 288,
+        "second_value_left": 6748,
+        "average_ms": 37350
+      },
+      {
+        "first": [
+          [
+            "heavy",
+            10
+          ]
+        ],
+        "second": [
+          [
+            "gunship",
+            7
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 50,
+        "second_wins": 0,
+        "draws": 0,
+        "first_score_pct": 100.0,
+        "first_value_left": 13864,
+        "second_value_left": 0,
+        "average_ms": 47838
+      },
+      {
+        "first": [
+          [
+            "heavy",
+            10
+          ]
+        ],
+        "second": [
+          [
+            "flak",
+            11
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 50,
+        "second_wins": 0,
+        "draws": 0,
+        "first_score_pct": 100.0,
+        "first_value_left": 45000,
+        "second_value_left": 0,
+        "average_ms": 9074
+      },
+      {
+        "first": [
+          [
+            "siege",
+            8
+          ]
+        ],
+        "second": [
+          [
+            "gunship",
+            7
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 0,
+        "second_wins": 50,
+        "draws": 0,
+        "first_score_pct": 0.0,
+        "first_value_left": 0,
+        "second_value_left": 45356,
+        "average_ms": 9666
+      },
+      {
+        "first": [
+          [
+            "siege",
+            8
+          ]
+        ],
+        "second": [
+          [
+            "flak",
+            11
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 50,
+        "second_wins": 0,
+        "draws": 0,
+        "first_score_pct": 100.0,
+        "first_value_left": 44000,
+        "second_value_left": 0,
+        "average_ms": 16554
+      },
+      {
+        "first": [
+          [
+            "gunship",
+            7
+          ]
+        ],
+        "second": [
+          [
+            "flak",
+            11
+          ]
+        ],
+        "first_level": "full",
+        "second_level": "full",
+        "games": 50,
+        "first_wins": 0,
+        "second_wins": 50,
+        "draws": 0,
+        "first_score_pct": 0.0,
+        "first_value_left": 0,
+        "second_value_left": 40300,
+        "average_ms": 3050
+      }
+    ],
+    "edges": [
+      [
+        "infantry",
+        "raider"
+      ],
+      [
+        "heavy",
+        "infantry"
+      ],
+      [
+        "siege",
+        "infantry"
+      ],
+      [
+        "infantry",
+        "gunship"
+      ],
+      [
+        "infantry",
+        "flak"
+      ],
+      [
+        "heavy",
+        "raider"
+      ],
+      [
+        "raider",
+        "siege"
+      ],
+      [
+        "gunship",
+        "raider"
+      ],
+      [
+        "raider",
+        "flak"
+      ],
+      [
+        "siege",
+        "heavy"
+      ],
+      [
+        "heavy",
+        "gunship"
+      ],
+      [
+        "heavy",
+        "flak"
+      ],
+      [
+        "gunship",
+        "siege"
+      ],
+      [
+        "siege",
+        "flak"
+      ],
+      [
+        "flak",
+        "gunship"
+      ]
+    ],
+    "every_unit_has_both": true,
+    "none_dominates": true
+  },
+  "p1_buckets": {},
+  "seeds": [
+    [
+      "流派矩阵",
+      1,
+      200
+    ],
+    [
+      "P1 镜像对局",
+      20001,
+      20001
+    ],
+    [
+      "陪练梯队",
+      40001,
+      40100
+    ],
+    [
+      "U1 场景",
+      1,
+      1
+    ]
+  ],
+  "skipped": [
+    [
+      "D1 到 D3",
+      "学说属于完整规则，引擎还没有实现"
+    ],
+    [
+      "N1",
+      "要用同一个脚本的疏网和密网两个版本，还没有写"
+    ],
+    [
+      "N2",
+      "暗线还没有实现；夺取和超载用到的局数还没有统计"
+    ],
+    [
+      "N3",
+      "磁暴期间断电的选手比例还没有统计"
+    ],
+    [
+      "N4",
+      "定版档的指标，并且依赖六个机制"
+    ],
+    [
+      "S3、S4",
+      "要用《引擎实现说明》第 8 节的胜率估计，它还没有实现"
+    ],
+    [
+      "S6",
+      "定版档的指标，并且依赖六个机制"
+    ],
+    [
+      "P3 到 P6",
+      "定版档的指标"
+    ],
+    [
+      "B2、B4、B6 到 B9",
+      "基准组这一版只有 B0、B1、B3、B5（《数值调优标准》第 8 节第 2 步）"
+    ],
+    [
+      "完整规则",
+      "暗线和学说还没有实现，第 5 节要求的完整规则这一版做不到"
+    ],
+    [
+      "保留集",
+      "保留集只在定版评估时使用"
+    ],
+    [
+      "漏洞搜索",
+      "定版档的工作"
+    ]
+  ]
+}

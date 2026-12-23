@@ -21,7 +21,7 @@ pub fn worker(world: &World, owner: u32, center: Point, busy: &[u32]) -> Option<
 }
 
 pub fn clearable(target: &Structure) -> bool {
-    target.kind.is_landmark() && target.team == 0 && target.owner == 0
+    target.kind.is_landmark() && !target.kind.is_facility() && target.team == 0 && target.owner == 0
 }
 
 pub fn unload(world: &mut World) {
@@ -38,12 +38,12 @@ pub fn unload(world: &mut World) {
                 s.kind == StructureKind::SupplyStation
                     && s.built
                     && s.team == truck.team
-                    && s.stock < e.station_capacity
+                    && s.stock < world.rules.station_capacity(s.upgrade)
                     && s.pos.d2(truck.pos) <= range
             })
             .min_by_key(|s| (s.pos.d2(truck.pos), s.id));
         if let Some(s) = station {
-            let transfer = e.unload_rate.min(truck.cargo).min(e.station_capacity - s.stock);
+            let transfer = e.unload_rate.min(truck.cargo).min(world.rules.station_capacity(s.upgrade) - s.stock);
             truck.cargo -= transfer;
             s.stock += transfer;
         }

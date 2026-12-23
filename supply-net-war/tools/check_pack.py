@@ -31,11 +31,12 @@ ROOT = render_docs.ROOT
 EXAMPLE_SCHEMAS = {"init": "init", "ready": "commands", "state": "state", "commands": "commands", "end": "end"}
 # 由表格渲染的列：这些键不需要在模板里逐个写占位符
 STRUCTURE_TABLE_KEYS = {"buildable", "terrain", "size", "cost", "build_ms", "hp", "upkeep", "attack", "cooldown_ms",
-                        "range", "min_range", "doctrine", "trains"}
+                        "range", "min_range", "anti_air", "indirect", "pierce", "suppresses", "doctrine", "trains"}
 # 由“地图大小”表格渲染的按人数分列的表
 PER_COUNT_TABLES = ("map.side_by_players.", "match.vp_goal_factor_by_teams.", "match.max_time_ms_by_players.")
-UNIT_TABLE_KEYS = {"cost", "train_ms", "pop", "hp", "armor", "attack", "cooldown_ms", "range", "min_range",
-                   "structure_damage_pct", "speed", "radius", "rations", "upkeep", "vision", "doctrine"}
+UNIT_TABLE_KEYS = {"mobility", "cost", "train_ms", "pop", "hp", "armor", "attack", "cooldown_ms", "range", "min_range",
+                   "structure_damage_pct", "anti_air", "air_only", "indirect", "speed", "radius", "rations", "upkeep", "vision",
+                   "doctrine"}
 UNDOCUMENTED_OK = {"note", "ruleset"}
 COORDS_PER_CELL = 1000
 MS_PER_SECOND = 1000
@@ -116,12 +117,15 @@ def check_relations(rules: dict) -> list[str]:
              if "attack" in stats]
     largest_footprint = max(stats["size"] for stats in rules["structures"].values()) * COORDS_PER_CELL
     world = rules["map"]
+    strike, flak = rules["strike"], units["flak"]
+    flak_burst = flak["attack"] * (strike["intercept"]["window_ms"] // flak["cooldown_ms"])
     relations = [
         ("storm.interval_min_ms <= storm.interval_max_ms", storm["interval_min_ms"] <= storm["interval_max_ms"]),
         ("map.ore_reserve_min <= map.ore_reserve_max", world["ore_reserve_min"] <= world["ore_reserve_max"]),
         ("map.teammate_spawn_min <= map.teammate_spawn_max",
          world["teammate_spawn_min"] <= world["teammate_spawn_max"]),
         ("map.wall_pct_min <= map.wall_pct_max < 100", world["wall_pct_min"] <= world["wall_pct_max"] < 100),
+        ("map.pass_width_min <= map.pass_width_max", world["pass_width_min"] <= world["pass_width_max"]),
         ("map.river_count_min <= map.river_count_max", world["river_count_min"] <= world["river_count_max"]),
         ("map.hub_spread_pct_min <= map.hub_spread_pct_max <= 100",
          world["hub_spread_pct_min"] <= world["hub_spread_pct_max"] <= 100),
@@ -175,6 +179,9 @@ def check_relations(rules: dict) -> list[str]:
         ("overdrive.overheat_damage_pct >= 100", over["overheat_damage_pct"] >= 100),
         ("overdrive.output_pct 的每一项 >= 100", all(pct >= 100 for pct in over["output_pct"].values())),
         ("每种武器 min_range < range", all(stats.get("min_range", 0) < stats["range"] for _, stats in armed)),
+        ("strike.intercept.window_ms <= strike.flight_ms", strike["intercept"]["window_ms"] <= strike["flight_ms"]),
+        ("一辆防空车在 strike.intercept.window_ms 里打得光一枚导弹，打不光两枚",
+         strike["intercept"]["hp"] <= flak_burst < 2 * strike["intercept"]["hp"]),
         ("storm.interval_min_ms >= max(storm.durations_ms)",
          storm["interval_min_ms"] >= max(storm["durations_ms"])),
         ("storm.count == len(storm.durations_ms)", storm["count"] == len(storm["durations_ms"])),
@@ -258,15 +265,20 @@ def check_examples(validator_class) -> list[str]:
 def check_quickstart_bot(validator_class) -> list[str]:
     messages = [load_json(f"examples/{name}.json") for name in ("init", "state", "end")]
     stdin = "".join(json.dumps(message, ensure_ascii=False) + "\n" for message in messages)
-    result = subprocess.run([sys.executable, str(ROOT / "examples" / "quickstart_bot.py")], input=stdin,
-                            capture_output=True, text=True, timeout=30)
-    if result.returncode != 0:
-        return [f"入门脚本运行出错：{result.stderr.strip()[:300]}"]
-    replies = [json.loads(line) for line in result.stdout.splitlines()]
-    if [reply.get("type") for reply in replies] != ["ready", "commands"]:
-        return ["入门脚本应当先回 ready，再回一条 commands"]
-    return [f"入门脚本的回复不符合格式：{message}"
-            for reply in replies for message in schema_errors(validator_class, "commands", reply)]
+    problems = []
+    for name in ("quickstart_bot.py", "advanced_bot.py"):
+        result = subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "examples" / name)], input=stdin,
+                                capture_output=True, encoding="utf-8", timeout=30)
+        # 进阶示例出错不退出，只写到 stderr。
+        if result.returncode != 0 or result.stderr:
+            problems.append(f"{name} 运行出错：{result.stderr.strip()[:300]}")
+            continue
+        replies = [json.loads(line) for line in result.stdout.splitlines()]
+        if [reply.get("type") for reply in replies] != ["ready", "commands"]:
+            problems.append(f"{name} 应当先回 ready，再回一条 commands")
+        problems += [f"{name} 的回复不符合格式：{message}"
+                     for reply in replies for message in schema_errors(validator_class, "commands", reply)]
+    return problems
 
 
 def run_check(check: Callable[[], list[str]]) -> list[str]:

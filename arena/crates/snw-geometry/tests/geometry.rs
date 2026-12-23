@@ -1,11 +1,13 @@
 use snw_geometry::body::{Body, edge_within, overlaps};
+use snw_geometry::deck::strip;
 use snw_geometry::grid::{Grid, Point, cell_center};
 use snw_geometry::line::{segment_clear, segment_enters, segment_walkable};
-use snw_geometry::passability::{CellRect, Passability, river_weight};
+use snw_geometry::passability::{CellRect, Mover, Passability, Tread, river_weight};
 use snw_geometry::perimeter::Perimeter;
 use snw_geometry::route::{
     FlowField, Route, Router, Search, UNREACHABLE, goal_cell, path_costs, start_cell, step_allowed, step_mask,
 };
+use snw_geometry::sight::Sightlines;
 use snw_geometry::slide::{slide, touches_blocked};
 use snw_geometry::spatial::{Entry, SpatialHash};
 use snw_geometry::steer::next_waypoint;
@@ -305,9 +307,25 @@ fn wall_slide_pushes_circles_clear_of_blocked_cells() {
     for start in
         [Point::new(9_600, 10_500), Point::new(10_200, 10_300), Point::new(11_400, 11_400), Point::new(400, 7_000)]
     {
-        let result = slide(&pass, start, 750).unwrap();
-        assert!(!touches_blocked(&pass, result, 750), "{start:?} -> {result:?}");
+        for walls_first in [false, true] {
+            let result = slide(&pass, 0, start, walls_first).unwrap();
+            assert!(!touches_blocked(&pass, 0, result), "{start:?} -> {result:?}");
+        }
     }
+}
+
+// 贴着一堵横墙朝斜里走，每一步都会压进墙里：往东走和往西走应当一样快。
+#[test]
+fn hugging_a_wall_is_as_fast_westward_as_eastward() {
+    let wall: Vec<(i32, i32)> = (0..40).map(|i| (i, 10)).collect();
+    let pass = open_map(40, &wall);
+    let walk = |way: i32, walls_first: bool| {
+        let start = Point::new(20_000, 10_000 - pass.class_radius(0));
+        let end = (0..40).fold(start, |at, _| slide(&pass, 0, at.offset(way * 240, 90), walls_first).unwrap());
+        (end.x - start.x).abs()
+    };
+    assert_eq!((walk(1, true), walk(-1, true)), (9_600, 9_600));
+    assert!(walk(-1, false) < walk(1, false), "旧规则往西走要慢一截");
 }
 
 #[test]
@@ -523,4 +541,84 @@ fn straight_shortcuts_do_not_wade_into_rivers() {
     assert!(segment_walkable(&pass, 0, center(15, 5), center(20, 5)), "从河里出发时可以直接上岸");
     assert!(segment_walkable(&pass, 0, center(10, 5), center(15, 9)), "转向点在河里时可以直接走进去");
     assert!(segment_walkable(&pass, 0, center(10, 5), center(14, 30)));
+}
+
+#[test]
+fn vehicles_need_a_deck_and_flyers_need_nothing() {
+    let grid = Grid::new(32);
+    let river: Vec<bool> = (0..grid.cells()).map(|cell| (14..18).contains(&grid.cell(cell).0)).collect();
+    let rock: Vec<bool> = (0..grid.cells()).map(|cell| grid.cell(cell) == (5, 5)).collect();
+    let [foot, vehicle, air] = [Tread::Wade, Tread::Dry, Tread::Fly].map(|tread| Mover { radius: 750, tread });
+    let mut pass = Passability::new(grid, &rock, &[foot, vehicle, air]).with_rivers(&river, river_weight(50));
+    let [foot, vehicle, air] = [foot, vehicle, air].map(|mover| pass.class_of(mover));
+    let center = |i: i32, j: i32| cell_center(i, j);
+    assert!(pass.passable(foot, 15, 10) && !pass.passable(vehicle, 15, 10) && pass.passable(air, 15, 10));
+    assert!(!pass.passable(vehicle, 13, 10), "车身会伸进水里的格子也不能停");
+    assert!(!pass.passable(foot, 5, 5) && pass.passable(air, 5, 5));
+    assert!(segment_walkable(&pass, air, center(3, 3), center(25, 9)) && !pass.passable(air, 0, 9));
+    assert_eq!(slide(&pass, air, center(5, 5), true), Some(center(5, 5)));
+    assert_eq!(slide(&pass, vehicle, Point::new(13_350, 10_500), true), Some(Point::new(13_250, 10_500)));
+    let (start, goal) = (grid.index(8, 10), grid.index(24, 10));
+    assert_eq!(path_costs(&pass, vehicle, start)[goal], UNREACHABLE);
+    let deck = CellRect { i0: 12, j0: 8, i1: 19, j1: 11 };
+    let version = pass.version();
+    pass.set_deck(deck, true);
+    assert_ne!(pass.version(), version, "通行变了，算过的路线要重算");
+    assert_ne!(path_costs(&pass, vehicle, start)[goal], UNREACHABLE);
+    assert!(pass.passable(vehicle, 15, 9) && !pass.passable(vehicle, 15, 8), "桥边一格放不下整个车身");
+    assert!(!pass.is_river(15, 9) && pass.is_river(15, 12), "桥面上不减速");
+    pass.clear_newly_blocked();
+    pass.set_deck(deck, false);
+    assert!(pass.was_newly_blocked(vehicle, grid.index(15, 9)) && !pass.was_newly_blocked(foot, grid.index(15, 9)));
+    assert!(pass.is_river(15, 9) && !pass.passable(vehicle, 15, 9));
+}
+
+#[test]
+fn a_deck_spans_the_water_between_two_banks() {
+    let place = |water: &dyn Fn(i32, i32) -> bool| {
+        let rect = CellRect { i0: 10, j0: 10, i1: 17, j1: 17 };
+        strip(rect, 4, |i, j| !water(i, j), water)
+    };
+    assert_eq!(place(&|i, _| (12..16).contains(&i)), Some(CellRect { i0: 10, j0: 12, i1: 17, j1: 15 }));
+    assert_eq!(place(&|_, j| (11..17).contains(&j)), Some(CellRect { i0: 12, j0: 10, i1: 15, j1: 17 }));
+    assert_eq!(place(&|i, _| i < 14), None, "一头还在水里");
+    assert_eq!(place(&|i, j| (12..16).contains(&i) && j < 14), None, "没有横跨整条河");
+    assert_eq!(place(&|_, _| false), None, "没有水的地方不用架桥");
+}
+
+#[test]
+fn sightlines_agree_with_the_exact_segment_test() {
+    let grid = Grid::new(40);
+    let mut seed = 7_u32;
+    let mut next = |limit: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) % limit
+    };
+    for density in [3, 12, 30] {
+        let opaque: Vec<bool> = (0..grid.cells()).map(|_| next(100) < density).collect();
+        let sight = Sightlines::new(grid, &opaque);
+        let mut blocked = 0;
+        for _ in 0..4_000 {
+            let mut cell = || (next(40) as i32, next(40) as i32);
+            let (a, b) = (cell(), cell());
+            let hides = |i: i32, j: i32| grid.contains(i, j) && (i, j) != a && (i, j) != b && opaque[grid.index(i, j)];
+            let exact = !segment_enters(cell_center(a.0, a.1), cell_center(b.0, b.1), hides);
+            assert_eq!(sight.clear(a, b), exact, "{a:?} → {b:?}");
+            assert_eq!(sight.clear(b, a), exact, "{b:?} → {a:?}");
+            blocked += i32::from(!exact);
+        }
+        assert!(blocked > 100, "密度 {density}% 只挡住 {blocked} 次");
+        let from = (17, 23);
+        let runs = sight.view(from, 9);
+        for j in 14..=32 {
+            for i in 8..=26 {
+                let seen = runs.iter().any(|run| run.j == j && (run.first..=run.last).contains(&i));
+                assert_eq!(seen, opaque[grid.index(i, j)] || sight.clear(from, (i, j)), "({i}, {j})");
+            }
+        }
+        let open = (0..grid.cells()).map(|cell| grid.cell(cell)).filter(|cell| sight.open_around(*cell, 3));
+        for (i, j) in open {
+            assert!((-3..=3).all(|dj| (-3..=3).all(|di| !sight.is_opaque(i + di, j + dj))));
+        }
+    }
 }

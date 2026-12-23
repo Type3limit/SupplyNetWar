@@ -124,6 +124,19 @@
               "y"
             ]
           }
+        },
+        "hub_worth": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "kind": {
+          "enum": [
+            "open",
+            "choke"
+          ]
         }
       },
       "required": [

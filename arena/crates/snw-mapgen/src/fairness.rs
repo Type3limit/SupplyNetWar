@@ -32,11 +32,11 @@ impl Side {
     }
 }
 
-fn compare(sides: &[Side], tolerance: u64) -> Result<(), Metric> {
+fn compare(sides: &[Side], tolerance: impl Fn(Metric) -> u64) -> Result<(), Metric> {
     for (index, first) in sides.iter().enumerate() {
         for second in &sides[index + 1..] {
             for ((metric, a), (_, b)) in first.ratios.iter().zip(&second.ratios) {
-                if !within_ratio(*a, first.members, *b, second.members, tolerance) {
+                if !within_ratio(*a, first.members, *b, second.members, tolerance(*metric)) {
                     return Err(*metric);
                 }
             }
@@ -49,10 +49,15 @@ fn compare(sides: &[Side], tolerance: u64) -> Result<(), Metric> {
     Ok(())
 }
 
-fn tolerance(draft: &Draft) -> u64 {
+// Why: 三方以上混战时，自己那几座以外最近的枢纽多半是邻居的，路程本来就参差；照样卡 fairness_tolerance_pct 要重试几十次。
+fn tolerance(draft: &Draft, sides: usize, metric: Metric) -> u64 {
     let map = &draft.rules.map;
     let tolerance = u64::from(map.fairness_tolerance_pct);
-    if map.paired_duel && draft.cores.len() == 2 { tolerance.div_ceil(2) } else { tolerance }
+    match (metric, map.rival_hub_tolerance_pct) {
+        (Metric::HubPath(rank), Some(loose)) if sides > 2 && rank >= map.hubs_per_player as usize => u64::from(loose),
+        _ if map.paired_duel && draft.cores.len() == 2 => tolerance.div_ceil(2),
+        _ => tolerance,
+    }
 }
 
 pub(crate) fn check_homes(draft: &Draft, groups: &[Vec<Lattice>]) -> Result<(), Metric> {
@@ -67,7 +72,7 @@ pub(crate) fn check_homes(draft: &Draft, groups: &[Vec<Lattice>]) -> Result<(), 
         }
         sides.push(side);
     }
-    compare(&sides, tolerance(draft))
+    compare(&sides, |metric| tolerance(draft, groups.len(), metric))
 }
 
 pub(crate) fn check_resources(draft: &Draft, groups: &[Vec<Lattice>]) -> Result<(), Metric> {
@@ -121,7 +126,7 @@ pub(crate) fn check_resources(draft: &Draft, groups: &[Vec<Lattice>]) -> Result<
         }
         sides.push(side);
     }
-    compare(&sides, tolerance(draft))
+    compare(&sides, |metric| tolerance(draft, groups.len(), metric))
 }
 
 fn home_shape(draft: &Draft, core: Lattice) -> (u64, u64) {

@@ -1,5 +1,5 @@
 use crate::grid::{CELL, Point};
-use crate::passability::Passability;
+use crate::passability::{Passability, Tread};
 
 fn floor_div(numerator: i64, denominator: i64) -> i64 {
     numerator.div_euclid(denominator)
@@ -46,10 +46,10 @@ pub fn segment_clear(pass: &Passability, class: usize, from: Point, to: Point) -
     touched_all(from, to, |i, j| pass.passable(class, i, j))
 }
 
-// Why: 《引擎实现说明》6.3：两端都不在河谷时不许抄近路踏进河谷，否则单位会放着浅滩不走。
+// Why: 《引擎实现说明》6.3：两端都不在河谷时不许抄近路踏进河谷，否则单位会放着浅滩不走；河谷不减速的单位不受这一条限制。
 pub fn segment_walkable(pass: &Passability, class: usize, from: Point, to: Point) -> bool {
     let ((fi, fj), (ti, tj)) = (from.cell(), to.cell());
-    let wade = pass.is_river(fi, fj) || pass.is_river(ti, tj);
+    let wade = pass.tread(class) != Tread::Wade || pass.is_river(fi, fj) || pass.is_river(ti, tj);
     touched_all(from, to, |i, j| pass.passable(class, i, j) && (wade || !pass.is_river(i, j)))
 }
 

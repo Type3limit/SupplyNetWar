@@ -41,6 +41,7 @@ struct TeamPart {
     id: u32,
     members: Vec<u32>,
     vp: u32,
+    vp_fraction: u32,
     eliminated_tick: Option<u32>,
     worth_at_elimination: u32,
     visible: PackedBits,
@@ -56,6 +57,8 @@ pub struct Snapshot {
     structures: Vec<Structure>,
     units: Vec<Unit>,
     ores: Vec<Ore>,
+    wrecks: Vec<crate::mechanisms::tactics::Wreck>,
+    strikes: Vec<crate::mechanisms::strike::Strike>,
     outcome: Option<Outcome>,
     ids: IdPool,
     components: Vec<Component>,
@@ -71,7 +74,12 @@ impl Snapshot {
         let units: usize = self
             .units
             .iter()
-            .map(|unit| size_of::<Unit>() + 4 * (unit.nav.cells.len() + unit.abandoned.len()) + 16 * unit.queue.len())
+            .map(|unit| {
+                size_of::<Unit>()
+                    + 4 * (unit.nav.cells.len() + unit.abandoned.len())
+                    + size_of_val(unit.nav.lead.as_slice())
+                    + 16 * (unit.queue.len() + unit.presses.len())
+            })
             .sum();
         let teams: usize = self
             .teams
@@ -87,6 +95,8 @@ impl Snapshot {
             + self.structures.len() * size_of::<Structure>()
             + self.players.len() * size_of::<Player>()
             + self.ores.len() * size_of::<Ore>()
+            + std::mem::size_of_val(self.wrecks.as_slice())
+            + std::mem::size_of_val(self.strikes.as_slice())
             + self.ids.bytes()
     }
 }
@@ -103,6 +113,10 @@ impl World {
             high: _,
             ores,
             hubs: _,
+            hub_worth: _,
+            final_hub: _,
+            wrecks,
+            strikes,
             vp_goal: _,
             max_time_ms: _,
             storms: _,
@@ -113,6 +127,8 @@ impl World {
             units,
             outcome,
             pass: _,
+            lines: _,
+            views: _,
             router: _,
             ids,
             components,
@@ -130,6 +146,8 @@ impl World {
             structures: structures.clone(),
             units: units.clone(),
             ores: ores.clone(),
+            wrecks: wrecks.clone(),
+            strikes: strikes.clone(),
             outcome: outcome.clone(),
             ids: ids.clone(),
             components: components.clone(),
@@ -150,6 +168,7 @@ impl World {
                     id: team.id,
                     members: team.members.clone(),
                     vp: team.vp,
+                    vp_fraction: team.vp_fraction,
                     eliminated_tick: team.eliminated_tick,
                     worth_at_elimination: team.worth_at_elimination,
                     visible: team.visible.unpack(side),
@@ -167,17 +186,19 @@ impl World {
                 ..player.clone()
             })
             .collect();
-        self.structures = snapshot.structures.clone();
         self.units = snapshot.units.clone();
         self.ores = snapshot.ores.clone();
+        self.wrecks = snapshot.wrecks.clone();
+        self.strikes = snapshot.strikes.clone();
         self.outcome = snapshot.outcome.clone();
         self.ids = snapshot.ids.clone();
         self.components = snapshot.components.clone();
         self.grid_dirty = snapshot.grid_dirty;
         self.pass = empty_passability(&self.rules, self.grid, &self.terrain);
-        for structure in &self.structures {
-            self.pass.set_footprint(structure.footprint(), true);
+        for structure in &snapshot.structures {
+            self.mark_ground(structure, true);
         }
+        self.structures = snapshot.structures.clone();
         self.pass.clear_newly_blocked();
         self.router = Router::new(self.grid);
         let extent = self.grid.extent();
@@ -241,12 +262,23 @@ fn player_part(player: &Player) -> Player {
 }
 
 fn team_part(team: &Team) -> TeamPart {
-    let Team { id, members, vp, eliminated_tick, worth_at_elimination, visible, explored, explored_tick: _, memory } =
-        team;
+    let Team {
+        id,
+        members,
+        vp,
+        vp_fraction,
+        eliminated_tick,
+        worth_at_elimination,
+        visible,
+        explored,
+        explored_tick: _,
+        memory,
+    } = team;
     TeamPart {
         id: *id,
         members: members.clone(),
         vp: *vp,
+        vp_fraction: *vp_fraction,
         eliminated_tick: *eliminated_tick,
         worth_at_elimination: *worth_at_elimination,
         visible: PackedBits::pack(visible),

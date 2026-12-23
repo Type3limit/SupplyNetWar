@@ -55,6 +55,33 @@ fn a_step_never_exceeds_the_speed_and_starvation_slows_it() {
     }
 }
 
+// 单位停在三面有建筑的小空地里，出口是一条两格宽、要拐弯的缝：车辆走不进这种缝，停在里面的要能挤出来。
+fn wedged(kind: UnitKind, squeeze_range: u32) -> World {
+    let mut scenario = duel();
+    let mut rows = plain(SIDE);
+    paint(&mut rows, block(20, 30, 30, 40), '#');
+    paint(&mut rows, block(21, 33, 24, 36), '.');
+    paint(&mut rows, block(23, 33, 29, 35), '.');
+    paint(&mut rows, block(27, 33, 29, 40), '.');
+    scenario.rows = rows;
+    scenario.units.push(place_unit(10, 1, kind, 22_500, 34_500));
+    let mut rules = rules();
+    rules.movement.squeeze_range = squeeze_range;
+    let mut world = start_with(rules, &scenario);
+    decide(&mut world, vec![(1, vec![move_to(&[10], 40_000, 50_000, false)])]);
+    run_until(&mut world, 400, |world| unit(world, 10).order.is_none());
+    world
+}
+
+#[test]
+fn a_wedged_unit_squeezes_out_through_a_bent_two_cell_gap() {
+    for kind in [UnitKind::Raider, UnitKind::Truck, UnitKind::Siege, UnitKind::Heavy] {
+        let near = |world: &World| length2(position(world, 10), (40_000, 50_000)) < 4_000 * 4_000;
+        assert!(near(&wedged(kind, 8_000)), "{kind:?} 没有挤出来");
+        assert!(!near(&wedged(kind, 0)), "旧规则里 {kind:?} 停在原地");
+    }
+}
+
 fn walled() -> Scenario {
     let mut scenario = duel();
     let mut rows = plain(SIDE);

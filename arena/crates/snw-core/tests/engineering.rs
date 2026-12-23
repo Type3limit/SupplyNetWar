@@ -94,7 +94,7 @@ fn fort_retains_ownership_reduces_damage_and_evacuates() {
     assert_eq!(unit(&w, 10).hp, 45);
     assert_eq!(structure(&w, 3).owner, 1);
     assert!(!unit(&w, 10).is_sheltered());
-    assert!(!snw_geometry::slide::touches_blocked(w.passability(), unit(&w, 10).pos, unit(&w, 10).radius));
+    assert!(!snw_geometry::slide::touches_blocked(w.passability(), unit(&w, 10).class, unit(&w, 10).pos));
 }
 
 #[test]

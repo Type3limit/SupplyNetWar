@@ -48,7 +48,11 @@
                       "bunker",
                       "lance",
                       "fort",
-                      "supply_station"
+                      "supply_station",
+                      "watchtower",
+                      "bridge",
+                      "airfield",
+                      "silo"
                     ]
                   },
                   "x": {
@@ -110,7 +114,9 @@
                       "truck",
                       "pioneer",
                       "scout",
-                      "sapper"
+                      "sapper",
+                      "gunship",
+                      "flak"
                     ]
                   }
                 },
@@ -567,6 +573,71 @@
                   "x",
                   "y",
                   "decoy"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "upgrade"
+                  },
+                  "at": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "branch": {
+                    "enum": [
+                      "reach",
+                      "reinforced",
+                      "yield",
+                      "reserve",
+                      "speed",
+                      "economy",
+                      "rapid",
+                      "impact",
+                      "capacity",
+                      "cover",
+                      "radius",
+                      "storage"
+                    ]
+                  }
+                },
+                "required": [
+                  "op",
+                  "at",
+                  "branch"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "launch"
+                  },
+                  "at": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512000
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512000
+                  }
+                },
+                "required": [
+                  "op",
+                  "at",
+                  "x",
+                  "y"
                 ],
                 "additionalProperties": false
               },

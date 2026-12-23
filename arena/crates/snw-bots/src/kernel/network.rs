@@ -117,7 +117,10 @@ impl Network {
         pending: &[Point],
     ) -> Step {
         let memory = situation.memory;
-        let reach = reach(&memory.rules);
+        // Why: 磁暴里连线上限缩短，还按平时的间距放，新塔接不上电，下一次决策又会在旁边再放一座。
+        let storm = situation.state.storm.active;
+        let limit = if storm { memory.rules.storm.link_range as i32 } else { i32::MAX };
+        let reach = reach(&memory.rules).min(limit);
         let anchors = situation.anchors().to_vec();
         if anchors.iter().any(|anchor| within(*anchor, target, reach) && memory.link_clear(*anchor, target)) {
             return Step::Arrived;
@@ -127,7 +130,14 @@ impl Network {
                 return Step::Stuck;
             };
             let progress = cells(MIN_PROGRESS_CELLS) as u32;
-            if pending.iter().any(|site| field.cost(*site).is_some_and(|cost| cost + progress <= left)) {
+            let ahead = |site: Point| field.cost(site).is_some_and(|cost| cost + progress <= left);
+            // Why: 刚接上电的中继塔要重启几秒才能当依托，等它启动，别在旁边再盖一座。
+            let linked = |site: Point| anchors.iter().any(|a| within(*a, site, reach) && memory.link_clear(*a, site));
+            let booting = situation
+                .my_structures()
+                .filter(|s| s.built && s.kind == StructureKind::Relay)
+                .any(|relay| ahead(site_of(relay)) && linked(site_of(relay)));
+            if booting || pending.iter().any(|site| ahead(*site)) {
                 return Step::Waiting;
             }
             let needed = left.saturating_sub(progress);

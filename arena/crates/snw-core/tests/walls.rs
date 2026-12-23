@@ -82,28 +82,27 @@ fn blocked_units_can_break_through_the_wall_and_continue_their_order() {
 
 #[test]
 fn breaching_a_finished_wall_depends_on_damage_and_cooldown() {
-    for (kind, distance, damage, hits, elapsed_ms) in [
-        (UnitKind::Infantry, 6_000, 2, 68, 20_100),
-        (UnitKind::Raider, 6_000, 12, 12, 5_500),
-        (UnitKind::Heavy, 6_000, 37, 4, 6_300),
-        (UnitKind::Siege, 12_000, 103, 2, 3_000),
-    ] {
+    for kind in [UnitKind::Infantry, UnitKind::Raider, UnitKind::Heavy, UnitKind::Siege] {
+        let distance = if kind == UnitKind::Siege { 12_000 } else { 6_000 };
         let mut scenario = duel();
         scenario.structures.push(place_structure(3, 2, StructureKind::Wall, 32_000, 32_000));
         scenario.units.push(place_unit(10, 1, kind, 32_000 - distance, 32_000));
         let mut world = start(&scenario);
-        let hp = structure(&world, 3).hp;
+        let hp = world.rules.structures[StructureKind::Wall].hp;
+        let weapon = world.rules.units[kind].weapon().unwrap();
+        let damage = (weapon.attack * weapon.structure_damage_pct / 100).max(world.rules.combat.min_damage);
+        let hits = hp.div_ceil(damage);
+        let elapsed_ms = (hits - 1) * weapon.cooldown_ms;
         let attack = Command::Attack { ids: vec![10], target: 3, queue: false };
         decide(&mut world, vec![(1, vec![attack])]);
         assert_eq!(structure(&world, 3).hp, hp - damage, "{kind:?}");
-        let mut shots = 1;
-        let limit = world.rules.ticks_for(elapsed_ms);
-        for _ in 0..limit {
+        for tick_index in 1..=world.rules.ticks_for(elapsed_ms) {
             assert!(world.structure(3).is_some(), "{kind:?}");
             tick(&mut world);
-            shots += u32::from(unit(&world, 10).fired_at == Some(3));
+            let elapsed = tick_index * world.rules.game.tick_ms;
+            let fired = elapsed.is_multiple_of(weapon.cooldown_ms);
+            assert_eq!(unit(&world, 10).fired_at, fired.then_some(3), "{kind:?}，{elapsed} ms");
         }
-        assert_eq!(shots, hits, "{kind:?}");
         assert!(world.structure(3).is_none(), "{kind:?}");
     }
 }
@@ -130,7 +129,7 @@ fn units_route_around_a_standing_wall() {
 }
 
 #[test]
-fn only_infantry_and_sappers_can_pass_a_one_cell_gap() {
+fn only_infantry_sappers_and_gunships_can_pass_a_one_cell_gap() {
     let rules = rules();
     assert_eq!(rules.unit_radii().len(), UnitKind::ALL.len());
     for &kind in UnitKind::ALL {
@@ -142,6 +141,7 @@ fn only_infantry_and_sappers_can_pass_a_one_cell_gap() {
         assert_eq!(unit(&world, 10).radius, rules.units[kind].radius as i32);
         decide(&mut world, vec![(1, vec![Command::Move { ids: vec![10], x: 40_500, y: 31_500, queue: false }])]);
         ticks(&mut world, 200);
-        assert_eq!(unit(&world, 10).pos.x > 40_000, matches!(kind, UnitKind::Infantry | UnitKind::Sapper), "{kind:?}");
+        let passes = matches!(kind, UnitKind::Infantry | UnitKind::Sapper | UnitKind::Gunship);
+        assert_eq!(unit(&world, 10).pos.x > 40_000, passes, "{kind:?}");
     }
 }

@@ -107,7 +107,7 @@ impl Strategy for Expand {
         let count =
             |kind| situation.my_structures().filter(|structure| structure.kind == kind && structure.built).count();
         orders.memo(format!(
-            "扩张：采集站 {}，枢纽站 {}，中继塔 {}",
+            "到处铺线：采集站 {}，枢纽站 {}，中继塔 {}",
             count(StructureKind::Extractor),
             count(StructureKind::Hubstation),
             count(StructureKind::Relay)

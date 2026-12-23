@@ -1,9 +1,9 @@
-use snw_geometry::grid::Point;
-use snw_protocol::{Event, Power};
+use snw_geometry::passability::Tread;
+use snw_protocol::{Event, Power, StructureKind};
 
 use crate::mechanisms::{capture, overdrive};
-use crate::placement::spawn_point;
-use crate::world::{Notice, World};
+use crate::placement::{Newborn, spawn_point};
+use crate::world::{Notice, World, mover};
 
 // Why: 规则 16 第 5 步：先推进施工和训练，再推进夺取的引导。
 pub fn run(world: &mut World) {
@@ -16,12 +16,13 @@ pub fn run(world: &mut World) {
 
 fn supported(world: &World, index: usize, found: &mut Vec<u32>) -> bool {
     let site = &world.structures[index];
-    let reach = world.rules.network.build_range;
-    let reach2 = i64::from(reach) * i64::from(reach);
+    let reach = world.max_build_range();
     world.structures_near(site.pos, reach as i32, found);
     found.iter().any(|other| {
         let other = &world.structures[*other as usize];
-        other.team == site.team && World::is_powered(other) && other.pos.d2(site.pos) <= reach2
+        other.team == site.team
+            && World::is_powered(other)
+            && other.pos.d2(site.pos) <= i64::from(world.build_range(other)).pow(2)
     })
 }
 
@@ -57,15 +58,28 @@ fn advance_sites(world: &mut World) {
         let notice = Notice::Owner { player: site.owner, event: Event::Completed { tick, id: site.id } };
         world.scratch.notices.push(notice);
         world.grid_dirty = true;
+        if site.kind == StructureKind::Bridge {
+            open_bridge(world, index);
+        }
     }
     world.scratch.found = found;
+}
+
+// Why: 规则 5.5：桥架好就是中立的，谁都能走；没有哪一方会自动朝它开火。
+fn open_bridge(world: &mut World, index: usize) {
+    let bridge = &mut world.structures[index];
+    bridge.owner = 0;
+    bridge.team = 0;
+    let bridge = bridge.clone();
+    world.mark_ground(&bridge, true);
+    world.index.structures_dirty = true;
 }
 
 fn advance_training(world: &mut World) {
     world.refresh_unit_index();
     let tick = world.tick;
     let tick_ms = world.rules.game.tick_ms;
-    let mut fresh: Vec<(Point, i32)> = Vec::new();
+    let mut fresh: Vec<Newborn> = Vec::new();
     let mut born = Vec::new();
     for index in 0..world.structures.len() {
         let trainer = &world.structures[index];
@@ -76,20 +90,32 @@ fn advance_training(world: &mut World) {
             let running =
                 World::is_working(trainer) && trainer.power == Power::Grid && !world.player(trainer.owner).brownout;
             if running {
-                training.done_ms += tick_ms * overdrive::output_pct(world, trainer) / 100;
+                let speed = if trainer.upgrade == Some(snw_protocol::Upgrade::Speed) {
+                    world.rules.tactics.map_or(100, |t| t.train_pct)
+                } else {
+                    100
+                };
+                training.done_ms += tick_ms * overdrive::output_pct(world, trainer) * speed / 10000;
             }
             training.waiting = training.done_ms >= world.rules.units[training.kind].train_ms;
         }
-        let radius = world.rules.units[training.kind].radius as i32;
-        let spot = training.waiting.then(|| spawn_point(world, trainer.pos, trainer.half, radius, &fresh)).flatten();
+        let class = world.pass.class_of(mover(&world.rules.units[training.kind]));
+        let spot = training.waiting.then(|| spawn_point(world, trainer.pos, trainer.half, class, &fresh)).flatten();
         let (owner, at) = (trainer.owner, trainer.id);
         world.structures[index].training = if spot.is_some() { None } else { Some(training) };
         let Some(spot) = spot else {
             continue;
         };
-        fresh.push((spot, radius));
+        fresh.push(Newborn {
+            pos: spot,
+            radius: world.pass.class_radius(class),
+            flies: world.pass.tread(class) == Tread::Fly,
+        });
         born.push(world.new_unit(training.unit_id, training.kind, owner, spot));
-        let notice = Notice::Owner { player: owner, event: Event::Trained { tick, id: training.unit_id, at } };
+        let notice = Notice::Owner {
+            player: owner,
+            event: Event::Trained { tick, id: training.unit_id, at, paid: world.rules.tactics.map(|_| training.paid) },
+        };
         world.scratch.notices.push(notice);
     }
     for unit in born {

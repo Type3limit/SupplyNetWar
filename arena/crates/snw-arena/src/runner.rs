@@ -83,6 +83,7 @@ pub struct SeatReport {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Activity {
     pub trained: [u32; UnitKind::ALL.len()],
+    pub unit_spend: [u32; UnitKind::ALL.len()],
     pub lost_units: [u32; UnitKind::ALL.len()],
     pub lost_structures: [u32; StructureKind::ALL.len()],
     pub outages: u32,
@@ -91,14 +92,15 @@ pub struct Activity {
 const OUTAGE_STRUCTURES: usize = 3;
 
 impl Activity {
-    fn record(&mut self, state: &StateMsg) {
+    fn record(&mut self, state: &StateMsg, rules: &Rules) {
         let me = state.me.id;
         let mut dark: Vec<u32> = Vec::new();
         for event in &state.events {
             match event {
-                Event::Trained { id, .. } => {
+                Event::Trained { id, paid, .. } => {
                     if let Some(unit) = state.units.iter().find(|unit| unit.id == *id) {
                         self.trained[unit.kind as usize] += 1;
+                        self.unit_spend[unit.kind as usize] += paid.unwrap_or(rules.units[unit.kind].cost);
                     }
                 }
                 Event::Destroyed { owner, entity_type: EntityType::Unit(kind), .. } if *owner == me => {
@@ -120,6 +122,9 @@ impl Activity {
     }
 
     pub fn merge(&mut self, other: &Activity) {
+        for (total, cost) in self.unit_spend.iter_mut().zip(other.unit_spend) {
+            *total += cost;
+        }
         for (total, count) in self.trained.iter_mut().zip(other.trained) {
             *total += count;
         }
@@ -460,7 +465,7 @@ impl<'a> Runner<'a> {
             let delivery = self.world.take_delivery(player);
             let state = self.world.state_view(player, delivery, seat.time_info());
             let seat = &mut self.seats[index];
-            seat.activity.record(&state);
+            seat.activity.record(&state, &self.world.rules);
             match seat.agent.as_ref() {
                 Some(Agent::Script(_)) => {
                     let line = serde_json::to_string(&EngineMessageRef::State(&state)).unwrap_or_default();

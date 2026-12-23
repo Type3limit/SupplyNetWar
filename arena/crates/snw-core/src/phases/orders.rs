@@ -1,7 +1,7 @@
 use snw_protocol::{Reason, Rejection};
 
 use crate::events::destroyed_structure;
-use crate::mechanisms::{capture, overdrive};
+use crate::mechanisms::{capture, overdrive, strike};
 use crate::placement::clear_sites;
 use crate::world::{Accepted, Directive, Order, Structure, Training, Unit, World};
 
@@ -47,7 +47,9 @@ fn reject_later(world: &mut World, entry: &mut Accepted, reason: Reason) {
 fn void_orphans(world: &mut World, accepted: &mut [Accepted]) {
     for entry in accepted.iter_mut() {
         let orphaned = match &entry.directive {
-            Directive::Train { at, .. } => world.structure_index(*at).is_none(),
+            Directive::Upgrade { at, .. } | Directive::Train { at, .. } | Directive::Launch { at, .. } => {
+                world.structure_index(*at).is_none()
+            }
             Directive::Repair { at, target, .. } => {
                 [*at, *target].iter().any(|id| world.structure(*id).is_none() && world.unit(*id).is_none())
             }
@@ -151,13 +153,28 @@ fn apply_orders(world: &mut World, accepted: &[Accepted]) {
             Directive::Build { kind, center } => {
                 world.player_mut(entry.player).energy -= world.structure_cost(*kind);
                 let structure = site(world, entry, *kind, *center);
-                sites.push(structure.id);
+                // 桥的工地不挡路，站在上面的单位不用让开。
+                if *kind != snw_protocol::StructureKind::Bridge {
+                    sites.push(structure.id);
+                }
                 world.insert_structure(structure);
             }
-            Directive::Train { at, kind } => {
-                world.player_mut(entry.player).energy -= world.rules.units[*kind].cost;
+            Directive::Upgrade { at, branch, cost } => {
+                if let Some(i) = world.structure_index(*at) {
+                    world.player_mut(entry.player).energy -= cost;
+                    let s = &mut world.structures[i];
+                    s.upgrade = Some(*branch);
+                    if *branch == snw_protocol::Upgrade::Reinforced {
+                        s.hp += world.rules.tactics.map_or(0, |t| t.relay_hp);
+                    }
+                    world.grid_dirty |= s.kind == snw_protocol::StructureKind::Relay;
+                }
+            }
+            Directive::Train { at, kind, cost } => {
+                world.player_mut(entry.player).energy -= cost;
                 if let Some(index) = world.structure_index(*at) {
-                    let training = Training { kind: *kind, unit_id: entry.new_id, done_ms: 0, waiting: false };
+                    let training =
+                        Training { kind: *kind, paid: *cost, unit_id: entry.new_id, done_ms: 0, waiting: false };
                     world.structures[index].training = Some(training);
                 }
             }
@@ -181,6 +198,7 @@ fn apply_orders(world: &mut World, accepted: &[Accepted]) {
             Directive::Repair { at, target, cost } => {
                 crate::mechanisms::strategy::repair(world, entry.player, *at, *target, *cost)
             }
+            Directive::Launch { at, to, cost } => strike::launch(world, entry.player, *at, *to, *cost),
             Directive::Overdrive { id } => {
                 if let Some(index) = world.structure_index(*id) {
                     overdrive::start(world, index);

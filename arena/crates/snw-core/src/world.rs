@@ -1,14 +1,16 @@
 use std::collections::BTreeMap;
 
 use snw_geometry::body::Body;
+use snw_geometry::deck::strip;
 use snw_geometry::grid::{BitGrid, CELL, Grid, Point};
-use snw_geometry::passability::{CellRect, Passability};
+use snw_geometry::passability::{CellRect, Mover, Passability, Tread};
 use snw_geometry::route::Router;
+use snw_geometry::sight::{Run, Sightlines};
 use snw_geometry::spatial::{Entry, SpatialHash};
 use snw_protocol::rng::Rng;
 use snw_protocol::{
-    ChannelOp, Doctrine, EndReason, Event, InboxMsg, Op, OrderView, Power, RankEntry, Rejection, Rules, Say, Stance,
-    StormSpan, StructureKind, StructureView, Terrain, UnitKind,
+    ChannelOp, Doctrine, EndReason, Event, InboxMsg, Mobility, Op, OrderView, Power, RankEntry, Rejection, Rules, Say,
+    Stance, StormSpan, StructureKind, StructureView, Terrain, UnitKind, UnitSpec,
 };
 
 pub const MAX_ENTITY_ID: u32 = 2_147_483_647;
@@ -16,6 +18,7 @@ pub const BUCKET: i32 = 8 * CELL;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Training {
+    pub paid: u32,
     pub kind: UnitKind,
     pub unit_id: u32,
     pub done_ms: u32,
@@ -24,6 +27,8 @@ pub struct Training {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Structure {
+    pub upgrade: Option<snw_protocol::Upgrade>,
+    pub emergency_seconds: u32,
     pub id: u32,
     pub kind: StructureKind,
     pub owner: u32,
@@ -34,6 +39,8 @@ pub struct Structure {
     pub built: bool,
     pub progress_ms: u32,
     pub damage_taken: u32,
+    // 核心在这个时段里已经掉了多少耐久（规则 7.11）。
+    pub lost: u32,
     pub power: Power,
     pub joined_grid: bool,
     pub reboot_ms: u32,
@@ -49,6 +56,11 @@ pub struct Structure {
     pub expose_ms: u32,
     pub overdrive_ms: u32,
     pub overheat_ms: u32,
+    pub arm_ms: u32,
+    // 中立设施归哪个选手；哪支队伍正在占，占了多久。
+    pub holder: u32,
+    pub claimant: u32,
+    pub claim_ms: u32,
     pub seen_by: u64,
 }
 
@@ -60,6 +72,16 @@ impl Structure {
     pub fn footprint(&self) -> CellRect {
         footprint(self.pos, self.half)
     }
+}
+
+// Why: 规则 2.4：没写走法的旧规则里所有单位都能涉水。
+pub(crate) fn mover(spec: &UnitSpec) -> Mover {
+    let tread = match spec.mobility {
+        None | Some(Mobility::Foot) => Tread::Wade,
+        Some(Mobility::Vehicle) => Tread::Dry,
+        Some(Mobility::Air) => Tread::Fly,
+    };
+    Mover { radius: spec.radius, tread }
 }
 
 pub fn footprint(center: Point, half: i32) -> CellRect {
@@ -119,6 +141,8 @@ pub struct Nav {
     pub pending: bool,
     pub since: Option<u32>,
     pub target: Point,
+    // 走上路线之前先依次经过的点，挤出夹缝时才有。
+    pub lead: Vec<Point>,
     pub cells: Vec<u32>,
     pub cursor: usize,
     pub from: usize,
@@ -130,6 +154,7 @@ impl Nav {
     pub fn clear(&mut self) {
         self.pending = false;
         self.since = None;
+        self.lead.clear();
         self.cells.clear();
         self.cursor = 0;
         self.from = 0;
@@ -160,6 +185,9 @@ pub struct Channel {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unit {
+    pub concealed: bool,
+    pub(crate) occupying: Option<usize>,
+    pub(crate) held_ms: u32,
     pub id: u32,
     pub kind: UnitKind,
     pub owner: u32,
@@ -183,6 +211,9 @@ pub struct Unit {
     pub fired_at: Option<u32>,
     pub expose_ms: u32,
     pub channel: Option<Channel>,
+    pub presses: Vec<crate::mechanisms::flank::Press>,
+    pub flanked: bool,
+    pub suppressed_ms: u32,
     pub seen_by: u64,
 }
 
@@ -255,6 +286,7 @@ pub struct Team {
     pub id: u32,
     pub members: Vec<u32>,
     pub vp: u32,
+    pub(crate) vp_fraction: u32,
     pub eliminated_tick: Option<u32>,
     pub worth_at_elimination: u32,
     pub(crate) visible: BitGrid,
@@ -293,6 +325,8 @@ pub struct Outcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapInfo {
     pub label: String,
+    // 告诉脚本的那一段标签：open 或 choke。
+    pub kind: Option<String>,
     pub retries: u32,
     pub generator_version: &'static str,
     pub ramp_cells: Vec<usize>,
@@ -303,6 +337,8 @@ pub struct MapInfo {
 pub(crate) struct Component {
     pub has_core: bool,
     pub has_charge: bool,
+    pub paid: bool,
+    pub charging: bool,
     pub size: u32,
 }
 
@@ -318,13 +354,15 @@ pub(crate) enum Notice {
 pub(crate) enum Directive {
     Build { kind: StructureKind, center: Point },
     Scrap { id: u32 },
-    Train { at: u32, kind: UnitKind },
+    Train { at: u32, kind: UnitKind, cost: u32 },
+    Upgrade { at: u32, branch: snw_protocol::Upgrade, cost: u32 },
     Command { units: Vec<u32>, structures: Vec<u32>, order: Option<Order>, queued: bool },
     Stance { units: Vec<u32>, mode: Stance },
     Give { to: u32, amount: u32 },
     Overdrive { id: u32 },
     Radar { at: Point, decoy: bool, cost: u32 },
     Repair { at: u32, target: u32, cost: u32 },
+    Launch { at: u32, to: Point, cost: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -402,6 +440,10 @@ pub struct World {
     pub high: BitGrid,
     pub ores: Vec<Ore>,
     pub hubs: Vec<Point>,
+    pub hub_worth: Vec<u32>,
+    pub(crate) final_hub: Option<Point>,
+    pub(crate) wrecks: Vec<crate::mechanisms::tactics::Wreck>,
+    pub strikes: Vec<crate::mechanisms::strike::Strike>,
     pub vp_goal: u32,
     pub max_time_ms: u32,
     pub storms: Vec<StormSpan>,
@@ -412,6 +454,8 @@ pub struct World {
     pub units: Vec<Unit>,
     pub outcome: Option<Outcome>,
     pub(crate) pass: Passability,
+    pub(crate) lines: Option<Sightlines>,
+    pub(crate) views: BTreeMap<(u32, u32), Vec<Run>>,
     pub(crate) router: Router,
     pub(crate) ids: IdPool,
     pub(crate) components: Vec<Component>,
@@ -489,8 +533,35 @@ impl World {
         self.max_time_ms / self.rules.game.tick_ms
     }
 
+    // Why: 规则 5.8：枢纽按位置分值，到后期全部加成；普通枢纽是 100。
+    pub fn hub_pct(&self, hub: Point) -> u32 {
+        let base = self.hubs.iter().position(|at| *at == hub).map_or(100, |index| self.hub_worth[index]);
+        match self.rules.economy.hub_worth {
+            Some(worth) if self.time_ms() >= worth.late_ms => base * worth.late_pct / 100,
+            _ => base,
+        }
+    }
+
+    // Why: 规则 5.5：桥面是占地里横跨河谷的那一条，由地形决定，桥塌了也算得出来。
+    pub fn deck(&self, footprint: CellRect) -> Option<CellRect> {
+        let bridges = self.rules.map.bridges?;
+        let at = |i: i32, j: i32| self.grid.contains(i, j).then(|| self.grid.index(i, j));
+        let land = |i, j| at(i, j).is_some_and(|cell| self.terrain[cell] == Terrain::Plain && !self.high.get(cell));
+        let water = |i, j| at(i, j).is_some_and(|cell| self.terrain[cell] == Terrain::River);
+        strip(footprint, bridges.deck_width as i32, land, water)
+    }
+
+    // 建筑占住自己的格子；桥不挡路，建成的桥让桥面通行。
+    pub(crate) fn mark_ground(&mut self, structure: &Structure, present: bool) {
+        if structure.kind != StructureKind::Bridge {
+            self.pass.set_footprint(structure.footprint(), present);
+        } else if let Some(deck) = self.deck(structure.footprint()).filter(|_| structure.built) {
+            self.pass.set_deck(deck, present);
+        }
+    }
+
     pub(crate) fn insert_structure(&mut self, structure: Structure) {
-        self.pass.set_footprint(structure.footprint(), true);
+        self.mark_ground(&structure, true);
         let position = self.structures.partition_point(|existing| existing.id < structure.id);
         self.structures.insert(position, structure);
         self.index.structures_dirty = true;
@@ -498,7 +569,7 @@ impl World {
 
     pub(crate) fn remove_structure(&mut self, index: usize) -> Structure {
         let structure = self.structures.remove(index);
-        self.pass.set_footprint(structure.footprint(), false);
+        self.mark_ground(&structure, false);
         if structure.built {
             self.grid_dirty = true;
         }
@@ -512,8 +583,10 @@ impl World {
     }
 
     pub(crate) fn new_structure(&self, id: u32, kind: StructureKind, owner: u32, pos: Point) -> Structure {
-        let team = if kind.is_landmark() { 0 } else { self.player(owner).team };
+        let team = if owner == 0 { 0 } else { self.player(owner).team };
         Structure {
+            upgrade: None,
+            emergency_seconds: 0,
             id,
             kind,
             owner,
@@ -524,6 +597,7 @@ impl World {
             built: true,
             progress_ms: 0,
             damage_taken: 0,
+            lost: 0,
             power: Power::Unpowered,
             joined_grid: false,
             reboot_ms: 0,
@@ -539,6 +613,10 @@ impl World {
             expose_ms: 0,
             overdrive_ms: 0,
             overheat_ms: 0,
+            arm_ms: 0,
+            holder: 0,
+            claimant: 0,
+            claim_ms: 0,
             seen_by: team_bit(team),
         }
     }
@@ -547,13 +625,16 @@ impl World {
         let team = self.player(owner).team;
         let spec = &self.rules.units[kind];
         Unit {
+            occupying: None,
+            held_ms: 0,
+            concealed: false,
             id,
             kind,
             owner,
             team,
             pos,
             radius: spec.radius as i32,
-            class: self.pass.class_of(spec.radius),
+            class: self.pass.class_of(mover(spec)),
             step: (0, 0),
             hp: spec.hp,
             rations: self.max_rations(kind, owner).unwrap_or(0),
@@ -570,6 +651,9 @@ impl World {
             fired_at: None,
             expose_ms: 0,
             channel: None,
+            presses: Vec::new(),
+            flanked: false,
+            suppressed_ms: 0,
             seen_by: team_bit(team),
         }
     }
@@ -583,8 +667,23 @@ impl World {
         self.is_high_cell(i, j)
     }
 
+    pub fn flies(&self, kind: UnitKind) -> bool {
+        self.rules.units[kind].mobility == Some(Mobility::Air)
+    }
+
+    // 站在高地上；空中单位不算，它打别人没有高地加成。
     pub fn is_unit_high(&self, unit: &Unit) -> bool {
-        self.high_at(unit.pos)
+        !self.flies(unit.kind) && self.high_at(unit.pos)
+    }
+
+    // Why: 规则 7.2、14.1：在高地上或在空中的单位看得见高地，从高处打它也没有射程加成。
+    pub fn is_unit_raised(&self, unit: &Unit) -> bool {
+        self.flies(unit.kind) || self.high_at(unit.pos)
+    }
+
+    // Why: 规则 14.1：岩壁挡住地面单位之间的视线和直射；离高地不超过 map.cliff_width 格的岩壁是断崖，不挡。
+    pub fn has_line(&self, from: Point, to: Point) -> bool {
+        self.lines.as_ref().is_none_or(|lines| lines.clear(from.cell(), to.cell()))
     }
 
     pub fn footprint_height(&self, rect: CellRect) -> Option<bool> {
@@ -594,10 +693,6 @@ impl World {
 
     pub fn is_wall_cell(&self, i: i32, j: i32) -> bool {
         self.grid.contains(i, j) && self.terrain[self.grid.index(i, j)] == Terrain::Wall
-    }
-
-    pub fn is_river_cell(&self, i: i32, j: i32) -> bool {
-        self.grid.contains(i, j) && self.terrain[self.grid.index(i, j)] == Terrain::River
     }
 
     // Why: 规则 7.2：只有高处打低处才加射程，最小射程不变。
@@ -631,9 +726,19 @@ impl World {
     pub fn step_length(&self, unit: &Unit) -> i32 {
         let base = self.rules.units[unit.kind].speed * self.rules.game.tick_ms / 1000;
         let fed = if self.is_starved(unit) { base * self.rules.supply.starved_speed_pct / 100 } else { base };
+        let free = self.suppressed(unit, fed);
         let (i, j) = unit.pos.cell();
-        let step = if self.is_river_cell(i, j) { fed * self.rules.movement.river_speed_pct / 100 } else { fed };
+        let wading = !self.flies(unit.kind) && self.pass.is_river(i, j);
+        let step = if wading { free * self.rules.movement.river_speed_pct / 100 } else { free };
         step as i32
+    }
+
+    // Why: 规则 7.8：被压制时移动和装填都慢下来，同一个百分比。
+    pub(crate) fn suppressed(&self, unit: &Unit, value: u32) -> u32 {
+        match self.rules.combat.suppress {
+            Some(suppress) if unit.suppressed_ms > 0 => value * suppress.pct / 100,
+            _ => value,
+        }
     }
 
     pub fn is_powered(structure: &Structure) -> bool {
@@ -652,7 +757,7 @@ impl World {
     }
 
     // Why: 规则 10.3：磁暴时视野减去 storm.vision_penalty，但不低于 storm.vision_min，本来就更小的不变。
-    fn storm_vision(&self, vision: u32, storm: bool) -> u32 {
+    pub(crate) fn storm_vision(&self, vision: u32, storm: bool) -> u32 {
         if !storm || vision <= self.rules.storm.vision_min {
             return vision;
         }
@@ -675,6 +780,12 @@ impl World {
     pub fn vision_of_structure(&self, structure: &Structure, storm: bool) -> u32 {
         if structure.kind == StructureKind::House && structure.owner != 0 {
             return self.storm_vision(self.rules.units[UnitKind::Infantry].vision, storm);
+        }
+        if structure.built
+            && structure.kind == StructureKind::Watchtower
+            && let Some(t) = self.rules.tactics
+        {
+            return self.storm_vision(t.watch_radius, storm);
         }
         let vision = if !structure.built {
             self.rules.vision.site
@@ -728,6 +839,9 @@ impl World {
         for structure in self.structures.iter().filter(|structure| members.contains(&structure.owner)) {
             if structure.kind != StructureKind::Core {
                 worth += self.structure_cost(structure.kind);
+                if structure.upgrade.is_some() {
+                    worth += self.rules.tactics.map_or(0, |t| t.upgrade_cost);
+                }
             }
             if let Some(training) = structure.training {
                 worth += self.rules.units[training.kind].cost;

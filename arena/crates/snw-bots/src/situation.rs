@@ -1,6 +1,6 @@
 use snw_protocol::{Command, Point, Power, Reason, StateMsg, Status, StructureKind, StructureView, UnitKind, UnitView};
 
-use crate::geometry::{CELL, Rect, d2, within};
+use crate::geometry::{CELL, Rect, d2, snap, within};
 use crate::memory::MapMemory;
 
 pub fn idle(unit: &UnitView) -> bool {
@@ -26,6 +26,7 @@ pub struct Situation<'a> {
     pub may_build: bool,
     footprints: Vec<Rect>,
     anchors: Vec<Point>,
+    extended: Vec<Point>,
     suppliers: Vec<Point>,
 }
 
@@ -41,12 +42,17 @@ impl<'a> Situation<'a> {
             .iter()
             .map(|structure| Rect::around(site_of(structure), memory.half(structure.kind)))
             .collect();
-        let anchors = state
-            .structures
-            .iter()
-            .filter(|structure| structure.owner == memory.me && structure.power == Power::Grid && working(structure))
-            .map(site_of)
-            .collect();
+        let mut anchors = Vec::new();
+        let mut extended = Vec::new();
+        for s in &state.structures {
+            if s.owner != memory.me || s.power != Power::Grid || !working(s) {
+                continue;
+            }
+            anchors.push(site_of(s));
+            if s.upgrade == Some(snw_protocol::Upgrade::Reach) {
+                extended.push(site_of(s));
+            }
+        }
         let suppliers = state
             .structures
             .iter()
@@ -58,7 +64,7 @@ impl<'a> Situation<'a> {
             })
             .map(site_of)
             .collect();
-        Situation { state, memory, rejected, may_build: true, footprints, anchors, suppliers }
+        Situation { state, memory, rejected, may_build: true, footprints, anchors, extended, suppliers }
     }
 
     pub fn in_supply(&self, point: Point) -> bool {
@@ -162,9 +168,9 @@ impl<'a> Situation<'a> {
         inside
             && center.x % CELL == 0
             && center.y % CELL == 0
-            && memory.fits_terrain(kind, center)
             && !obstacles.footprints.iter().any(|other| other.overlaps(rect))
             && !obstacles.enemies.iter().any(|(at, radius)| rect.touches_circle(*at, *radius))
+            && memory.fits_terrain(kind, center)
     }
 
     fn can_start(&self, kind: StructureKind, center: Point) -> bool {
@@ -180,6 +186,11 @@ impl<'a> Situation<'a> {
         let memory = self.memory;
         let reach = memory.rules.network.build_range as i32;
         self.anchors.iter().any(|anchor| within(*anchor, center, reach) && memory.link_clear(*anchor, center))
+            || memory.rules.tactics.is_some_and(|t| {
+                self.extended.iter().any(|anchor| {
+                    within(*anchor, center, reach + t.relay_bonus as i32) && memory.link_clear(*anchor, center)
+                })
+            })
     }
 
     pub fn find_site(
@@ -189,29 +200,40 @@ impl<'a> Situation<'a> {
         radius_cells: i32,
         accept: impl Fn(Point) -> bool,
     ) -> Option<Point> {
-        let origin = Point::new(near.x.div_euclid(CELL) * CELL, near.y.div_euclid(CELL) * CELL);
+        self.find_space(kind, near, radius_cells, |site| accept(site) && self.can_start(kind, site))
+    }
+
+    pub fn find_space(
+        &self,
+        kind: StructureKind,
+        near: Point,
+        radius_cells: i32,
+        accept: impl Fn(Point) -> bool,
+    ) -> Option<Point> {
+        // Why: 从最近的格角找起，一样近的取离家近的；坐标一律往小取的话，每座建筑都会偏西北半格，两边就不公平了。
+        let home = self.memory.home;
+        let origin = snap(near, home);
         let obstacles = self.obstacles(Rect::around(origin, radius_cells * CELL + self.memory.half(kind)));
         for ring in 0..=radius_cells {
-            let mut best: Option<(i64, i32, i32)> = None;
+            let mut best: Option<(i64, i64, i32, i32)> = None;
             for dy in -ring..=ring {
                 for dx in -ring..=ring {
                     if dx.abs() != ring && dy.abs() != ring {
                         continue;
                     }
                     let center = Point::new(origin.x + dx * CELL, origin.y + dy * CELL);
-                    let key = (d2(center, near), center.y, center.x);
+                    let key = (d2(center, near), d2(center, home), center.y, center.x);
                     // Why: 连线要沿线段逐格查岩壁，先查占地这类便宜的条件，再查调用方的条件，最后才走线段。
                     let skip = best.is_some_and(|best| key >= best)
                         || !self.site_free(kind, center, &obstacles)
-                        || !accept(center)
-                        || !self.can_start(kind, center);
+                        || !accept(center);
                     if skip {
                         continue;
                     }
                     best = Some(key);
                 }
             }
-            if let Some((_, y, x)) = best {
+            if let Some((.., y, x)) = best {
                 return Some(Point::new(x, y));
             }
         }

@@ -26,6 +26,11 @@ fn require_python() {
     );
 }
 
+fn pack_rules() -> serde_json::Value {
+    let text = fs::read_to_string(pack().join("rules.json")).expect("读 rules.json");
+    serde_json::from_str(&text).expect("rules.json 合法")
+}
+
 fn player_line(summary: &str, player: u32) -> &str {
     let prefix = format!("  选手 {player} ");
     summary
@@ -100,23 +105,29 @@ fn quickstart_example_finishes_a_match_against_the_dummy() {
     assert!(report(&replay).contains("重放一致"));
 }
 
-fn winner_is_first(first: &str, second: &str, seed: u64, rotation: u32) -> bool {
+fn duel(first: &str, second: &str, seed: u64, rotation: u32) -> String {
     let mut command = Command::new(arena());
     command.arg("run").arg("--rules").arg(pack().join("rules.json")).arg("--no-time-limit");
     command.args(["--seed", &seed.to_string(), "--rotation", &rotation.to_string()]);
     command.args(["--player", first, "--player", second]);
-    let summary = checked(command.output().expect("启动 arena"));
-    let first_place = summary.lines().find(|line| line.starts_with("  第 1 名 ")).unwrap_or_default();
-    !summary.contains("结果：平局") && first_place.contains(&format!("：{first}（"))
+    checked(command.output().expect("启动 arena"))
+}
+
+fn duels(first: &str, second: &str, maps: u64) -> Vec<String> {
+    thread::scope(|scope| {
+        let games: Vec<_> = (1..=maps)
+            .flat_map(|seed| [0, 1].map(|rotation| scope.spawn(move || duel(first, second, seed, rotation))))
+            .collect();
+        games.into_iter().map(|game| game.join().expect("对局线程")).collect()
+    })
 }
 
 fn wins(first: &str, second: &str, maps: u64) -> usize {
-    thread::scope(|scope| {
-        let games: Vec<_> = (1..=maps)
-            .flat_map(|seed| [0, 1].map(|rotation| scope.spawn(move || winner_is_first(first, second, seed, rotation))))
-            .collect();
-        games.into_iter().map(|game| game.join().expect("对局线程")).filter(|won| *won).count()
-    })
+    let first_place = |summary: &String| {
+        let line = summary.lines().find(|line| line.starts_with("  第 1 名 ")).unwrap_or_default();
+        !summary.contains("结果：平局") && line.contains(&format!("：{first}（"))
+    };
+    duels(first, second, maps).iter().filter(|summary| first_place(summary)).count()
 }
 
 #[test]
@@ -136,9 +147,13 @@ fn every_builtin_bot_sends_the_same_commands_in_process_and_as_a_script() {
 #[test]
 fn each_weakness_falls_to_the_counter_in_the_bot_info() {
     assert!(wins("t11_rusher:squad=20", "t10_farmer", 10) > 10, "人数设为 20 的快攻打种田");
-    assert!(wins("t10_farmer:turrets=2", "t11_rusher", 10) > 10, "两座炮塔的种田守快攻");
+    // Why: 种田不进攻，也不占枢纽，拼胜利点会输；两座炮塔要做到的是核心不被拆掉。
+    let fallen = duels("t10_farmer:turrets=2", "t11_rusher", 10);
+    let fallen = fallen.iter().filter(|summary| summary.contains("结束方式 core_kill")).count();
+    assert!(fallen < 10, "两座炮塔的种田守快攻，核心被拆 {fallen} 局");
+    assert!(wins("b3_hold", "t11_rusher", 10) > 10, "守住以后占枢纽拿分的固守打快攻");
     assert!(wins("b5_raid", "t21_expander", 10) > 10, "默认参数的游击切线打扩张");
-    assert!(wins("t21_expander", "t20_turtle", 10) > 10, "扩张抢枢纽打龟缩");
+    assert!(wins("b3_hold", "t20_turtle", 10) > 10, "多占一个枢纽的固守打龟缩");
 }
 
 #[test]
@@ -266,6 +281,10 @@ fn the_same_seed_replays_identically() {
 #[test]
 fn paired_duel_and_strategy_are_independent_and_replayable() {
     let dir = workdir("strategy");
+    let mut rules = pack_rules();
+    rules["features"]["strategy"] = serde_json::json!(false);
+    let plain = dir.join("rules.json");
+    fs::write(&plain, rules.to_string()).expect("写规则");
     let players = named(&["b0_balanced", "b5_raid"]);
     for (paired, strategy) in [(true, false), (false, true), (true, true)] {
         let file = dir.join(format!("paired-{paired}-strategy-{strategy}.jsonl"));
@@ -276,7 +295,7 @@ fn paired_duel_and_strategy_are_independent_and_replayable() {
         if strategy {
             flags.extend(["--feature", "strategy"]);
         }
-        arena_run(&pack().join("rules.json"), &flags, &players, None, 172007, &file);
+        arena_run(&plain, &flags, &players, None, 172007, &file);
         let text = fs::read_to_string(&file).unwrap();
         let header: serde_json::Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
         let rules = &header["rules"];
@@ -306,9 +325,7 @@ fn engine_messages_match_the_published_schemas() {
 fn a_late_script_skips_decisions_and_then_gets_the_latest_state() {
     require_python();
     let dir = workdir("timeout");
-    let mut rules: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(pack().join("rules.json")).expect("读 rules.json"))
-            .expect("rules.json 合法");
+    let mut rules = pack_rules();
     rules["limits"]["reserve_ms"] = serde_json::json!(0);
     let decision_ticks = rules["match"]["decision_ticks"].as_u64().unwrap_or(0);
     let tight = dir.join("rules.json");

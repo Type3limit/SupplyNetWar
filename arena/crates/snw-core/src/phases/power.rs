@@ -38,7 +38,7 @@ fn find(parent: &mut [usize], mut node: usize) -> usize {
 // Why: 规则 4.1、10.3 和 11.4：超载中的中继塔用超载的上限且不受磁暴影响；其余建筑磁暴时一律用磁暴的上限，平时高地上的中继塔用高地的上限。
 fn link_limit(world: &World, structure: &Structure, storm: bool) -> u32 {
     let network = &world.rules.network;
-    if let Some(limit) = overdrive::relay_limit(world, structure) {
+    let base = if let Some(limit) = overdrive::relay_limit(world, structure) {
         limit
     } else if storm {
         world.rules.storm.link_range
@@ -46,6 +46,11 @@ fn link_limit(world: &World, structure: &Structure, storm: bool) -> u32 {
         network.high_relay_link_range
     } else {
         network.link_range
+    };
+    if structure.upgrade == Some(snw_protocol::Upgrade::Reach) {
+        base + world.rules.tactics.map_or(0, |t| t.relay_bonus)
+    } else {
+        base
     }
 }
 
@@ -65,8 +70,12 @@ fn linked(world: &World, a: &Structure, b: &Structure, storm: bool) -> bool {
 
 fn each_link(world: &World, found: &mut Vec<u32>, mut visit: impl FnMut(usize, usize)) {
     let network = &world.rules.network;
-    let reach =
-        network.link_range.max(network.high_relay_link_range).max(world.rules.overdrive.relay_link_range) as i32;
+    let reach = network
+        .link_range
+        .max(network.high_relay_link_range)
+        .max(world.rules.overdrive.relay_link_range)
+        .max(world.rules.storm.link_range) as i32
+        + world.rules.tactics.map_or(0, |t| t.relay_bonus) as i32;
     let storm = world.is_storm_tick(world.tick);
     for index in 0..world.structures.len() {
         let structure = &world.structures[index];
@@ -125,6 +134,7 @@ fn evaluate_components(world: &mut World) {
     for component in &mut world.components {
         component.has_core = false;
         component.has_charge = false;
+        component.charging = false;
     }
     for structure in &world.structures {
         let Some(label) = structure.component else {
@@ -155,7 +165,12 @@ fn apply_power(world: &mut World) {
         }
         let power =
             structure.component.map_or(Power::Unpowered, |label| component_power(&world.components[label as usize]));
-        let reboot_ms = world.reboot_ms(structure.owner);
+        let mut reboot_ms = world.reboot_ms(structure.owner);
+        if structure.upgrade == Some(snw_protocol::Upgrade::Reinforced)
+            && let Some(t) = world.rules.tactics
+        {
+            reboot_ms = reboot_ms * t.reboot_pct / 100;
+        }
         let structure = &mut world.structures[index];
         if !structure.joined_grid {
             structure.joined_grid = true;

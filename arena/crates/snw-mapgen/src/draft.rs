@@ -1,27 +1,38 @@
 use std::collections::VecDeque;
 
+use snw_geometry::deck::strip;
 use snw_geometry::fixed::isqrt;
 use snw_geometry::grid::Grid;
-use snw_geometry::passability::{Passability, river_weight};
+use snw_geometry::passability::{CellRect, Mover, Passability, Tread, river_weight};
 use snw_geometry::route::{UNREACHABLE, path_costs};
 use snw_protocol::rng::Rng;
-use snw_protocol::{Rules, StructureKind, Terrain};
+use snw_protocol::{Mobility, Rules, StructureKind, Terrain};
 
+use crate::landform::Noise;
 use crate::lattice::{Lattice, Prefix, block_cells, d2, disc, within_cells};
 use crate::plateau::Plateau;
 
 const BLOB_MIN: u32 = 3;
 const BLOB_MAX: u32 = 12;
 const SMOOTH_ROUNDS: usize = 2;
-const RIVER_WIDTH_MIN: u32 = 3;
-const RIVER_WIDTH_MAX: u32 = 6;
+pub const RIVER_WIDTH_MIN: u32 = 3;
+pub const RIVER_WIDTH_MAX: u32 = 6;
 const RIVER_MEET_RADIUS: i32 = 8;
 const RIVER_DRIFT_PCT: u32 = 40;
 const HOME_ORE_MIN: i64 = 12;
 const HOME_ORE_MAX: i64 = 18;
 const CENTER_HUB_RADIUS: i32 = 16;
 const HUB_BAND: i64 = 3;
+// Why: 《引擎实现说明》第 5 节：队友挨着站，每人分到的一片地是窄长的，同一个距离上摆不下台地又摆枢纽，前后要多让一段。
+const MATE_BAND: i64 = 24;
 const MATCH_SLACK: u32 = 3_000;
+// Why: 《引擎实现说明》第 5 节：一轮配对摆放只是随机挑到的几处凑不拢时，在同一张地形上重挑，不必整张图重来。
+const PICK_TRIES: u32 = 60;
+// Why: 《引擎实现说明》第 5 节：设施离自己的核心近一截，走过去仍要出家门；对手绕过来也够得着。
+const FACILITY_NEAR: u32 = 60_000;
+const FACILITY_LEAD: std::ops::RangeInclusive<u32> = 15_000..=70_000;
+const FACILITY_SPACING: i32 = 24;
+const FACILITY_CLEARANCE: i32 = 2;
 pub const NEAR_ORE: u32 = 40_000;
 pub const FAR_ORE: u32 = 80_000;
 // Why: walls inside the 2R ring make exits and buildable area differ between spawns far beyond the fairness tolerance.
@@ -40,9 +51,14 @@ pub struct Draft<'a> {
     pub open_ground: Vec<bool>,
     pub occupied: Vec<bool>,
     pub cores: Vec<Lattice>,
+    pub teams: Vec<usize>,
+    // 配对摆放时路程要彼此相等的几家，按核心的序号分组。
+    pub peers: Vec<Vec<usize>>,
     pub pass: Passability,
     pub costs: Vec<Vec<u32>>,
     pub owner: Vec<u8>,
+    // 桥全断了、车辆只走浅滩时仍然到得了的格子。
+    pub dry: Vec<bool>,
     pub home_ores: usize,
     pub ores: Vec<(Lattice, u32)>,
     pub hubs: Vec<Lattice>,
@@ -50,14 +66,28 @@ pub struct Draft<'a> {
     pub fords: Vec<Vec<Lattice>>,
     pub ramp_cells: Vec<usize>,
     pub ford_cells: Vec<usize>,
+    pub bridges: Vec<Lattice>,
+    pub facilities: Vec<(StructureKind, Lattice)>,
+    // 只有自然地形才有：起伏用的噪声，和坡道、桥头连同外面必须留通的格子。
+    pub noise: Option<Noise>,
+    pub lanes: Vec<bool>,
 }
 
 impl<'a> Draft<'a> {
-    pub fn new(rules: &'a Rules, grid: Grid, cores: Vec<Lattice>) -> Draft<'a> {
+    pub fn new(rules: &'a Rules, grid: Grid, camps: &[Vec<Lattice>]) -> Draft<'a> {
+        let cores: Vec<Lattice> = camps.iter().flatten().copied().collect();
+        let teams = camps.iter().enumerate().flat_map(|(team, camp)| camp.iter().map(move |_| team)).collect();
+        // Why: 《引擎实现说明》第 5 节：同队几个人挨着站，离前线远近本来就不同；各队人数一样时，只和对面站同一个位置的人配平。
+        let size = camps[0].len();
+        let peers = if rules.map.natural_terrain && camps.iter().all(|camp| camp.len() == size) {
+            (0..size).map(|rank| (rank..cores.len()).step_by(size).collect()).collect()
+        } else {
+            vec![(0..cores.len()).collect()]
+        };
         let cells = grid.cells();
         let radius = rules.map.home_clear_radius as i32;
         let home = (0..cells).map(|cell| cores.iter().any(|core| within_cells(grid, cell, *core, radius))).collect();
-        let open_reach = 2 * radius + OPEN_MARGIN;
+        let open_reach = open_reach(rules);
         let open_ground =
             (0..cells).map(|cell| cores.iter().any(|core| within_cells(grid, cell, *core, open_reach))).collect();
         let mut occupied = vec![false; cells];
@@ -70,7 +100,7 @@ impl<'a> Draft<'a> {
                 }
             }
         }
-        let pass = Passability::new(grid, &vec![false; cells], &[largest_radius(rules)]);
+        let pass = Passability::new(grid, &vec![false; cells], &movers(rules));
         Draft {
             rules,
             grid,
@@ -81,9 +111,12 @@ impl<'a> Draft<'a> {
             open_ground,
             occupied,
             cores,
+            teams,
+            peers,
             pass,
             costs: Vec::new(),
             owner: Vec::new(),
+            dry: vec![true; cells],
             home_ores: 0,
             ores: Vec::new(),
             hubs: Vec::new(),
@@ -91,11 +124,19 @@ impl<'a> Draft<'a> {
             fords: Vec::new(),
             ramp_cells: Vec::new(),
             ford_cells: Vec::new(),
+            bridges: Vec::new(),
+            facilities: Vec::new(),
+            noise: None,
+            lanes: vec![false; cells],
         }
     }
 
     fn home_radius(&self) -> i32 {
         self.rules.map.home_clear_radius as i32
+    }
+
+    pub fn open_reach(&self) -> i32 {
+        open_reach(self.rules)
     }
 
     pub fn cell_of(&self, point: Lattice) -> usize {
@@ -133,7 +174,7 @@ impl<'a> Draft<'a> {
         }
     }
 
-    fn smooth(&mut self) {
+    pub fn smooth(&mut self) {
         let before = self.terrain.clone();
         for index in 0..self.grid.cells() {
             if self.open_ground[index] {
@@ -195,8 +236,12 @@ impl<'a> Draft<'a> {
     fn cut_fords(&mut self, rng: &mut Rng, course: &[Lattice], width: i32) {
         let map = &self.rules.map;
         let fords = rng.range(map.ford_count_min, map.ford_count_max) as usize;
-        let reach = disc(width / 2 + 1);
         let cut: Vec<Lattice> = (1..=fords).map(|t| course[course.len() * t / (fords + 1)]).collect();
+        self.open_fords(cut, width);
+    }
+
+    pub fn open_fords(&mut self, cut: Vec<Lattice>, width: i32) {
+        let reach = disc(width / 2 + 1);
         for (ci, cj) in cut.iter().copied() {
             for (di, dj) in &reach {
                 let (i, j) = (ci + di, cj + dj);
@@ -269,14 +314,46 @@ impl<'a> Draft<'a> {
     pub fn build_passability(&mut self) {
         let walls: Vec<bool> = self.terrain.iter().map(|terrain| *terrain == Terrain::Wall).collect();
         let rivers: Vec<bool> = self.terrain.iter().map(|terrain| *terrain == Terrain::River).collect();
-        self.pass = Passability::new(self.grid, &walls, &[largest_radius(self.rules)])
+        self.pass = Passability::new(self.grid, &walls, &movers(self.rules))
             .with_rivers(&rivers, river_weight(self.rules.movement.river_speed_pct));
+        for deck in self.decks() {
+            self.pass.set_deck(deck, true);
+        }
     }
 
+    // Why: 规则 5.5：桥面由地形决定，引擎按同一条规则从占地里算出来。
+    pub fn deck(&self, center: Lattice) -> Option<CellRect> {
+        let bridges = self.rules.map.bridges?;
+        let (i0, j0, i1, j1) = block_cells(center, self.size_of(StructureKind::Bridge));
+        let at = |i: i32, j: i32| self.grid.contains(i, j).then(|| self.grid.index(i, j));
+        let land = |i, j| at(i, j).is_some_and(|cell| self.terrain[cell] == Terrain::Plain && !self.high[cell]);
+        let water = |i, j| at(i, j).is_some_and(|cell| self.terrain[cell] == Terrain::River);
+        strip(CellRect { i0, j0, i1, j1 }, bridges.deck_width as i32, land, water)
+    }
+
+    fn decks(&self) -> Vec<CellRect> {
+        self.bridges.iter().filter_map(|bridge| self.deck(*bridge)).collect()
+    }
+
+    // Why: 《引擎实现说明》第 5 节：路程按最难走的单位量；有车辆的规则里就是只能走桥和浅滩的车辆。
     pub fn measure_paths(&mut self) -> Option<()> {
-        self.costs = self.cores.iter().map(|core| path_costs(&self.pass, 0, self.cell_of(*core))).collect();
+        let class = movers(self.rules).len() - 1;
+        self.costs = self.cores.iter().map(|core| path_costs(&self.pass, class, self.cell_of(*core))).collect();
+        if !self.bridges.is_empty() {
+            let costs = path_costs(&self.without_bridges(), class, self.cell_of(self.cores[0]));
+            self.dry = costs.into_iter().map(|cost| cost != UNREACHABLE).collect();
+        }
         self.owner = (0..self.grid.cells()).map(|cell| self.closest_core(cell)).collect();
-        self.cores.iter().all(|core| self.costs[0][self.cell_of(*core)] != UNREACHABLE).then_some(())
+        let reached = |cell: usize| self.costs[0][cell] != UNREACHABLE && self.dry[cell];
+        self.cores.iter().all(|core| reached(self.cell_of(*core))).then_some(())
+    }
+
+    fn without_bridges(&self) -> Passability {
+        let mut pass = self.pass.clone();
+        for deck in self.decks() {
+            pass.set_deck(deck, false);
+        }
+        pass
     }
 
     fn closest_core(&self, cell: usize) -> u8 {
@@ -290,7 +367,7 @@ impl<'a> Draft<'a> {
                 tied = true;
             }
         }
-        if tied || best.0 == UNREACHABLE { NO_OWNER } else { best.1 }
+        if tied || best.0 == UNREACHABLE || !self.dry[cell] { NO_OWNER } else { best.1 }
     }
 
     fn obstacles(&self) -> Prefix {
@@ -381,7 +458,7 @@ impl<'a> Draft<'a> {
     pub fn place_low_hubs(&mut self, rng: &mut Rng, spread_pct: u32) -> Option<()> {
         let size = self.size_of(StructureKind::Hubstation);
         let in_band =
-            move |draft: &Draft, core: usize, center: Lattice| draft.hub_in_band(core, center, spread_pct, HUB_BAND);
+            |draft: &Draft, core: usize, center: Lattice| draft.hub_in_band(core, center, spread_pct, HUB_BAND);
         let map = &self.rules.map;
         for _ in map.high_hubs_per_player..map.hubs_per_player {
             self.place_matched(rng, size, Terrain::Hub, 0, &in_band, |_| 0, 0)?;
@@ -395,7 +472,7 @@ impl<'a> Draft<'a> {
             let cell = draft.cell_of(point);
             let paths = draft.costs.iter().map(|costs| costs[cell]);
             let (low, high) = paths.fold((UNREACHABLE, 0), |(low, high), path| (low.min(path), high.max(path)));
-            (high == UNREACHABLE, high - low)
+            (high == UNREACHABLE || !draft.dry[cell], high - low)
         };
         let center = disc(CENTER_HUB_RADIUS)
             .iter()
@@ -411,6 +488,9 @@ impl<'a> Draft<'a> {
         let middle = (self.grid.side / 2, self.grid.side / 2);
         let spawn_radius = isqrt(d2(self.cores[core], middle));
         let target = spawn_radius * i64::from(spread_pct) / 100;
+        let mates =
+            self.rules.map.natural_terrain && self.teams.iter().filter(|team| **team == self.teams[core]).count() > 1;
+        let band = if mates { band + MATE_BAND } else { band };
         let low = (target - band).max(0);
         let high = target + band;
         (low * low..=high * high).contains(&d2(center, middle))
@@ -434,6 +514,53 @@ impl<'a> Draft<'a> {
             self.place_matched(rng, size, Terrain::Ore, reserve, &outer_ok, |cost| u8::from(cost > FAR_ORE), 0)?;
         }
         Some(())
+    }
+
+    // Why: 规则 5.9：每人几座电厂、几座雷达站，离各自核心的路程配对；彼此和枢纽都隔开一段，争哪一座要取舍。
+    pub fn place_facilities(&mut self, rng: &mut Rng) -> Option<()> {
+        let Some(rules) = self.rules.facilities else { return Some(()) };
+        for (kind, count) in [
+            (StructureKind::PowerPlant, rules.plants_per_player),
+            (StructureKind::RadarStation, rules.radars_per_player),
+        ] {
+            let size = self.size_of(kind);
+            for _ in 0..count {
+                let taken: Vec<Lattice> =
+                    self.hubs.iter().copied().chain(self.facilities.iter().map(|(_, at)| *at)).collect();
+                let allowed = |draft: &Draft, core: usize, center: Lattice| {
+                    let cell = draft.cell_of(center);
+                    let own = draft.costs[core][cell];
+                    let nearest = |foes: bool| {
+                        let others =
+                            draft.costs.iter().zip(&draft.teams).enumerate().filter(|(other, _)| *other != core);
+                        let wanted = others.filter(|(_, (_, team))| !foes || **team != draft.teams[core]);
+                        wanted.map(|(_, (costs, _))| costs[cell]).min().unwrap_or(UNREACHABLE)
+                    };
+                    let (rival, foe) = (nearest(false), nearest(true));
+                    own > FACILITY_NEAR
+                        && foe != UNREACHABLE
+                        && foe - own >= *FACILITY_LEAD.start()
+                        && rival - own <= *FACILITY_LEAD.end()
+                        && !draft.high[cell]
+                        && taken.iter().all(|at| d2(*at, center) > i64::from(FACILITY_SPACING).pow(2))
+                        && draft.lanes_clear(center, size + 2 * FACILITY_CLEARANCE)
+                };
+                let placed = self.place_matched(rng, size, Terrain::Plain, 0, &allowed, |_| 0, FACILITY_SPACING)?;
+                self.facilities.extend(placed.into_iter().map(|at| (kind, at)));
+            }
+        }
+        Some(())
+    }
+
+    // 周围一圈都是同样高的平地，也不压着坡道和桥头的路。
+    fn lanes_clear(&self, center: Lattice, size: i32) -> bool {
+        let (i0, j0, i1, j1) = block_cells(center, size);
+        CellRect { i0, j0, i1, j1 }.cells().all(|(i, j)| {
+            self.grid.contains(i, j) && {
+                let cell = self.grid.index(i, j);
+                self.terrain[cell] == Terrain::Plain && !self.high[cell] && !self.lanes[cell]
+            }
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -474,36 +601,52 @@ impl<'a> Draft<'a> {
                 .take_while(|(cost, _)| *cost <= reference + MATCH_SLACK)
                 .any(|(cost, _)| class_of(*cost) == class_of(reference))
         };
-        let feasible: Vec<(u32, Lattice)> =
-            lists[0].iter().copied().filter(|(cost, _)| lists[1..].iter().all(|list| matches(list, *cost))).collect();
-        let (reference, first) = *rng.pick(&feasible)?;
-        self.put(first, size, terrain, reserve);
-        let mut placed = vec![first];
+        let feasible = |group: &[usize]| -> Vec<(u32, Lattice)> {
+            let fits = |cost: u32| group[1..].iter().all(|core| matches(&lists[*core], cost));
+            lists[group[0]].iter().copied().filter(|(cost, _)| fits(*cost)).collect()
+        };
+        let firsts: Vec<Vec<(u32, Lattice)>> = self.peers.iter().map(|group| feasible(group)).collect();
         let gap = i64::from(spacing) * i64::from(spacing);
-        for list in &lists[1..] {
-            let options: Vec<Lattice> = list
-                .iter()
-                .filter(|(cost, center)| {
-                    cost.abs_diff(reference) <= MATCH_SLACK
-                        && class_of(*cost) == class_of(reference)
-                        && self.area_clear(*center, size, false)
-                        && placed.iter().all(|earlier| d2(*earlier, *center) > gap)
-                })
-                .map(|(_, center)| *center)
-                .collect();
-            let center = *rng.pick(&options)?;
-            self.put(center, size, terrain, reserve);
-            placed.push(center);
+        // 占地和周围一圈都不碰到已经挑好的几处。
+        let apart = |a: Lattice, b: Lattice| (a.0 - b.0).abs().max((a.1 - b.1).abs()) > size && d2(a, b) > gap;
+        let tries = if self.rules.map.natural_terrain { PICK_TRIES } else { 1 };
+        let mut placed = (0..tries).find_map(|_| {
+            let mut placed: Vec<(usize, Lattice)> = Vec::new();
+            for (group, first) in self.peers.iter().zip(&firsts) {
+                let mut reference = None;
+                for core in group {
+                    let list = if reference.is_some() { &lists[*core] } else { first };
+                    let options: Vec<(u32, Lattice)> = list
+                        .iter()
+                        .copied()
+                        .filter(|(cost, _)| {
+                            reference.is_none_or(|wanted| {
+                                cost.abs_diff(wanted) <= MATCH_SLACK && class_of(*cost) == class_of(wanted)
+                            })
+                        })
+                        .filter(|(_, center)| placed.iter().all(|(_, earlier)| apart(*earlier, *center)))
+                        .collect();
+                    let (cost, center) = *rng.pick(&options)?;
+                    reference.get_or_insert(cost);
+                    placed.push((*core, center));
+                }
+            }
+            Some(placed)
+        })?;
+        placed.sort_unstable();
+        let placed: Vec<Lattice> = placed.into_iter().map(|(_, center)| center).collect();
+        for center in &placed {
+            self.put(*center, size, terrain, reserve);
         }
         Some(placed)
     }
 
     fn put(&mut self, center: Lattice, size: i32, terrain: Terrain, reserve: u32) {
         self.put_block(center, size, terrain);
-        if terrain == Terrain::Hub {
-            self.hubs.push(center);
-        } else {
-            self.ores.push((center, reserve));
+        match terrain {
+            Terrain::Hub => self.hubs.push(center),
+            Terrain::Ore => self.ores.push((center, reserve)),
+            _ => {}
         }
     }
 
@@ -533,12 +676,42 @@ impl<'a> Draft<'a> {
         if targets.iter().any(|target| self.costs[0][self.cell_of(*target)] == UNREACHABLE) {
             return None;
         }
+        self.open_in_the_end(&targets)?;
         self.linked(&targets).then_some(())
+    }
+
+    // Why: 规则 5.5：桥全炸光、设施都占着地时，车辆仍然能从浅滩走到每座核心、枢纽和晶矿。
+    fn open_in_the_end(&self, targets: &[Lattice]) -> Option<()> {
+        if self.bridges.is_empty() && self.facilities.is_empty() {
+            return Some(());
+        }
+        if self.decks().len() < self.bridges.len() || self.fords.iter().any(Vec::is_empty) {
+            return None;
+        }
+        let mut pass = self.without_bridges();
+        for (kind, at) in &self.facilities {
+            let (i0, j0, i1, j1) = block_cells(*at, self.size_of(*kind));
+            pass.set_footprint(CellRect { i0, j0, i1, j1 }, true);
+        }
+        let costs = path_costs(&pass, movers(self.rules).len() - 1, self.cell_of(self.cores[0]));
+        targets.iter().all(|target| costs[self.cell_of(*target)] != UNREACHABLE).then_some(())
     }
 }
 
-fn largest_radius(rules: &Rules) -> u32 {
-    rules.unit_radii().last().copied().unwrap_or(1000)
+fn open_reach(rules: &Rules) -> i32 {
+    2 * rules.map.home_clear_radius as i32 + OPEN_MARGIN
+}
+
+// 生成地图要照顾的走法：先是最宽的单位（当它能涉水，量出生区的形状用），有车辆时再加上最宽的车辆。
+fn movers(rules: &Rules) -> Vec<Mover> {
+    let widest = |wanted: &dyn Fn(Option<Mobility>) -> bool| {
+        rules.units.kinds().map(|kind| &rules.units[kind]).filter(|spec| wanted(spec.mobility)).map(|s| s.radius).max()
+    };
+    let ground = widest(&|mobility| mobility != Some(Mobility::Air)).unwrap_or(1000);
+    let vehicle = widest(&|mobility| mobility == Some(Mobility::Vehicle));
+    let mut movers = vec![Mover::from(ground)];
+    movers.extend(vehicle.map(|radius| Mover { radius, tread: Tread::Dry }));
+    movers
 }
 
 fn grown(rect: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {

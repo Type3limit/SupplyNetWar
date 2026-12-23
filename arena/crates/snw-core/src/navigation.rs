@@ -1,7 +1,7 @@
 use snw_geometry::fixed::{isqrt, scale_toward_zero};
 use snw_geometry::grid::Point;
 use snw_geometry::line::{segment_enters, segment_walkable};
-use snw_geometry::passability::Passability;
+use snw_geometry::passability::{Passability, Tread};
 use snw_geometry::route::{goal_cell, start_cell};
 use snw_geometry::slide::slide;
 use snw_geometry::steer::next_waypoint;
@@ -17,6 +17,7 @@ struct Request {
     goal: usize,
     target: Point,
     start: u32,
+    lead: Vec<Point>,
     unit: usize,
 }
 
@@ -37,6 +38,11 @@ fn clamp_to_map(world: &World, point: Point) -> Point {
 }
 
 pub(crate) fn pick(pass: &Passability, unit: &mut Unit) {
+    if let Some(corner) = unit.nav.lead.first() {
+        unit.nav.waypoint = *corner;
+        unit.nav.final_leg = false;
+        return;
+    }
     let target = unit.nav.target;
     if segment_walkable(pass, unit.class, unit.pos, target) {
         unit.nav.waypoint = target;
@@ -78,11 +84,21 @@ pub(crate) fn plan_routes(world: &mut World, wanted: &[usize]) -> Planning {
     for index in wanted {
         let since = *world.units[*index].nav.since.get_or_insert(tick);
         let unit = &world.units[*index];
-        let Some(start) = start_cell(&world.pass, unit.class, unit.pos) else {
-            continue;
-        };
         let target = unit.nav.target;
         let Some(goal) = goal_cell(&world.pass, unit.class, clamp_to_map(world, target)) else {
+            continue;
+        };
+        // Why: 空中单位总能直飞，不用搜路，也不占寻路额度。
+        if world.pass.tread(unit.class) == Tread::Fly {
+            let start = start_cell(&world.pass, unit.class, unit.pos);
+            let unit = &mut world.units[*index];
+            unit.nav.pending = false;
+            unit.nav.cells = start.into_iter().chain([goal]).map(|cell| cell as u32).collect();
+            pick(&world.pass, unit);
+            continue;
+        }
+        let range = world.rules.movement.squeeze_range as i32;
+        let Some((lead, start)) = world.router.approach(&world.pass, unit.class, unit.pos, goal, range) else {
             continue;
         };
         requests.push(Request {
@@ -92,6 +108,7 @@ pub(crate) fn plan_routes(world: &mut World, wanted: &[usize]) -> Planning {
             goal,
             target,
             start: start as u32,
+            lead,
             unit: *index,
         });
     }
@@ -116,6 +133,7 @@ pub(crate) fn plan_routes(world: &mut World, wanted: &[usize]) -> Planning {
             }
             let unit = &mut world.units[request.unit];
             unit.nav.pending = false;
+            unit.nav.lead.clone_from(&request.lead);
             unit.nav.cells = route.cells;
             unit.nav.from = 0;
             unit.nav.cursor = 0;
@@ -129,6 +147,13 @@ pub(crate) fn plan_routes(world: &mut World, wanted: &[usize]) -> Planning {
 
 // 同行单位可能把圆心挤过转向点，重新选点时先同步已走过的路段。
 fn update_waypoint(pass: &Passability, unit: &mut Unit, radius: u32) {
+    if !unit.nav.lead.is_empty() {
+        if unit.pos == unit.nav.waypoint {
+            unit.nav.lead.remove(0);
+            pick(pass, unit);
+        }
+        return;
+    }
     let nav = &unit.nav;
     if unit.pos == nav.waypoint {
         if !nav.final_leg {
@@ -150,7 +175,7 @@ fn update_waypoint(pass: &Passability, unit: &mut Unit, radius: u32) {
             .min_by_key(|i| unit.pos.d2(pass.grid().center(nav.cells[*i] as usize)))
             .unwrap_or(nav.from);
         let point = pass.grid().center(nav.cells[nearest] as usize);
-        if nearest > nav.from && !segment_enters(unit.pos, point, |i, j| pass.is_blocked(i, j)) {
+        if nearest > nav.from && !segment_enters(unit.pos, point, |i, j| pass.blocks(unit.class, i, j)) {
             unit.nav.from = nearest;
         }
     }
@@ -180,7 +205,7 @@ pub(crate) fn advance(world: &mut World, index: usize, direct: Option<Point>) {
         let (mx, my) = scale_toward_zero(dx, dy, step);
         start.offset(mx, my)
     };
-    let settled = slide(pass, moved, unit.radius).unwrap_or(start);
+    let settled = slide(pass, unit.class, moved, world.rules.movement.walls_before_corners).unwrap_or(start);
     unit.pos = settled;
     unit.step = (settled.x - start.x, settled.y - start.y);
 }
@@ -189,11 +214,13 @@ fn overlapping_pairs(world: &mut World) -> Vec<(usize, usize)> {
     world.refresh_unit_index();
     let mut pairs = Vec::new();
     let mut close = Vec::new();
+    let aloft: Vec<bool> = world.units.iter().map(|unit| world.flies(unit.kind)).collect();
     for (index, unit) in world.units.iter().enumerate() {
         close.clear();
         world.each_unit_near(unit.pos, unit.radius + world.largest_radius, |other| {
             let reach = i64::from(unit.radius + other.extent);
-            if other.index as usize > index && unit.pos.d2(other.pos) < reach * reach {
+            let level = aloft[index] == aloft[other.index as usize];
+            if other.index as usize > index && level && unit.pos.d2(other.pos) < reach * reach {
                 close.push(other.index as usize);
             }
         });
@@ -207,9 +234,10 @@ fn shift(world: &mut World, index: usize, (mx, my): (i32, i32)) {
     if (mx, my) == (0, 0) {
         return;
     }
+    let walls_first = world.rules.movement.walls_before_corners;
     let unit = &mut world.units[index];
     let before = unit.pos;
-    unit.pos = slide(&world.pass, before.offset(mx, my), unit.radius).unwrap_or(before);
+    unit.pos = slide(&world.pass, unit.class, before.offset(mx, my), walls_first).unwrap_or(before);
 }
 
 fn push_pair(world: &mut World, a: usize, b: usize) {

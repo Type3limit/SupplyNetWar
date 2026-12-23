@@ -33,7 +33,7 @@ fn reaching_the_vp_goal_ends_the_match() {
     let mut scenario = wide();
     scenario.hubs.push(hub(32_000, 48_000));
     scenario.structures.push(place_structure(20, 1, StructureKind::Hubstation, 32_000, 48_000));
-    scenario.vp_goal = Some(3 * rules.economy.hub_vp);
+    scenario.vp_goal = Some(3 * rules.economy.hub_vp * rules.economy.hub_worth.unwrap().center_pct / 100);
     let mut world = start(&scenario);
     let second = rules.ticks_per_second();
     run_until(&mut world, 10 * second, World::is_over);
@@ -107,6 +107,24 @@ fn ranking_orders_survivors_then_later_eliminations_and_ties_on_worth() {
 }
 
 #[test]
+fn scripts_learn_whether_the_map_is_open_or_a_choke_map() {
+    let mut rules = rules();
+    let setup = |seed| MatchSetup { seed, teams: vec![vec![0], vec![1]], spawn_rotation: 0 };
+    let kinds: std::collections::BTreeSet<String> = (0..8)
+        .map(|seed| {
+            let world = World::new(rules.clone(), &setup(seed)).expect("开局");
+            let kind = world.init_view(1, "m").map.kind.expect("自然地形的图都分开阔和隘口");
+            assert!(world.map.label.starts_with(&kind), "种子 {seed}：{}", world.map.label);
+            kind
+        })
+        .collect();
+    assert_eq!(kinds, ["choke".to_owned(), "open".to_owned()].into());
+    rules.map.natural_terrain = false;
+    let world = World::new(rules, &setup(0)).expect("开局");
+    assert_eq!(world.init_view(1, "m").map.kind, None, "旧的地形不分这两种");
+}
+
+#[test]
 fn vp_goal_follows_the_formula_for_each_team_layout() {
     let rules = rules();
     for teams in [
@@ -121,6 +139,8 @@ fn vp_goal_follows_the_formula_for_each_team_layout() {
         let hubs = rules.hub_count(players);
         assert_eq!(world.hubs.len() as u32, hubs);
         let factor = rules.game.vp_goal_factor_by_teams[&(teams.len() as u32)];
-        assert_eq!(world.vp_goal, factor * hubs / teams.len() as u32, "分队 {teams:?}");
+        let worth: u32 = world.hub_worth.iter().sum();
+        assert_eq!(world.hub_worth.len() as u32, hubs, "分队 {teams:?}");
+        assert_eq!(world.vp_goal, factor * worth / 100 / teams.len() as u32, "分队 {teams:?}");
     }
 }

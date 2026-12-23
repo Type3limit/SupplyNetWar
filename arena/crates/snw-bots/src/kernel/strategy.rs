@@ -8,9 +8,9 @@ pub fn contest(situation: &Situation, orders: &mut Orders) {
     let Some(at) = field.zone else { return };
     let Some(rules) = situation.memory.rules.field_rules() else { return };
     let label = if field.starts_in_ms > 0 {
-        "据点预告"
+        "准备抢据点"
     } else if field.controller == Some(situation.memory.team) {
-        "控制据点"
+        "守住据点"
     } else {
         "争夺据点"
     };
@@ -19,6 +19,32 @@ pub fn contest(situation: &Situation, orders: &mut Orders) {
         return;
     }
     let range = rules.radius as i32;
+    if field.decisive {
+        let mut reserve: Vec<_> = situation
+            .my_units()
+            .filter(|u| {
+                !u.starved
+                    && u.channel.is_none()
+                    && !matches!(u.order, Some(Some(OrderView::Sheltered { .. } | OrderView::Garrison { .. })))
+                    && crate::kernel::armed(situation, u)
+            })
+            .collect();
+        reserve.sort_unstable_by_key(|u| (d2(position(u), at), u.id));
+        for u in reserve.into_iter().take(6) {
+            if within(position(u), at, range) {
+                if matches!(u.order, Some(Some(OrderView::Hold))) {
+                    orders.retain_order(u.id);
+                } else {
+                    orders.hold(&[u.id]);
+                }
+            } else if u.order == Some(Some(OrderView::AttackMove { x: at.x, y: at.y })) {
+                orders.retain_order(u.id);
+            } else {
+                orders.attack_move(&[u.id], at);
+            }
+        }
+        return;
+    }
     let approach = Some(Some(OrderView::AttackMove { x: at.x, y: at.y }));
     let observed = field.contacts.iter().filter(|p| within(**p, at, range * 2)).count();
     let available =

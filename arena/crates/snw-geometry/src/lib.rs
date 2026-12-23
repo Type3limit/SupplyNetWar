@@ -1,12 +1,14 @@
 #![deny(clippy::float_arithmetic, clippy::disallowed_types, clippy::disallowed_methods)]
 
 pub mod body;
+pub mod deck;
 pub mod fixed;
 pub mod grid;
 pub mod line;
 pub mod passability;
 pub mod perimeter;
 pub mod route;
+pub mod sight;
 pub mod slide;
 pub mod spatial;
 pub mod steer;

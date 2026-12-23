@@ -27,6 +27,7 @@ COORDS_PER_CELL = 1000
 MAP_SIZE = 256
 CORE = (57000, 199000)
 HUBS = [(128000, 128000), (84000, 170000), (70000, 140000), (172000, 86000), (186000, 116000)]
+CENTER_HUB, HIGH_HUBS = HUBS[0], (HUBS[2], HUBS[4])
 ORES = [(45000, 189000), (70000, 190000), (52000, 214000)]
 WALL_CELLS = {(i, j) for i in range(34, 37) for j in range(188, 192)} | {(89, 162), (90, 162)}
 RIVER_CELLS = {(i, j) for i in range(50, 65) for j in (221, 222)}
@@ -138,6 +139,13 @@ def storms(rules: dict) -> list[dict]:
     return schedule
 
 
+def hub_worth(rules: dict, hub: tuple[int, int]) -> int:
+    worth = rules["economy"]["hub_worth"]
+    if hub == CENTER_HUB:
+        return worth["center_pct"]
+    return worth["high_pct"] if hub in HIGH_HUBS else 100
+
+
 def build_init(rules: dict) -> dict:
     return {
         "type": "init",
@@ -148,10 +156,12 @@ def build_init(rules: dict) -> dict:
         "players": [{"id": ME, "team": MY_TEAM}, {"id": ENEMY, "team": ENEMY_TEAM}],
         "map": {"size": MAP_SIZE, "terrain": terrain_segments(rules, initially_known_cells(rules)),
                 "high": high_runs(initially_known_cells(rules)),
-                "hubs": [{"x": x, "y": y} for x, y in HUBS]},
+                "hubs": [{"x": x, "y": y} for x, y in HUBS],
+                "hub_worth": [hub_worth(rules, hub) for hub in HUBS],
+                "kind": "choke"},
         "cores": [{"id": CORE_ID, "player": ME, "x": CORE[0], "y": CORE[1]}],
         "storms": storms(rules),
-        "vp_goal": render_docs.vp_goal(rules, len(HUBS), teams=2),
+        "vp_goal": render_docs.vp_goal(rules, players=2, teams=2),
         "max_time_ms": rules["match"]["max_time_ms_by_players"]["2"],
         "rules": rules,
     }
@@ -336,7 +346,7 @@ def build_commands(rules: dict) -> dict:
 
 
 def build_end(rules: dict) -> dict:
-    goal = render_docs.vp_goal(rules, len(HUBS), teams=2)
+    goal = render_docs.vp_goal(rules, players=2, teams=2)
     end_tick = END_SECOND * (1000 // rules["match"]["tick_ms"])
     return {
         "type": "end",

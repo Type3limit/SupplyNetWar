@@ -61,7 +61,41 @@ named_enum!(StructureKind {
     Lance => "lance",
     Fort => "fort",
     SupplyStation => "supply_station",
+    Watchtower => "watchtower",
+    Bridge => "bridge",
+    Airfield => "airfield",
+    Silo => "silo",
+    PowerPlant => "power_plant",
+    RadarStation => "radar_station",
 });
+
+named_enum!(Upgrade {
+    Reach => "reach",
+    Reinforced => "reinforced",
+    Yield => "yield",
+    Reserve => "reserve",
+    Speed => "speed",
+    Economy => "economy",
+    Rapid => "rapid",
+    Impact => "impact",
+    Capacity => "capacity",
+    Cover => "cover",
+    Radius => "radius",
+    Storage => "storage",
+});
+
+impl Upgrade {
+    pub fn building(self) -> StructureKind {
+        match self {
+            Self::Reach | Self::Reinforced => StructureKind::Relay,
+            Self::Yield | Self::Reserve => StructureKind::Hubstation,
+            Self::Speed | Self::Economy => StructureKind::Factory,
+            Self::Rapid | Self::Impact => StructureKind::Turret,
+            Self::Capacity | Self::Cover => StructureKind::Fort,
+            Self::Radius | Self::Storage => StructureKind::SupplyStation,
+        }
+    }
+}
 
 named_enum!(UnitKind {
     Infantry => "infantry",
@@ -72,6 +106,8 @@ named_enum!(UnitKind {
     Pioneer => "pioneer",
     Scout => "scout",
     Sapper => "sapper",
+    Gunship => "gunship",
+    Flak => "flak",
 });
 
 named_enum!(Doctrine {
@@ -103,6 +139,12 @@ named_enum!(Status {
     Overdrive => "overdrive",
     Island => "island",
     Online => "online",
+});
+
+named_enum!(Mobility {
+    Foot => "foot",
+    Vehicle => "vehicle",
+    Air => "air",
 });
 
 named_enum!(Heat {
@@ -188,17 +230,26 @@ named_enum!(Op {
     Give => "give",
     Radar => "radar",
     Repair => "repair",
+    Upgrade => "upgrade",
     Garrison => "garrison",
     Clear => "clear",
+    Launch => "launch",
 });
 
 impl StructureKind {
+    // 由工兵在附近施工，不进电网。
     pub fn is_fieldwork(self) -> bool {
-        matches!(self, Self::Fort | Self::SupplyStation)
+        matches!(self, Self::Fort | Self::SupplyStation | Self::Watchtower | Self::Bridge)
     }
 
+    // 地图上的中立物。桥两样都占：地图自带，也能由工兵架，架好就归中立。
     pub fn is_landmark(self) -> bool {
-        matches!(self, Self::House | Self::Tree)
+        matches!(self, Self::House | Self::Tree | Self::Bridge) || self.is_facility()
+    }
+
+    // 地图自带、打不坏的中立设施，步兵占住就归谁用。
+    pub fn is_facility(self) -> bool {
+        matches!(self, Self::PowerPlant | Self::RadarStation)
     }
 }
 

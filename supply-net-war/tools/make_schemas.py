@@ -31,7 +31,7 @@ REASONS = ["bad_format", "unknown_op", "feature_off", "no_such_entity", "not_own
 SIGNALS = ["attack", "defend", "help", "need_energy", "rally", "custom"]
 EVENTS = ["completed", "trained", "destroyed", "captured", "power_changed", "hacked", "channel_broken",
           "storm_start", "storm_end", "doctrine_known", "cable_found", "brownout", "core_lost", "team_eliminated",
-          "research_done", "flanked", "damaged"]
+          "research_done", "flanked", "damaged", "launched", "struck", "intercepted", "claimed"]
 END_REASONS = ["core_kill", "vp", "time", "eliminated"]
 STANCES = ["auto", "passive"]
 CHANNEL_OPS = ["capture", "hack"]
@@ -118,7 +118,7 @@ def init_schema(v: Vocabulary) -> dict:
                 "terrain": v.terrain_segments(),
                 "high": v.high_runs(),
                 "hubs": arr(obj({"x": v.grid_coord, "y": v.grid_coord})),
-            }),
+            }, {"hub_worth": arr(POS), "kind": enum(["open", "choke"])}),
             "cores": arr(obj({"id": ENTITY_ID, "player": POS, "x": v.grid_coord, "y": v.grid_coord})),
             "storms": arr(obj({"start_ms": POS, "end_ms": POS})),
             "vp_goal": POS, "max_time_ms": POS,
@@ -127,15 +127,22 @@ def init_schema(v: Vocabulary) -> dict:
     }
 
 
+UPGRADES = ["reach", "reinforced", "yield", "reserve", "speed", "economy", "rapid", "impact",
+            "capacity", "cover", "radius", "storage"]
+
+
 def structure_schema(v: Vocabulary) -> dict:
     timers = obj({}, {name: POS for name in TIMERS})
     training = nullable(obj({"type": enum(v.unit_types), "done": NAT, "total": POS, "waiting": BOOL}))
+    deck = obj({"i": v.cell, "j": v.cell, "w": POS, "h": POS})
+    claim = obj({"holder": NAT, "claimant": NAT, "held_ms": NAT})
     return obj(
         {"id": ENTITY_ID, "type": enum(v.structure_types), "owner": NAT, "team": NAT,
          "x": v.grid_coord, "y": v.grid_coord, "hp": POS, "max_hp": POS, "built": BOOL, "power": enum(POWER),
          "status": enum(STATUS), "heat": enum(HEAT), "visible": BOOL, "seen_ms": NAT},
         {"comp": NAT, "progress": PROGRESS, "attack_cd": NAT, "target": nullable(ENTITY_ID), "charge": NAT,
-         "max_charge": NAT, "stock": NAT, "timers": timers, "training": training},
+         "max_charge": NAT, "stock": NAT, "upgrade": enum(UPGRADES), "emergency_seconds": NAT, "timers": timers, "training": training,
+         "arming": PROGRESS, "deck": deck, "claim": claim},
     )
 
 
@@ -151,7 +158,7 @@ def unit_schema(v: Vocabulary) -> dict:
          "vx": INT, "vy": INT, "hp": POS, "max_hp": POS, "starved": BOOL, "channel": channel},
         {"order": nullable(order_schema(v)), "queue": arr(order_schema(v), maxItems=v.max_queue),
          "attack_cd": NAT, "stance": enum(STANCES), "rations": NAT, "max_rations": POS,
-         "cargo": NAT, "max_cargo": POS},
+         "cargo": NAT, "max_cargo": POS, "concealed": BOOL, "flanked": BOOL, "suppressed": BOOL},
     )
 
 
@@ -165,8 +172,8 @@ def event_schema(v: Vocabulary) -> dict:
     return obj({"type": enum(EVENTS), "tick": POS},
                {"id": ENTITY_ID, "at": ENTITY_ID, "kind": enum(["unit", "structure", "site", "cable"]),
                 "entity_type": TEXT, "owner": NAT, "x": v.coord, "y": v.coord, "from": POS, "to": POS,
-                "power": enum(POWER), "by_player": POS, "op": enum(CHANNEL_OPS), "player": POS,
-                "team": POS, "doctrine": enum(v.doctrines), "active": BOOL, "amount": POS})
+                "power": enum(POWER), "by": POS, "by_player": POS, "op": enum(CHANNEL_OPS), "player": POS,
+                "team": POS, "doctrine": enum(v.doctrines), "active": BOOL, "amount": POS, "paid": NAT})
 
 
 def inbox_item_schema(v: Vocabulary) -> dict:
@@ -205,12 +212,17 @@ def state_schema(v: Vocabulary) -> dict:
             "inbox": arr(inbox_item_schema(v)),
             "rejected": arr(rejected),
             "time": obj({"reserve_ms": NAT, "last_ms": NAT, "timeouts": NAT}),
-        }, {"field": obj({
+        }, {"occupations": arr(obj({"at": obj({"x": v.coord, "y": v.coord}), "team": POS, "held_ms": NAT})),
+            "wrecks": arr(obj({"id": ENTITY_ID, "at": obj({"x": v.coord, "y": v.coord}), "energy": NAT,
+                               "rations": NAT, "remaining_ms": NAT, "recovered_ms": NAT})),
+            "strikes": arr(obj({"by": POS, "x": v.coord, "y": v.coord, "lands_in_ms": POS},
+                               {"id": ENTITY_ID, "hp": POS})),
+            "field": obj({
             "zone": nullable(obj({"x": v.coord, "y": v.coord})), "controller": nullable(POS),
             "starts_in_ms": NAT, "remaining_ms": NAT, "signal_cd_ms": NAT, "repair_cd_ms": NAT,
             "scan": nullable(obj({"x": v.coord, "y": v.coord})), "decoy": nullable(obj({"x": v.coord, "y": v.coord})),
             "contacts": arr(obj({"x": v.coord, "y": v.coord})),
-        })}),
+        }, {"reward_pct": POS, "decisive": BOOL})}),
     }
 
 
@@ -236,6 +248,8 @@ def command_variants(v: Vocabulary) -> list[dict]:
         "deploy": ({"id": ENTITY_ID}, {}),
         "overdrive": ({"id": ENTITY_ID}, {}),
         "radar": ({**point, "decoy": BOOL}, {}),
+        "upgrade": ({"at": ENTITY_ID, "branch": enum(UPGRADES)}, {}),
+        "launch": ({"at": ENTITY_ID, **point}, {}),
         "repair": ({"at": ENTITY_ID, "target": ENTITY_ID}, {}),
         "cable": ({"a": ENTITY_ID, "b": ENTITY_ID}, {}),
         "research": ({"doctrine": enum(v.doctrines)}, {}),

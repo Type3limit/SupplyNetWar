@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 
 use crate::fixed::octile;
 use crate::grid::{CELL, Grid, Point};
@@ -72,6 +72,47 @@ pub fn start_cell(pass: &Passability, class: usize, position: Point) -> Option<u
         }
     }
     best.map(|(_, index)| index)
+}
+
+// Why: 建筑挨得近时，单位会停在自己这一档走不通的缝里。四格都空着的格角容得下半径不超过一格的单位，沿这样的格角往外找，直到挨着一个 open 的格子；返回途中拐弯的格角和那个格子。
+fn squeeze(
+    pass: &Passability,
+    class: usize,
+    from: Point,
+    open: impl Fn(usize) -> bool,
+    range: i32,
+) -> Option<(Vec<Point>, usize)> {
+    type Pair = (i32, i32);
+    let start = from.cell();
+    let around = |(x, y): Pair| [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)];
+    let roomy = |corner: &Pair| around(*corner).iter().all(|(i, j)| !pass.blocks(class, *i, *j));
+    let mut queue: VecDeque<Pair> = around((start.0 + 1, start.1 + 1)).into_iter().filter(roomy).collect();
+    let mut came: BTreeMap<Pair, Pair> = queue.iter().map(|corner| (*corner, *corner)).collect();
+    while let Some(corner) = queue.pop_front() {
+        let exit = around(corner).into_iter().map(|(i, j)| pass.grid().index(i, j)).find(|cell| open(*cell));
+        if let Some(exit) = exit {
+            let (mut path, mut at, mut heading) = (vec![corner], corner, None);
+            while came[&at] != at {
+                let before = came[&at];
+                let step = Some((at.0 - before.0, at.1 - before.1));
+                if step == heading {
+                    path.pop();
+                }
+                path.push(before);
+                (at, heading) = (before, step);
+            }
+            return Some((path.into_iter().rev().map(|(x, y)| Point::new(x * CELL, y * CELL)).collect(), exit));
+        }
+        for (di, dj) in [(0, -1), (-1, 0), (1, 0), (0, 1)] {
+            let next = (corner.0 + di, corner.1 + dj);
+            let away = (next.0 - start.0).abs().max((next.1 - start.1).abs());
+            if away * CELL <= range && !came.contains_key(&next) && roomy(&next) {
+                came.insert(next, corner);
+                queue.push_back(next);
+            }
+        }
+    }
+    None
 }
 
 pub fn goal_cell(pass: &Passability, class: usize, target: Point) -> Option<usize> {
@@ -441,6 +482,28 @@ impl Router {
             self.regions.resize_with(class + 1, Regions::default);
         }
         self.regions[class].refresh(pass, class)
+    }
+
+    // 路线从哪一格起，以及走到这一格之前要先经过的点；range 是挤缝最远走多远，0 表示不挤。
+    pub fn approach(
+        &mut self,
+        pass: &Passability,
+        class: usize,
+        from: Point,
+        goal: usize,
+        range: i32,
+    ) -> Option<(Vec<Point>, usize)> {
+        let start = start_cell(pass, class, from);
+        if range > 0 {
+            let labels = self.regions(pass, class);
+            let open = |cell: usize| labels[cell] == labels[goal];
+            if !start.is_some_and(open)
+                && let Some(way) = squeeze(pass, class, from, open, range)
+            {
+                return Some(way);
+            }
+        }
+        start.map(|start| (Vec::new(), start))
     }
 
     // Why: A* 走不到目标格时出过队的格子正好是起点所在的连通区域；先按区域编号判断，结果和 Search::route 相同，却不必搜完整个区域。

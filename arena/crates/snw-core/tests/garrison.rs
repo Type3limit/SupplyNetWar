@@ -2,6 +2,7 @@ mod common;
 
 use common::*;
 use snw_core::{MatchSetup, World};
+use snw_geometry::grid::Point;
 use snw_protocol::{Command, Reason, Stance, StructureKind as S, UnitKind as U};
 
 fn enter(ids: &[u32]) -> Command {
@@ -58,7 +59,7 @@ fn reaching_the_threshold_ejects_everyone_and_prevents_reentry() {
     for id in [10, 11] {
         let u = unit(&world, id);
         assert!(!u.is_sheltered());
-        assert!(!snw_geometry::slide::touches_blocked(world.passability(), u.pos, u.radius));
+        assert!(!snw_geometry::slide::touches_blocked(world.passability(), u.class, u.pos));
     }
     assert_ne!(unit(&world, 10).pos, unit(&world, 11).pos);
     to_decision(&mut world);
@@ -125,6 +126,28 @@ fn generated_landmarks_repeat_without_blocking_fords_or_ramps() {
     }
 }
 
+// 自然地形的地图上，民居沿着短街成排，树几棵一丛。
+#[test]
+fn natural_maps_line_houses_along_streets_and_grow_trees_in_copses() {
+    let rules = rules();
+    let expected = [rules.map.houses_per_player * 2, rules.map.trees_per_player * 2];
+    let mut grouped = [0; 2];
+    let seeds = 381001..381013_u64;
+    for seed in seeds.clone() {
+        let setup = MatchSetup { seed, teams: vec![vec![0], vec![1]], spawn_rotation: 0 };
+        let world = World::new(rules.clone(), &setup).unwrap();
+        for (index, (kind, reach)) in [(S::House, 12_000_i64), (S::Tree, 3_000)].into_iter().enumerate() {
+            let all: Vec<_> = world.structures.iter().filter(|s| s.kind == kind).map(|s| s.pos).collect();
+            assert_eq!(all.len() as u32, expected[index], "种子 {seed} 的 {kind:?} 数量");
+            let beside = |a: &Point| all.iter().any(|b| b != a && a.d2(*b) <= reach * reach);
+            grouped[index] += all.iter().filter(|at| beside(at)).count() as u32;
+        }
+    }
+    for (count, each) in grouped.into_iter().zip(expected) {
+        assert!(count * 5 >= each * seeds.clone().count() as u32 * 4, "只有 {count} 个挨着同类");
+    }
+}
+
 #[test]
 fn new_defenses_require_grid_and_lance_has_a_blind_zone() {
     for kind in [S::Lance, S::Bunker] {
@@ -135,13 +158,13 @@ fn new_defenses_require_grid_and_lance_has_a_blind_zone() {
         tick(&mut world);
         assert_eq!(unit(&world, 10).hp, 60);
     }
-    for (kind, x, expected) in [(S::Bunker, 27000, 54), (S::Lance, 27000, 60), (S::Lance, 30000, 6)] {
+    for (kind, x, expected) in [(S::Bunker, 27000, 54), (S::Lance, 27000, 60), (S::Lance, 30000, 0)] {
         let mut s = duel();
         s.structures.push(place_structure(3, 1, kind, 22000, 8000));
         s.units.push(place_unit(10, 2, U::Infantry, x, 8000));
         let mut world = start(&s);
         tick(&mut world);
-        assert_eq!(unit(&world, 10).hp, expected, "{kind:?}");
+        assert_eq!(world.unit(10).map_or(0, |u| u.hp), expected, "{kind:?}");
     }
 }
 
@@ -173,7 +196,7 @@ fn capacity_is_enforced_when_separate_groups_arrive_and_a_direct_hit_can_destroy
     assert!(
         w.units
             .iter()
-            .all(|u| !u.is_sheltered() && !snw_geometry::slide::touches_blocked(w.passability(), u.pos, u.radius))
+            .all(|u| !u.is_sheltered() && !snw_geometry::slide::touches_blocked(w.passability(), u.class, u.pos))
     );
     assert_eq!(w.pop(1), 5);
 }

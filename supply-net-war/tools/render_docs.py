@@ -30,13 +30,17 @@ STRUCTURE_NAMES = {
     "factory": "兵工厂", "turret": "炮塔", "depot": "储能站",
     "battery": "重炮台", "outpost": "野战节点", "wall": "墙体",
     "tree": "树木", "house": "民居", "bunker": "速射堡", "lance": "重击塔",
-    "fort": "野战工事", "supply_station": "补给站",
+    "fort": "野战工事", "supply_station": "补给站", "watchtower": "观察哨", "bridge": "桥",
+    "airfield": "机场", "silo": "导弹发射井", "power_plant": "电厂", "radar_station": "雷达站",
 }
 UNIT_NAMES = {
     "infantry": "步兵", "raider": "游骑", "heavy": "重甲", "siege": "攻城炮",
-    "truck": "补给车", "pioneer": "前进车", "scout": "侦察车", "sapper": "工兵",
+    "truck": "补给车", "pioneer": "前进车", "scout": "侦察车", "sapper": "工兵", "gunship": "武装直升机",
+    "flak": "防空车",
 }
-TERRAIN_NAMES = {"plain": "平地", "ore": "矿脉", "hub": "枢纽"}
+MOBILITY_NAMES = {"foot": "徒步", "vehicle": "车辆", "air": "飞行"}
+WEAPON_TRAITS = {"anti_air": "能对空", "air_only": "打不了地面", "indirect": "曲射", "pierce": "无视护甲", "suppresses": "压制"}
+TERRAIN_NAMES = {"plain": "平地", "ore": "矿脉", "hub": "枢纽", "river": "跨过河谷"}
 DOCTRINE_NAMES = {"mobile": "机动", "fortress": "筑垒", "infiltration": "渗透"}
 
 
@@ -97,7 +101,7 @@ def weapon_text(stats: dict) -> str:
     text = f"{stats['attack']}，每 {seconds(stats['cooldown_ms'])}一次，射程 {cells(stats['range'])}"
     if stats.get("min_range", 0) > 0:
         text += f"，{cells(stats['min_range'])}内打不到"
-    return text
+    return "，".join([text] + [name for key, name in WEAPON_TRAITS.items() if stats.get(key)])
 
 
 def doctrine_text(stats: dict) -> str:
@@ -123,11 +127,12 @@ def structures_table(rules: dict) -> str:
 
 
 def units_table(rules: dict) -> str:
-    headers = ["单位", "标识", "造价", "训练时间", "人口", upkeep_header(rules), "口粮上限", "所需学说"]
+    headers = ["单位", "标识", "走法", "造价", "训练时间", "人口", upkeep_header(rules), "口粮上限", "所需学说"]
     rows = []
     for key, stats in rules["units"].items():
         rows.append([
-            UNIT_NAMES[key], f"`{key}`", str(stats["cost"]), seconds(stats["train_ms"]), str(stats["pop"]),
+            UNIT_NAMES[key], f"`{key}`", MOBILITY_NAMES[stats["mobility"]], str(stats["cost"]),
+            seconds(stats["train_ms"]), str(stats["pop"]),
             str(stats["upkeep"]), str(stats["rations"]) if "rations" in stats else "无（不会断粮）",
             doctrine_text(stats),
         ])
@@ -158,9 +163,17 @@ def trainers_table(rules: dict) -> str:
     return markdown_table(["建筑", "能训练的单位"], rows)
 
 
-def vp_goal(rules: dict, hubs: int, teams: int) -> int:
+def hub_worths(rules: dict, players: int) -> list[int]:
+    """规则书 5.8 的枢纽分值，按中央、台地、普通的顺序列出。"""
+    world, worth = rules["map"], rules["economy"]["hub_worth"]
+    high = players * world["high_hubs_per_player"]
+    plain = players * world["hubs_per_player"] - high
+    return [worth["center_pct"]] * world["hubs_extra"] + [worth["high_pct"]] * high + [100] * plain
+
+
+def vp_goal(rules: dict, players: int, teams: int) -> int:
     """规则书第 17 节的胜利点门槛。"""
-    return rules["match"]["vp_goal_factor_by_teams"][str(teams)] * hubs // teams
+    return rules["match"]["vp_goal_factor_by_teams"][str(teams)] * sum(hub_worths(rules, players)) // 100 // teams
 
 
 def map_sizes_table(rules: dict) -> str:
@@ -169,7 +182,7 @@ def map_sizes_table(rules: dict) -> str:
         count = int(players)
         hubs = count * rules["map"]["hubs_per_player"] + rules["map"]["hubs_extra"]
         team_counts = [teams for teams in range(2, count + 1) if count % teams == 0]
-        goals = "；".join(f"{teams} 队时 {vp_goal(rules, hubs, teams)}" for teams in team_counts)
+        goals = "；".join(f"{teams} 队时 {vp_goal(rules, count, teams)}" for teams in team_counts)
         limit = format_value(rules["match"]["max_time_ms_by_players"][players], "@min")
         rows.append([players, f"{side}×{side} 格", str(hubs), limit, goals])
     return markdown_table(["选手数", "地图", "枢纽数", "时间上限", "胜利点门槛（队伍人数相同时）"], rows)

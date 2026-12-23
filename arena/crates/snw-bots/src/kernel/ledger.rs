@@ -16,11 +16,13 @@ impl Spend {
             | StructureKind::Bunker
             | StructureKind::Lance
             | StructureKind::Fort
+            | StructureKind::Watchtower
             | StructureKind::SupplyStation
             | StructureKind::Battery
             | StructureKind::Depot
+            | StructureKind::Silo
             | StructureKind::Wall => Spend::Defense,
-            StructureKind::Factory => Spend::Army,
+            StructureKind::Factory | StructureKind::Airfield => Spend::Army,
             _ => Spend::Economy,
         }
     }
@@ -36,6 +38,7 @@ impl Spend {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ledger {
+    discounts: Vec<i64>,
     by_spend: [u32; 3],
     by_structure: [u32; StructureKind::ALL.len()],
     by_unit: [u32; UnitKind::ALL.len()],
@@ -44,7 +47,17 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    pub fn charge(&mut self, rules: &Rules, commands: &[Command]) {
+    pub fn charge(&mut self, situation: &crate::situation::Situation, commands: &[Command]) {
+        let rules = &situation.memory.rules;
+        self.discounts.clear();
+        if commands.iter().any(|c| matches!(c, Command::Train { .. })) {
+            self.discounts.extend(
+                situation
+                    .my_structures()
+                    .filter(|s| s.upgrade == Some(snw_protocol::Upgrade::Economy))
+                    .map(|s| i64::from(s.id)),
+            );
+        }
         for command in commands {
             self.book(rules, command, true);
         }
@@ -67,8 +80,16 @@ impl Ledger {
                     &mut self.built[*kind as usize],
                 )
             }
-            Command::Train { kind, .. } => {
-                let cost = rules.units[*kind].cost;
+            Command::Upgrade { branch, .. } => {
+                let group = Spend::of_structure(branch.building());
+                let cost = rules.tactics.map_or(0, |r| r.upgrade_cost);
+                let total = &mut self.by_spend[group as usize];
+                *total = if charge { *total + cost } else { total.saturating_sub(cost) };
+                return;
+            }
+            Command::Train { kind, at } => {
+                let cost =
+                    rules.train_cost(*kind, self.discounts.contains(at).then_some(snw_protocol::Upgrade::Economy));
                 (Spend::Army, cost, &mut self.by_unit[*kind as usize], &mut self.trained[*kind as usize])
             }
             _ => return,

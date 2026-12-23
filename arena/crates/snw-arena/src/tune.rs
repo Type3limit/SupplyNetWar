@@ -10,7 +10,7 @@ use crate::ladder::{LadderOptions, LadderReport, run_ladder};
 use crate::pool;
 use crate::search::{Overrides, SearchOptions, SearchReport, Start, defaults, search};
 use crate::stats::{Rng, equilibrium, pct, percentile, wilson};
-use crate::units::{ARMED, U1Report, u1};
+use crate::units::{ARMED, MAINSTAY, U1Report, u1};
 
 // Why: 门槛全部照抄《数值调优标准》第 6 节；评估档位和局数见第 5 节。
 const A1: Band = Band { target: (35.0, 65.0), floor: (30.0, 70.0) };
@@ -41,6 +41,9 @@ const P1_TARGET_PTS: f64 = 2.0;
 const P1_FLOOR_PTS: f64 = 4.0;
 const P2_TARGET_PTS: f64 = 10.0;
 const P2_FLOOR_PTS: f64 = 15.0;
+const P7_GAP_PTS: f64 = 10.0;
+const P7_TARGET_PCT: f64 = 50.0;
+const P7_FLOOR_PCT: f64 = 100.0 / 3.0;
 const CONVERGED_PTS: f64 = 3.0;
 const VIOLATION_LIMIT_PCT: f64 = 5.0;
 const GAME_BUDGET_MS: f64 = 2000.0;
@@ -759,6 +762,7 @@ fn u_metrics(styles: &[StyleReport], u1: &U1Report) -> Vec<Metric> {
     let short: Vec<&str> = ARMED
         .iter()
         .enumerate()
+        .take(MAINSTAY)
         .filter(|(index, _)| covered[*index] < U2_STYLES)
         .map(|(_, kind)| unit_title(kind.name()))
         .collect();
@@ -775,7 +779,7 @@ fn u_metrics(styles: &[StyleReport], u1: &U1Report) -> Vec<Metric> {
         "每种有武器的单位占武装单位总花费的比例",
         if short.is_empty() { "全部满足".into() } else { format!("不满足的单位：{}", short.join("、")) },
         (
-            format!("每种在至少 {U2_STYLES} 个流派里不低于 {U2_SHARE_PCT:.0}%"),
+            format!("步兵、游骑、重甲、攻城炮各在至少 {U2_STYLES} 个流派里不低于 {U2_SHARE_PCT:.0}%"),
             format!("没有哪种单位合计超过 {U2_CAP_PCT:.0}%"),
         ),
         u2_status,
@@ -879,7 +883,7 @@ fn s_metrics(ladder: &LadderReport, pairings: &[Pairing]) -> Vec<Metric> {
             format!("{median:.0} 次"),
             (format!("不少于 {S5_TARGET:.0} 次"), format!("不少于 {S5_FLOOR:.0} 次")),
             s5_status,
-            vec!["夹击和夺取属于入门规则没有的机制，这一版只统计大面积断电".into()],
+            vec!["夹击和夺取的次数还没有统计，这一版只统计大面积断电".into()],
         ),
     ]
 }
@@ -994,17 +998,53 @@ fn p2(styles: &[StyleReport]) -> Metric {
     )
 }
 
+fn p7(pairings: &[Pairing], names: &[&'static str]) -> Metric {
+    let mut swung = 0;
+    let mut detail = Vec::new();
+    for pairing in pairings {
+        let rate = |kind: &str| {
+            let scores: Vec<f64> = pairing
+                .played
+                .iter()
+                .filter(|game| game.record.map.starts_with(kind))
+                .map(|game| game.record.scores[0])
+                .collect();
+            pct(scores.iter().sum(), scores.len() as f64)
+        };
+        let (choke, open) = (rate("choke"), rate("open"));
+        swung += usize::from((choke - open).abs() >= P7_GAP_PTS);
+        let title = format!("{} 对 {}", names[pairing.first], names[pairing.second]);
+        detail.push(format!("{title}：隘口图 {choke:.1}%，开阔图 {open:.1}%"));
+    }
+    let share = pct(swung as f64, pairings.len() as f64);
+    let status = if share < P7_FLOOR_PCT {
+        Status::Crossed
+    } else if share < P7_TARGET_PCT {
+        Status::Missed
+    } else {
+        Status::Met
+    };
+    metric(
+        "P7",
+        "在隘口图和开阔图上胜率相差 10 个百分点以上的对阵",
+        format!("{} 组对阵里有 {swung} 组", pairings.len()),
+        ("不少于一半".into(), "不少于三分之一".into()),
+        status,
+        detail,
+    )
+}
+
 const SKIPPED: [(&str, &str); 12] = [
     ("D1 到 D3", "学说属于完整规则，引擎还没有实现"),
-    ("N1", "评估用入门规则，不开磁暴；疏网和密网的差别要在打开磁暴的对局里比"),
-    ("N2", "暗线还没有实现，基准脚本也还不会夺取和超载"),
-    ("N3", "评估用入门规则，不开磁暴；基准脚本也还没有磁暴预案"),
+    ("N1", "要用同一个脚本的疏网和密网两个版本，还没有写"),
+    ("N2", "暗线还没有实现；夺取和超载用到的局数还没有统计"),
+    ("N3", "磁暴期间断电的选手比例还没有统计"),
     ("N4", "定版档的指标，并且依赖六个机制"),
     ("S3、S4", "要用《引擎实现说明》第 8 节的胜率估计，它还没有实现"),
     ("S6", "定版档的指标，并且依赖六个机制"),
     ("P3 到 P6", "定版档的指标"),
     ("B2、B4、B6 到 B9", "基准组这一版只有 B0、B1、B3、B5（《数值调优标准》第 8 节第 2 步）"),
-    ("完整规则", "评估用入门规则：第二批的暗线、学说、夹击还没有实现，第 5 节要求的完整规则这一版做不到"),
+    ("完整规则", "暗线和学说还没有实现，第 5 节要求的完整规则这一版做不到"),
     ("保留集", "保留集只在定版评估时使用"),
     ("漏洞搜索", "定版档的工作"),
 ];
@@ -1078,6 +1118,7 @@ pub fn run_tune(options: &TuneOptions) -> Result<TuneReport, String> {
     metrics.extend(s_metrics(&ladder, &pairings));
     metrics.push(p1_metric);
     metrics.push(p2(&style_reports));
+    metrics.push(p7(&pairings, &names));
     metrics.push(health(&style_reports));
     metrics.push(conduct(&style_reports));
     metrics.push(cost(game_ms));

@@ -96,10 +96,14 @@ impl World {
         progress::run(self);
         finished(Phase::Progress);
         power::recompute(self);
+        crate::mechanisms::tactics::advance(self);
+        crate::mechanisms::strike::charge(self);
+        crate::mechanisms::facility::advance(self);
         finished(Phase::Power);
         if self.is_second_tick() {
             supply::run(self);
             economy::run(self);
+            crate::mechanisms::tactics::score(self);
             if self.rules.features.strategy {
                 crate::mechanisms::strategy::score(self);
             }

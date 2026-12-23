@@ -2,7 +2,39 @@ use crate::grid::{BitGrid, CELL, Grid};
 
 const WALL: u8 = 1;
 const FOOTPRINT: u8 = 2;
+const WATER: u8 = 4;
 pub const PLAIN_WEIGHT: u32 = 100;
+
+// Why: 规则 2.4：徒步单位能涉水，车辆只能走桥和浅滩，空中单位不受地形和建筑阻挡。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Tread {
+    Wade,
+    Dry,
+    Fly,
+}
+
+impl Tread {
+    const fn mask(self) -> u8 {
+        match self {
+            Tread::Wade => WALL | FOOTPRINT,
+            Tread::Dry => WALL | FOOTPRINT | WATER,
+            Tread::Fly => 0,
+        }
+    }
+}
+
+// 半径和走法都相同的单位共用一张通行图。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Mover {
+    pub radius: u32,
+    pub tread: Tread,
+}
+
+impl From<u32> for Mover {
+    fn from(radius: u32) -> Mover {
+        Mover { radius, tread: Tread::Wade }
+    }
+}
 
 // Why: 《引擎实现说明》6.2：河谷格子的权重是平地的 100 / 速度百分比倍，走一步的花费按两端权重的平均值放大。
 pub fn river_weight(speed_pct: u32) -> u32 {
@@ -28,8 +60,8 @@ impl CellRect {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct RadiusClass {
-    radius: i32,
+struct MoverClass {
+    mover: Mover,
     reach: i32,
     offsets: Vec<(i32, i32)>,
     near: Vec<u16>,
@@ -41,8 +73,9 @@ struct RadiusClass {
 pub struct Passability {
     grid: Grid,
     blocked: Vec<u8>,
-    classes: Vec<RadiusClass>,
+    classes: Vec<MoverClass>,
     version: u32,
+    bed: BitGrid,
     rivers: BitGrid,
     river_weight: u32,
 }
@@ -64,15 +97,15 @@ fn blocking_offsets(radius: i32) -> (i32, Vec<(i32, i32)>) {
 }
 
 impl Passability {
-    pub fn new(grid: Grid, walls: &[bool], radii: &[u32]) -> Passability {
+    pub fn new<M: Copy + Into<Mover>>(grid: Grid, walls: &[bool], movers: &[M]) -> Passability {
         let blocked: Vec<u8> = walls.iter().map(|wall| if *wall { WALL } else { 0 }).collect();
-        let classes = radii
+        let classes = movers
             .iter()
-            .map(|radius| {
-                let radius = *radius as i32;
-                let (reach, offsets) = blocking_offsets(radius);
-                RadiusClass {
-                    radius,
+            .map(|mover| {
+                let mover: Mover = (*mover).into();
+                let (reach, offsets) = blocking_offsets(mover.radius as i32);
+                MoverClass {
+                    mover,
                     reach,
                     offsets,
                     near: vec![0; grid.cells()],
@@ -81,25 +114,38 @@ impl Passability {
                 }
             })
             .collect();
-        let rivers = BitGrid::new(grid.side as usize);
-        let mut passability = Passability { grid, blocked, classes, version: 0, rivers, river_weight: PLAIN_WEIGHT };
+        let dry = BitGrid::new(grid.side as usize);
+        let (bed, rivers) = (dry.clone(), dry);
+        let mut passability =
+            Passability { grid, blocked, classes, version: 0, bed, rivers, river_weight: PLAIN_WEIGHT };
         for class in 0..passability.classes.len() {
-            for index in 0..grid.cells() {
-                let (i, j) = grid.cell(index);
-                let count = passability.count_near(class, i, j);
-                passability.classes[class].near[index] = count;
-            }
+            passability.recount(class);
         }
         passability
+    }
+
+    fn recount(&mut self, class: usize) {
+        for index in 0..self.grid.cells() {
+            let (i, j) = self.grid.cell(index);
+            let count = self.count_near(class, i, j);
+            self.classes[class].near[index] = count;
+        }
     }
 
     pub fn with_rivers(mut self, rivers: &[bool], river_weight: u32) -> Passability {
         for (index, river) in rivers.iter().enumerate() {
             if *river {
+                self.bed.set(index);
                 self.rivers.set(index);
+                self.blocked[index] |= WATER;
             }
         }
         self.river_weight = river_weight;
+        for class in 0..self.classes.len() {
+            if self.tread(class) == Tread::Dry {
+                self.recount(class);
+            }
+        }
         self
     }
 
@@ -129,7 +175,7 @@ impl Passability {
 
     fn count_near(&self, class: usize, i: i32, j: i32) -> u16 {
         let offsets = &self.classes[class].offsets;
-        offsets.iter().filter(|(di, dj)| self.is_blocked(i + di, j + dj)).count() as u16
+        offsets.iter().filter(|(di, dj)| self.blocks(class, i + di, j + dj)).count() as u16
     }
 
     pub fn grid(&self) -> Grid {
@@ -145,15 +191,25 @@ impl Passability {
     }
 
     pub fn class_radius(&self, class: usize) -> i32 {
-        self.classes[class].radius
+        self.classes[class].mover.radius as i32
     }
 
-    pub fn class_of(&self, radius: u32) -> usize {
-        self.classes.iter().position(|class| class.radius == radius as i32).unwrap_or(0)
+    pub fn tread(&self, class: usize) -> Tread {
+        self.classes[class].mover.tread
+    }
+
+    pub fn class_of(&self, mover: impl Into<Mover>) -> usize {
+        let mover = mover.into();
+        self.classes.iter().position(|class| class.mover == mover).unwrap_or(0)
     }
 
     pub fn is_blocked(&self, i: i32, j: i32) -> bool {
-        !self.grid.contains(i, j) || self.blocked[self.grid.index(i, j)] != 0
+        !self.grid.contains(i, j) || self.blocked[self.grid.index(i, j)] & (WALL | FOOTPRINT) != 0
+    }
+
+    // 这一类单位的身体能不能碰到这一格。
+    pub fn blocks(&self, class: usize, i: i32, j: i32) -> bool {
+        !self.grid.contains(i, j) || self.blocked[self.grid.index(i, j)] & self.tread(class).mask() != 0
     }
 
     pub fn is_wall(&self, i: i32, j: i32) -> bool {
@@ -174,43 +230,64 @@ impl Passability {
         self.classes[class].near[start..start + side].iter().map(|count| *count == 0)
     }
 
+    // 给一格加上或去掉一种阻挡，更新受它影响的单位类；没有哪一类的通行变了就返回 false。
+    fn mark(&mut self, i: i32, j: i32, flag: u8, present: bool) -> bool {
+        let index = self.grid.index(i, j);
+        let before = self.blocked[index];
+        let after = if present { before | flag } else { before & !flag };
+        self.blocked[index] = after;
+        let mut changed = false;
+        for class in &mut self.classes {
+            let mask = class.mover.tread.mask();
+            if (before & mask != 0) == (after & mask != 0) {
+                continue;
+            }
+            changed = true;
+            for (di, dj) in &class.offsets {
+                let (ni, nj) = (i - di, j - dj);
+                if !self.grid.contains(ni, nj) {
+                    continue;
+                }
+                let near_index = self.grid.index(ni, nj);
+                if present {
+                    class.near[near_index] += 1;
+                    if class.near[near_index] == 1 && !class.newly_blocked_mark.get(near_index) {
+                        class.newly_blocked_mark.set(near_index);
+                        class.newly_blocked.push(near_index as u32);
+                    }
+                } else {
+                    class.near[near_index] -= 1;
+                }
+            }
+        }
+        changed
+    }
+
     pub fn set_footprint(&mut self, rect: CellRect, present: bool) {
         let mut changed = false;
         for (i, j) in rect.cells() {
-            if !self.grid.contains(i, j) {
-                continue;
-            }
-            let index = self.grid.index(i, j);
-            let before = self.blocked[index];
-            let after = if present { before | FOOTPRINT } else { before & !FOOTPRINT };
-            if (before != 0) == (after != 0) {
-                self.blocked[index] = after;
-                continue;
-            }
-            self.blocked[index] = after;
-            changed = true;
-            for class in &mut self.classes {
-                for (di, dj) in &class.offsets {
-                    let (ni, nj) = (i - di, j - dj);
-                    if !self.grid.contains(ni, nj) {
-                        continue;
-                    }
-                    let near_index = self.grid.index(ni, nj);
-                    if present {
-                        class.near[near_index] += 1;
-                        if class.near[near_index] == 1 && !class.newly_blocked_mark.get(near_index) {
-                            class.newly_blocked_mark.set(near_index);
-                            class.newly_blocked.push(near_index as u32);
-                        }
-                    } else {
-                        class.near[near_index] -= 1;
-                    }
-                }
-            }
+            changed |= self.grid.contains(i, j) && self.mark(i, j, FOOTPRINT, present);
         }
         if changed {
             self.version += 1;
         }
+    }
+
+    // Why: 规则 5.5：桥面上的河谷格对车辆通行、对徒步单位不减速；桥塌了恢复成河谷。
+    pub fn set_deck(&mut self, rect: CellRect, present: bool) {
+        for (i, j) in rect.cells() {
+            if !self.grid.contains(i, j) || !self.bed.get(self.grid.index(i, j)) {
+                continue;
+            }
+            let index = self.grid.index(i, j);
+            if present {
+                self.rivers.unset(index)
+            } else {
+                self.rivers.set(index)
+            }
+            self.mark(i, j, WATER, !present);
+        }
+        self.version += 1;
     }
 
     pub fn reach(&self, class: usize) -> i32 {

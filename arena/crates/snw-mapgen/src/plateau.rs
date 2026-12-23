@@ -7,6 +7,10 @@ use crate::lattice::{Lattice, Prefix, center_d2_quad};
 
 // Why: 《引擎实现说明》第 5 节：坡道外清出 6 格通道，坡道口不会被岩壁团堵死。
 pub const CORRIDOR: i32 = 6;
+// 自然地形里台地边缘向里、向外起伏的幅度，按半格计。
+const RIM_IN: i64 = 5;
+const RIM_OUT: i64 = 6;
+const RIM_EASE: i64 = 7;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plateau {
@@ -95,11 +99,30 @@ impl Draft<'_> {
             for (spawn, hub) in hubs.into_iter().enumerate() {
                 self.raise(hub, radius, ramps, spawn);
             }
+            if map.natural_terrain {
+                self.join_plateaus();
+            }
             self.fill_unreachable()?;
             self.build_passability();
             self.measure_paths()?;
         }
         Some(())
+    }
+
+    // 台地边缘在 rel 这个方向上离中心多远，按半格计。坡道两边不起伏，坡道才接得上。
+    fn rim(&self, ring: &Ring, ramps: &[(i32, i32)], center: Lattice, rel: (i64, i64)) -> i64 {
+        let Some(noise) = &self.noise else { return ring.radius };
+        let long = isqrt(rel.0 * rel.0 + rel.1 * rel.1).max(1);
+        let on = (rel.0 * ring.radius / long, rel.1 * ring.radius / long);
+        let (x, y) = (center.0 + on.0.div_euclid(2) as i32, center.1 + on.1.div_euclid(2) as i32);
+        let wave = (noise.at(x + 19, y - 7, 9) * 10 + noise.at(x, y, 4) * 3) / 1000;
+        let free = ramps
+            .iter()
+            .filter(|(ui, uj)| on.0 * i64::from(*ui) + on.1 * i64::from(*uj) > 0)
+            .map(|(ui, uj)| (on.0 * i64::from(*uj) - on.1 * i64::from(*ui)).abs() - ring.ramp_width - 2)
+            .min()
+            .unwrap_or(RIM_EASE);
+        ring.radius + wave.clamp(-RIM_IN, RIM_OUT) * free.clamp(0, RIM_EASE) / RIM_EASE
     }
 
     fn raise(&mut self, center: Lattice, radius: i32, ramp_count: u32, spawn: usize) {
@@ -110,16 +133,19 @@ impl Draft<'_> {
             cliff: 2 * i64::from(self.rules.map.cliff_width),
             ramp_width: i64::from(self.rules.map.ramp_width),
         };
-        let edge = ring.radius + ring.cliff;
-        let cells = disc_rows(self.zone(radius))
+        let cells: Vec<Lattice> = disc_rows(self.zone(radius))
             .into_iter()
-            .flat_map(|(dj, low, high)| (low..=high).map(move |di| (center.0 + di, center.1 + dj)));
-        for (i, j) in cells {
+            .flat_map(|(dj, low, high)| (low..=high).map(move |di| (center.0 + di, center.1 + dj)))
+            .collect();
+        for &(i, j) in &cells {
             let index = self.grid.index(i, j);
             let rel = (i64::from(2 * i + 1 - 2 * center.0), i64::from(2 * j + 1 - 2 * center.1));
             let d2 = center_d2_quad(self.grid, index, center);
+            let rim = self.rim(&ring, &ramps, center, rel);
+            let edge = rim + ring.cliff;
             self.reserved[index] = true;
-            if d2 <= ring.radius * ring.radius {
+            self.lanes[index] |= ring.on_ramp(rel, &ramps, 0, edge + 2 * i64::from(CORRIDOR), ring.ramp_width + 2);
+            if d2 <= rim * rim {
                 self.high[index] = true;
                 if self.terrain[index] == Terrain::Wall {
                     self.terrain[index] = Terrain::Plain;
@@ -136,6 +162,22 @@ impl Draft<'_> {
                 self.terrain[index] = Terrain::Plain;
             }
         }
+        if self.noise.is_some() {
+            self.close_cliffs(&cells);
+        }
         self.plateaus.push(Plateau { center, radius, ramps, spawn });
+    }
+
+    // Why: 台地边缘拐得急的地方，相邻两格的断崖会错开，留下不走坡道也能上去的口子；紧挨高地的格子一律是断崖。
+    fn close_cliffs(&mut self, cells: &[Lattice]) {
+        for &(i, j) in cells {
+            let index = self.grid.index(i, j);
+            let beside = (-1..=1).any(|dj| {
+                (-1..=1).any(|di| self.grid.contains(i + di, j + dj) && self.high[self.grid.index(i + di, j + dj)])
+            });
+            if beside && !self.high[index] && !self.ramp_cells.contains(&index) {
+                self.terrain[index] = Terrain::Wall;
+            }
+        }
     }
 }

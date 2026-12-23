@@ -4,9 +4,13 @@ use crate::catalog::{BotInfo, Role};
 use crate::geometry::{cells, d2, toward};
 use crate::kernel::ledger::Spend;
 use crate::kernel::network::{Step, reach};
-use crate::kernel::plan::{claim_hubs, grow_extractors, hubs_by_distance, keep_near, mine_near, train_mix, train_one};
+use crate::kernel::plan::{
+    claim_hubs, count_mine, grow_extractors, hubs_held, keep_costly, keep_factories, keep_towers, rear, towers_near,
+    train_mix, train_one,
+};
 use crate::kernel::scout::Scout;
 use crate::kernel::squad::{Squad, Task};
+use crate::kernel::strike::keep_silos;
 use crate::kernel::{Kernel, Level, armed};
 use crate::memory::MapMemory;
 use crate::orders::Orders;
@@ -28,32 +32,43 @@ const HUB_TURRET_CELLS: i32 = 8;
 const REINFORCE_VALUE: u32 = 100;
 const RETREAT_DIVISOR: u32 = 3;
 const DEPART_CARGO: u32 = 300;
+const REAR_CELLS: i32 = 8;
+const SCOUT_MS: u32 = 90_000;
+const BRIDGE_MS: u32 = 120_000;
+const AIRFIELD_TARGETS: usize = 3;
+const GARRISON_SHARE: usize = 4;
 
 const PARAMS: &[ParamSpec] = &[
     ParamSpec {
         name: "eco_pct",
-        default: 40,
+        default: 44,
         min: 20,
         max: 60,
         help: "经济（中继塔、采集站、枢纽站）占总花费的目标百分比",
     },
     ParamSpec {
-        name: "defense_pct", default: 15, min: 0, max: 40, help: "防守建筑占总花费的目标百分比；其余是部队"
+        name: "defense_pct", default: 21, min: 0, max: 40, help: "防守建筑占总花费的目标百分比；其余是部队"
     },
     ParamSpec { name: "hubs", default: 2, min: 0, max: 3, help: "要占的枢纽数" },
-    ParamSpec { name: "factory_s", default: 60, min: 0, max: 600, help: "最早在第几秒造兵工厂" },
-    ParamSpec { name: "heavy_pct", default: 20, min: 0, max: 60, help: "重甲占部队人口的百分比" },
-    ParamSpec { name: "siege_pct", default: 14, min: 0, max: 40, help: "攻城炮占部队人口的百分比" },
-    ParamSpec { name: "raider_pct", default: 12, min: 0, max: 40, help: "游骑占部队人口的百分比" },
-    ParamSpec { name: "attack_pop", default: 22, min: 8, max: 120, help: "主力的人口达到这个数才出击" },
-    ParamSpec { name: "guard_pop", default: 4, min: 0, max: 30, help: "留在家里守的人口" },
+    ParamSpec { name: "factory_s", default: 115, min: 0, max: 600, help: "最早在第几秒造兵工厂" },
+    ParamSpec { name: "heavy_pct", default: 12, min: 0, max: 60, help: "重甲占部队人口的百分比" },
+    ParamSpec { name: "siege_pct", default: 26, min: 0, max: 40, help: "攻城炮占部队人口的百分比" },
+    ParamSpec { name: "raider_pct", default: 18, min: 0, max: 40, help: "游骑占部队人口的百分比" },
+    ParamSpec { name: "attack_pop", default: 16, min: 8, max: 120, help: "主力的人口达到这个数才出击" },
+    ParamSpec { name: "guard_pop", default: 1, min: 0, max: 30, help: "留在家里守的人口" },
     ParamSpec {
-        name: "spacing_pct", default: 80, min: 50, max: 100, help: "中继塔间距占连线上限的百分比"
+        name: "spacing_pct", default: 78, min: 50, max: 100, help: "中继塔间距占连线上限的百分比"
     },
     ParamSpec {
-        name: "redundancy", default: 1, min: 0, max: 1, help: "1 表示给价值大的割点加一条备份线路"
+        name: "redundancy", default: 0, min: 0, max: 1, help: "1 表示给价值大的割点加一条备份线路"
     },
     ParamSpec { name: "trucks", default: 1, min: 0, max: 3, help: "主力出击时带的补给车数" },
+    ParamSpec {
+        name: "airfield_s", default: 99, min: 0, max: 1200, help: "最早在第几秒造机场，0 表示不造"
+    },
+    ParamSpec {
+        name: "silo_s", default: 656, min: 0, max: 1200, help: "最早在第几秒造发射井，0 表示不造"
+    },
 ];
 
 const RULE: &str = "任何一类花费（经济、防守建筑、部队）不超过总花费的六成";
@@ -62,11 +77,11 @@ pub const INFO: BotInfo = BotInfo {
     name: "b0_balanced",
     title: "稳健均衡",
     role: Role::Benchmark { code: "B0", constraint: RULE },
-    style: "经济、防守、兵力按固定比例推进，看对手调整",
+    style: "经济、防守、兵力按固定比例推进，看对手调整，后期造机场和发射井",
     purpose: "流派基准组：调数值时代表稳健均衡，也是稳健陪练的底子",
-    behavior: "按参数给定的比例在经济、防守建筑和部队之间分配花费：铺采集站和近处的枢纽，核心和枢纽旁放炮塔，给价值大的割点加备份线路；核心和兵工厂训练步兵、游骑、重甲、攻城炮混编，留一部分守家，主力攒够人口后带补给车出击，先拆对手已知的离集结点最近的枢纽站，没有已知的枢纽站时打最近的敌方核心，打残了就撤回。家里来敌时主力回防。",
+    behavior: "按参数给定的比例在经济、防守建筑和部队之间分配花费：铺采集站和近处的枢纽，核心和枢纽旁放炮塔，给价值大的割点加备份线路；核心和兵工厂训练步兵、游骑、重甲、攻城炮混编，留一部分守家，主力攒够人口后带补给车出击，先拆对手已知的离集结点最近的枢纽站，没有已知的枢纽站时打最近的敌方核心，打残了就撤回。家里来敌时主力回防；对手的兵多出一截时先补塔和兵，扩张往后放。",
     weakness: "每样都做、每样都不极致，主力出击时家里只有少量守军。",
-    counter: "等它的主力出门后，用游骑绕过去打它的割点和采集站。",
+    counter: "趁它还在扩张，攒一大波步兵、重甲和攻城炮压过去，打残它再占枢纽，开阔图上最灵。快攻 b1_rush 就是这个打法。",
     params: PARAMS,
 };
 
@@ -95,6 +110,11 @@ pub fn build(params: Params, level: Level) -> Box<dyn Bot> {
 }
 
 impl Balanced {
+    fn due(&self, param: &str, situation: &Situation) -> bool {
+        let seconds = self.params.count(param);
+        seconds > 0 && situation.state.time_ms >= seconds * 1000
+    }
+
     fn affordable(&self, kernel: &Kernel, spend: Spend, cost: u32) -> bool {
         !kernel.ledger.would_exceed(spend, cost, CAP_PCT, CAP_FLOOR)
     }
@@ -124,42 +144,28 @@ impl Balanced {
 
     fn defense(&self, kernel: &Kernel, situation: &mut Situation, orders: &mut Orders) -> Step {
         let memory = situation.memory;
-        let cost = memory.rules.structures[StructureKind::Turret].cost.unwrap_or(0);
-        if !self.affordable(kernel, Spend::Defense, cost) {
+        let tower = kernel.intel.tower(&memory.rules);
+        let cost = |kind: StructureKind| memory.rules.structures[kind].cost.unwrap_or(0);
+        if !self.affordable(kernel, Spend::Defense, cost(tower)) {
             return Step::Stuck;
         }
         let core_spot = toward(memory.home, memory.map_center(), cells(CORE_TURRET_CELLS));
-        let step = keep_near(
-            &kernel.network,
-            situation,
-            orders,
-            StructureKind::Turret,
-            core_spot,
-            1,
-            cells(CORE_TURRET_CELLS),
-        );
+        let count = kernel.intel.bulwark(situation).max(1);
+        let step = keep_towers(&kernel.network, situation, orders, tower, core_spot, count, cells(CORE_TURRET_CELLS));
         if step != Step::Arrived {
             return step;
         }
-        let me = memory.me;
-        let held: Vec<Point> = hubs_by_distance(situation)
-            .into_iter()
-            .filter(|hub| {
-                situation.my_structures().any(|structure| site_of(structure) == *hub && structure.owner == me)
-            })
-            .collect();
-        for hub in held {
-            if mine_near(situation, StructureKind::Turret, hub, cells(HUB_TURRET_CELLS + 4)) == 0 {
+        for hub in hubs_held(situation) {
+            if towers_near(situation, hub, cells(HUB_TURRET_CELLS + 4)) == 0 {
                 let spot = toward(hub, memory.map_center(), cells(HUB_TURRET_CELLS));
-                return keep_near(
-                    &kernel.network,
-                    situation,
-                    orders,
-                    StructureKind::Turret,
-                    spot,
-                    1,
-                    cells(HUB_TURRET_CELLS),
-                );
+                return keep_towers(&kernel.network, situation, orders, tower, spot, 1, cells(HUB_TURRET_CELLS));
+            }
+        }
+        if self.due("silo_s", situation) && self.affordable(kernel, Spend::Defense, cost(StructureKind::Silo)) {
+            let spot = rear(memory, cells(REAR_CELLS));
+            let step = keep_silos(kernel, situation, orders, spot, cells(REAR_CELLS + 4));
+            if step == Step::Short {
+                return step;
             }
         }
         if self.params.count("redundancy") == 1 {
@@ -175,14 +181,27 @@ impl Balanced {
         let wants_factory = situation.state.time_ms >= self.params.count("factory_s") * 1000;
         if wants_factory && self.affordable(kernel, Spend::Army, factory_cost) {
             let spot = toward(memory.home, memory.map_center(), cells(FACTORY_CELLS));
-            let step =
-                keep_near(&kernel.network, situation, orders, StructureKind::Factory, spot, 1, cells(FACTORY_CELLS));
+            let step = keep_factories(&kernel.network, situation, orders, spot, cells(FACTORY_CELLS));
             if step != Step::Arrived && step != Step::Stuck {
                 return step;
             }
         }
         if !self.affordable(kernel, Spend::Army, rules.units[UnitKind::Heavy].cost) {
             return Step::Stuck;
+        }
+        if situation.state.time_ms >= SCOUT_MS {
+            self.scout.recruit(situation, orders);
+        }
+        let intel = &kernel.intel;
+        let armor = intel.count(UnitKind::Heavy) + intel.count(UnitKind::Siege) >= AIRFIELD_TARGETS;
+        let early = armor && self.params.count("airfield_s") > 0;
+        if (early || self.due("airfield_s", situation)) && count_mine(situation, StructureKind::Factory) > 0 {
+            let spot = rear(memory, cells(REAR_CELLS));
+            let radius = cells(REAR_CELLS + 4);
+            let step = keep_costly(&kernel.network, situation, orders, StructureKind::Airfield, spot, radius);
+            if step == Step::Short {
+                return step;
+            }
         }
         let trucks = self.params.count("trucks");
         if self.army.pop(situation) * 2 >= self.params.count("attack_pop")
@@ -201,14 +220,22 @@ impl Balanced {
             (UnitKind::Siege, siege),
             (UnitKind::Raider, raider),
         ];
-        train_mix(situation, orders, &mix)
+        let flying = count_mine(situation, StructureKind::Airfield) > 0;
+        train_mix(situation, orders, &kernel.intel.answer(rules, &mix, flying))
     }
 
     fn spend(&self, kernel: &Kernel, situation: &mut Situation, orders: &mut Orders) {
         let mut order = self.targets();
+        let outnumbered = kernel.intel.bulwark(situation) > 1;
         order.sort_by_key(|(spend, target)| {
             let share = kernel.ledger.share_pct(*spend) as i64;
-            (share - i64::from(*target), *spend)
+            // Why: 对手的兵比自己多一截时先补塔、再补兵，铺线和占枢纽往后放；经济铺得再开，核心没了也白搭。
+            let urgent = match spend {
+                Spend::Defense => 0,
+                Spend::Army => 1,
+                Spend::Economy => 2,
+            };
+            (if outnumbered { urgent } else { 0 }, share - i64::from(*target), *spend)
         });
         for (spend, _) in order {
             let step = match spend {
@@ -241,23 +268,17 @@ impl Balanced {
     }
 
     // Why: 胜利点来自枢纽站，拆掉对手的枢纽站比打核心更直接地改变胜负；目标拆掉之前不换，免得主力在两个目标之间来回走。
+    // 发射井每隔两分半就能炸掉一片，见到就先拆它。
     fn objective(&mut self, situation: &Situation) -> Option<Point> {
         let memory = situation.memory;
-        let hubstations: Vec<&snw_protocol::StructureView> = situation
-            .state
-            .structures
-            .iter()
-            .filter(|structure| {
-                structure.team != memory.team && structure.built && structure.kind == StructureKind::Hubstation
-            })
-            .collect();
-        let kept = self.target.and_then(|id| hubstations.iter().find(|structure| structure.id == id));
-        let chosen = kept
-            .or_else(|| hubstations.iter().min_by_key(|structure| (d2(site_of(structure), self.rally), structure.id)));
+        let chosen = situation
+            .enemy_structures()
+            .filter(|s| s.built && matches!(s.kind, StructureKind::Hubstation | StructureKind::Silo))
+            .min_by_key(|s| {
+                (s.kind != StructureKind::Silo, Some(s.id) != self.target, d2(site_of(s), self.rally), s.id)
+            });
         self.target = chosen.map(|structure| structure.id);
-        chosen
-            .map(|structure| site_of(structure))
-            .or_else(|| memory.nearest_enemy_core(memory.home).map(|core| core.center))
+        chosen.map(site_of).or_else(|| memory.nearest_enemy_core(memory.home).map(|core| core.center))
     }
 
     fn command(&mut self, kernel: &Kernel, situation: &Situation) {
@@ -298,18 +319,25 @@ impl Strategy for Balanced {
         self.assign(situation);
         self.command(kernel, situation);
         self.spend(kernel, situation, orders);
+        if let Some(target) = self.objective(situation).filter(|_| situation.state.time_ms >= BRIDGE_MS) {
+            kernel.crossing.plan(situation, orders, self.rally, target);
+        }
+        super::tactics::claim(situation, orders);
+        super::tactics::capture(kernel, situation, orders);
+        let infantry = situation.my_units_of(UnitKind::Infantry).count();
+        super::tactics::garrison(situation, orders, &hubs_held(situation), infantry / GARRISON_SHARE);
         kernel.lead(&self.guard, situation, orders);
         kernel.lead(&self.army, situation, orders);
-        orders.memo(format!(
-            "稳健均衡：主力人口 {}/{}{}，花费 经济 {}% 防守 {}% 部队 {}%",
-            self.army.pop(situation),
-            self.params.count("attack_pop"),
-            if self.attacking { "，出击中" } else { "" },
-            kernel.ledger.share_pct(Spend::Economy),
-            kernel.ledger.share_pct(Spend::Defense),
-            kernel.ledger.share_pct(Spend::Army),
-        ));
-        orders.mark(self.army.objective(), "主力");
+        let prey = situation.enemy_structures().find(|s| Some(s.id) == self.target).map(|s| s.kind);
+        orders.memo(match prey {
+            _ if threat_at_home(kernel, situation).is_some() => "敌军打到家门口，主力回防".to_owned(),
+            Some(StructureKind::Silo) if self.attacking => "主力出击，先拆发射井".to_owned(),
+            Some(_) if self.attacking => "主力出击，去拔枢纽站".to_owned(),
+            None if self.attacking => "主力出击，直取核心".to_owned(),
+            _ if kernel.intel.bulwark(situation) > 1 => "对手的兵比我多，先补防御塔".to_owned(),
+            _ => format!("占枢纽、攒主力，人口 {}/{}", self.army.pop(situation), self.params.count("attack_pop")),
+        });
+        orders.mark(self.army.objective(), if self.attacking { "主力出击" } else { "主力集结" });
     }
 
     fn conduct(&self, kernel: &Kernel) -> Vec<Conduct> {

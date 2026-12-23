@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 
@@ -75,6 +75,7 @@ fn start(viewer: &Path, replay: &Path) -> Server {
 fn send(address: &str, request: &str) -> Response {
     let mut stream = TcpStream::connect(address).expect("连接播放器服务");
     stream.write_all(request.as_bytes()).expect("发请求");
+    stream.shutdown(Shutdown::Write).expect("告诉服务没有下一个请求");
     let mut bytes = Vec::new();
     stream.read_to_end(&mut bytes).expect("读响应");
     let split = bytes.windows(4).position(|window| window == b"\r\n\r\n").expect("响应应有头部");
@@ -140,6 +141,27 @@ fn view_serves_the_player_and_the_replay_on_localhost_only() {
     assert_eq!(rebound.status(), "HTTP/1.1 403 Forbidden");
     let local = send(&server.address, &format!("GET /replay HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n"));
     assert_eq!(local.status(), "HTTP/1.1 200 OK");
+}
+
+#[test]
+fn view_answers_the_next_request_on_the_same_connection() {
+    let dir = workdir("reuse");
+    let (viewer, replay) = site(&dir);
+    let server = start(&viewer, &replay);
+    let request = |path: &str, extra: &str| format!("GET {path} HTTP/1.1\r\nHost: {}\r\n{extra}\r\n", server.address);
+
+    let first = send(&server.address, &(request("/missing.js", "") + &request("/style.css", "")));
+    assert_eq!(first.status(), "HTTP/1.1 404 Not Found");
+    assert_eq!(first.header("connection"), Some("keep-alive"));
+    let second = String::from_utf8_lossy(&first.body);
+    assert!(
+        second.contains("HTTP/1.1 200 OK") && second.ends_with("body {}"),
+        "同一条连接上应接着应答第二个请求：{second}"
+    );
+
+    let only = send(&server.address, &(request("/style.css", "Connection: close\r\n") + &request("/", "")));
+    assert_eq!(only.header("connection"), Some("close"));
+    assert_eq!(only.body, b"body {}", "对方要求关闭后不再应答");
 }
 
 #[test]

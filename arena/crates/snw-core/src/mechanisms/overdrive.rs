@@ -14,6 +14,7 @@ pub fn allowed(kind: StructureKind) -> bool {
                 | StructureKind::Depot
                 | StructureKind::Outpost
                 | StructureKind::Wall
+                | StructureKind::Silo
         )
 }
 

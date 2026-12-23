@@ -2,28 +2,23 @@ use std::collections::VecDeque;
 
 use serde::Serialize;
 use snw_core::World;
-use snw_geometry::grid::CELL;
+use snw_geometry::grid::{CELL, Point};
 use snw_protocol::{Power, StructureKind};
 
 use crate::frame::{STRUCTURE, UNIT, what};
+use crate::highlights::Highlights;
 use crate::layout::{EventRow, ShotRow};
 
 pub const SAMPLE_TICKS: u32 = 20;
 pub const BATTLE_WINDOW_TICKS: u32 = 100;
 pub const BATTLE_DEATHS: usize = 8;
 pub const OUTAGE_STRUCTURES: u32 = 3;
-pub const HOTSPOT_TICKS: u32 = 20;
-pub const HOTSPOT_BLOCK: i32 = 16 * CELL;
 
-// Why: 镜头热点的计分（《引擎实现说明》8.7）：开火最常见、分数最低，核心被毁一次就决定镜头。
-pub mod heat {
-    pub const UNIT_SHOT: u32 = 1;
-    pub const STRUCTURE_SHOT: u32 = 2;
-    pub const UNIT_DEATH: u32 = 4;
-    pub const STRUCTURE_LOST: u32 = 12;
-    pub const CORE_LOST: u32 = 60;
-    pub const OUTAGE: u32 = 3;
-}
+// Why: 这些建筑数量多、单座不要紧，建成和被导弹波及时都不逐座播报。
+const MINOR: [StructureKind; 4] =
+    [StructureKind::Relay, StructureKind::Extractor, StructureKind::Wall, StructureKind::Tree];
+// Why: 引擎按占地边缘算爆炸波及到谁，这里只有中心，留出最大建筑的半边长。
+const BLAST_MARGIN: i32 = 4 * CELL;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct TeamSample {
@@ -74,14 +69,6 @@ impl FeedItem {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Hotspot {
-    pub tick: u32,
-    pub x: i32,
-    pub y: i32,
-    pub score: u32,
-}
-
 #[derive(Clone, Copy, Debug)]
 struct Death {
     tick: u32,
@@ -99,77 +86,17 @@ struct Battle {
 }
 
 #[derive(Clone, Debug, Default)]
-struct Heat {
-    per_row: usize,
-    score: Vec<u32>,
-    sum_x: Vec<i64>,
-    sum_y: Vec<i64>,
-    touched: bool,
-}
-
-impl Heat {
-    fn new(extent: i32) -> Heat {
-        let per_row = (extent.max(1) as usize).div_ceil(HOTSPOT_BLOCK as usize);
-        let blocks = per_row * per_row;
-        Heat { per_row, score: vec![0; blocks], sum_x: vec![0; blocks], sum_y: vec![0; blocks], touched: false }
-    }
-
-    fn add(&mut self, x: i32, y: i32, score: u32) {
-        let last = self.per_row as i32 - 1;
-        let i = x.div_euclid(HOTSPOT_BLOCK).clamp(0, last) as usize;
-        let j = y.div_euclid(HOTSPOT_BLOCK).clamp(0, last) as usize;
-        let block = j * self.per_row + i;
-        self.score[block] += score;
-        self.sum_x[block] += i64::from(score) * i64::from(x);
-        self.sum_y[block] += i64::from(score) * i64::from(y);
-        self.touched = true;
-    }
-
-    fn around(&self, i: usize, j: usize) -> impl Iterator<Item = usize> + '_ {
-        let rows = j.saturating_sub(1)..=(j + 1).min(self.per_row - 1);
-        rows.flat_map(move |row| {
-            (i.saturating_sub(1)..=(i + 1).min(self.per_row - 1)).map(move |column| row * self.per_row + column)
-        })
-    }
-
-    fn close(&mut self, tick: u32) -> Option<Hotspot> {
-        if !self.touched {
-            return None;
-        }
-        let mut best: Option<(u32, usize, usize)> = None;
-        for j in 0..self.per_row {
-            for i in 0..self.per_row {
-                let sum: u32 = self.around(i, j).map(|block| self.score[block]).sum();
-                if sum > 0 && best.is_none_or(|(top, ..)| sum > top) {
-                    best = Some((sum, i, j));
-                }
-            }
-        }
-        let hotspot = best.map(|(score, i, j)| {
-            let x: i64 = self.around(i, j).map(|block| self.sum_x[block]).sum();
-            let y: i64 = self.around(i, j).map(|block| self.sum_y[block]).sum();
-            Hotspot { tick, x: (x / i64::from(score)) as i32, y: (y / i64::from(score)) as i32, score }
-        });
-        self.score.iter_mut().for_each(|value| *value = 0);
-        self.sum_x.iter_mut().for_each(|value| *value = 0);
-        self.sum_y.iter_mut().for_each(|value| *value = 0);
-        self.touched = false;
-        hotspot
-    }
-}
-
-#[derive(Clone, Debug, Default)]
 pub struct Timeline {
     pub samples: Vec<Sample>,
     pub markers: Vec<Marker>,
     pub feed: Vec<FeedItem>,
-    pub hotspots: Vec<Hotspot>,
+    pub highlights: Highlights,
     deaths: VecDeque<Death>,
     battle: Option<Battle>,
     brownout: Vec<bool>,
     fielded: Vec<u64>,
     leader: Option<u32>,
-    heat: Heat,
+    armed: Vec<u32>,
 }
 
 fn team_of(world: &World, player: u8) -> u32 {
@@ -185,6 +112,19 @@ fn core_of(world: &World, player: u32) -> Option<[i32; 2]> {
         .iter()
         .find(|structure| structure.owner == player && structure.kind == StructureKind::Core)
         .map(|structure| [structure.pos.x, structure.pos.y])
+}
+
+fn is_minor(kind: u8) -> bool {
+    MINOR.iter().any(|minor| minor.index() as u8 == kind)
+}
+
+// 这个 tick 落地的导弹里，波及这一处的那一枚。
+fn blast_at<'a>(world: &World, events: &'a [EventRow], x: i32, y: i32) -> Option<&'a EventRow> {
+    let radius = world.rules.strike.map_or(0, |rules| rules.radius) as i32 + BLAST_MARGIN;
+    let at = Point::new(x, y);
+    events.iter().find(|event| {
+        event.what == what::STRUCK && Point::new(event.x, event.y).d2(at) <= i64::from(radius) * i64::from(radius)
+    })
 }
 
 fn is_outage(event: &EventRow) -> bool {
@@ -220,7 +160,6 @@ impl Timeline {
         Timeline {
             brownout: world.players.iter().map(|player| player.brownout).collect(),
             fielded,
-            heat: Heat::new(world.grid.extent()),
             ..Timeline::default()
         }
     }
@@ -229,7 +168,8 @@ impl Timeline {
         self.watch_battles(tick, world, events);
         self.watch_structures(tick, world, events, shots);
         self.watch_players(tick, world, events);
-        self.watch_heat(tick, world, events, shots);
+        self.watch_strikes(tick, world, events);
+        self.highlights.record(tick, world, events, shots);
         if tick.is_multiple_of(SAMPLE_TICKS) {
             self.samples.push(sample(tick, world));
         }
@@ -312,16 +252,25 @@ impl Timeline {
             if event.what == what::VANISHED && event.kind == StructureKind::Core.index() as u8 {
                 self.markers.push(Marker { tick, kind: "core", team, count: 1, x: event.x, y: event.y });
             }
-            let quiet = [StructureKind::Relay.index() as u8, StructureKind::Extractor.index() as u8];
-            if event.what == what::COMPLETED && !quiet.contains(&event.kind) {
+            let bridge = event.kind == StructureKind::Bridge.index() as u8;
+            if event.what == what::COMPLETED && (bridge || !is_minor(event.kind)) {
                 let mut item = FeedItem::new(tick, "built");
+                item.player = if bridge { event.value } else { u32::from(event.owner) };
+                item.team = team_of(world, item.player as u8);
+                item.subject = event.kind;
+                item.at = Some([event.x, event.y]);
+                self.feed.push(item);
+            }
+            if event.what == what::CLAIMED {
+                let mut item = FeedItem::new(tick, "claimed");
                 item.player = u32::from(event.owner);
                 item.team = team;
                 item.subject = event.kind;
                 item.at = Some([event.x, event.y]);
                 self.feed.push(item);
             }
-            if is_lost_structure(event) {
+            let blast = blast_at(world, events, event.x, event.y);
+            if is_lost_structure(event) && !(is_minor(event.kind) && blast.is_some()) {
                 let mut item = FeedItem::new(tick, "destroyed");
                 item.player = u32::from(event.owner);
                 item.team = team;
@@ -330,6 +279,10 @@ impl Timeline {
                     item.by = u32::from(owner);
                     item.by_class = class;
                     item.by_kind = kind;
+                } else if let Some(blast) = blast {
+                    item.by = u32::from(blast.owner);
+                    item.by_class = blast.class;
+                    item.by_kind = blast.kind;
                 }
                 item.count = dark(team);
                 item.at = Some([event.x, event.y]);
@@ -350,6 +303,66 @@ impl Timeline {
         }
     }
 
+    fn watch_strikes(&mut self, tick: u32, world: &World, events: &[EventRow]) {
+        let tick_ms = world.rules.game.tick_ms;
+        if tick > 1 && world.is_storm_tick(tick) && !world.is_storm_tick(tick - 1) {
+            self.feed.push(FeedItem::new(tick, "storm"));
+        }
+        let Some(rules) = world.rules.strike else {
+            return;
+        };
+        for silo in world.structures.iter().filter(|structure| structure.kind == StructureKind::Silo) {
+            let known = self.armed.contains(&silo.id);
+            if silo.arm_ms < rules.charge_ms {
+                self.armed.retain(|id| *id != silo.id);
+            } else if !known {
+                self.armed.push(silo.id);
+                let mut item = FeedItem::new(tick, "armed");
+                (item.player, item.team) = (silo.owner, silo.team);
+                item.at = Some([silo.pos.x, silo.pos.y]);
+                self.feed.push(item);
+            }
+        }
+        for strike in world.strikes.iter().filter(|strike| strike.left_ms + tick_ms == rules.flight_ms) {
+            let team = team_of(world, strike.by as u8);
+            let landing = tick + strike.left_ms / tick_ms;
+            self.markers.push(Marker { tick: landing, kind: "strike", team, count: 1, x: strike.at.x, y: strike.at.y });
+            let mut item = FeedItem::new(tick, "launched");
+            (item.player, item.team) = (strike.by, team);
+            item.at = Some([strike.from.x, strike.from.y]);
+            self.feed.push(item);
+        }
+        for downed in events.iter().filter(|event| event.what == what::INTERCEPTED) {
+            // 没落地，时间轴上那个落地的标记撤掉。
+            let there = |marker: &Marker| {
+                marker.kind == "strike" && marker.tick > tick && (marker.x, marker.y) == (downed.x, downed.y)
+            };
+            if let Some(index) = self.markers.iter().position(there) {
+                self.markers.remove(index);
+            }
+            let mut item = FeedItem::new(tick, "intercepted");
+            item.player = downed.value;
+            item.team = team_of(world, downed.value as u8);
+            item.other = u32::from(downed.owner);
+            item.at = Some([downed.x, downed.y]);
+            self.feed.push(item);
+        }
+        for blast in events.iter().filter(|event| event.what == what::STRUCK) {
+            let mut item = FeedItem::new(tick, "struck");
+            item.player = u32::from(blast.owner);
+            item.team = team_of(world, blast.owner);
+            item.at = Some([blast.x, blast.y]);
+            item.losses = vec![0; world.teams.len()];
+            for gone in events.iter().filter(|event| event.what == what::VANISHED && event.owner != 0) {
+                if blast_at(world, std::slice::from_ref(blast), gone.x, gone.y).is_some() {
+                    item.count += 1;
+                    item.losses[team_of(world, gone.owner) as usize - 1] += 1;
+                }
+            }
+            self.feed.push(item);
+        }
+    }
+
     fn watch_players(&mut self, tick: u32, world: &World, events: &[EventRow]) {
         for team in world.teams.iter().filter(|team| team.eliminated_tick == Some(tick)) {
             self.markers.push(Marker { tick, kind: "eliminated", team: team.id, count: 0, x: 0, y: 0 });
@@ -366,6 +379,15 @@ impl Timeline {
                 self.feed.push(item);
             }
             *was = player.brownout;
+        }
+        for event in events.iter().filter(|event| event.what == what::PROMOTED) {
+            let mut item = FeedItem::new(tick, "promoted");
+            item.player = u32::from(event.owner);
+            item.team = team_of(world, event.owner);
+            item.subject = event.kind;
+            item.count = event.value;
+            item.at = Some([event.x, event.y]);
+            self.feed.push(item);
         }
         for event in events.iter().filter(|event| event.what == what::APPEARED && event.class == UNIT) {
             let bit = 1u64 << event.kind;
@@ -391,28 +413,6 @@ impl Timeline {
                 self.feed.push(item);
             }
             self.leader = Some(leader.id);
-        }
-    }
-
-    fn watch_heat(&mut self, tick: u32, world: &World, events: &[EventRow], shots: &[ShotRow]) {
-        for shot in shots {
-            let score = if shot.class == STRUCTURE { heat::STRUCTURE_SHOT } else { heat::UNIT_SHOT };
-            let (x, y) = ((shot.from_x / 2 + shot.to_x / 2), (shot.from_y / 2 + shot.to_y / 2));
-            self.heat.add(x, y, score);
-        }
-        for event in events {
-            let score = match (event.what, event.class) {
-                (what::VANISHED, UNIT) => heat::UNIT_DEATH,
-                (what::VANISHED, _) if event.kind == StructureKind::Core.index() as u8 => heat::CORE_LOST,
-                (what::VANISHED, _) => heat::STRUCTURE_LOST,
-                _ if is_outage(event) => heat::OUTAGE,
-                _ => continue,
-            };
-            self.heat.add(event.x, event.y, score);
-        }
-        if (tick + 1).is_multiple_of(HOTSPOT_TICKS) || world.is_over() {
-            let window = tick - tick % HOTSPOT_TICKS;
-            self.hotspots.extend(self.heat.close(window));
         }
     }
 }

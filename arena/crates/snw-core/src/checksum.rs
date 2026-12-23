@@ -69,6 +69,9 @@ impl World {
         }
         for team in &self.teams {
             hash.number(team.vp);
+            if self.rules.tactics.is_some() {
+                hash.number(team.vp_fraction);
+            }
             hash.number(team.eliminated_tick.unwrap_or(u32::MAX));
         }
         for structure in &self.structures {
@@ -92,10 +95,17 @@ impl World {
             if structure.kind == snw_protocol::StructureKind::SupplyStation {
                 hash.number(structure.stock);
             }
+            if self.rules.tactics.is_some() {
+                hash.number(structure.upgrade.map_or(0, |v| v.index() as u32 + 1));
+                hash.number(structure.emergency_seconds);
+            }
             hash.signed(structure.pos.x);
             hash.signed(structure.pos.y);
             hash.flag(structure.built);
             if let Some(training) = structure.training {
+                if self.rules.tactics.is_some() {
+                    hash.number(training.paid);
+                }
                 hash.number(training.kind.index() as u32);
                 hash.number(training.unit_id);
                 hash.number(training.done_ms);
@@ -104,6 +114,17 @@ impl World {
             if self.rules.features.overdrive {
                 hash.number(structure.overdrive_ms);
                 hash.number(structure.overheat_ms);
+            }
+            if self.rules.strike.is_some() {
+                hash.number(structure.arm_ms);
+            }
+            if self.rules.combat.core_loss.is_some() {
+                hash.number(structure.lost);
+            }
+            if self.rules.facilities.is_some() {
+                hash.number(structure.holder);
+                hash.number(structure.claimant);
+                hash.number(structure.claim_ms);
             }
         }
         for unit in &self.units {
@@ -131,9 +152,24 @@ impl World {
             for value in [unit.pos.x, unit.pos.y, unit.rest.x, unit.rest.y] {
                 hash.signed(value);
             }
+            if self.rules.tactics.is_some() {
+                hash.number(unit.occupying.map_or(0, |i| i as u32 + 1));
+                hash.number(unit.held_ms);
+                hash.flag(unit.concealed);
+            }
             hash.number(unit.abandoned.len() as u32);
             for id in &unit.abandoned {
                 hash.number(*id);
+            }
+            if self.rules.features.flank {
+                hash.flag(unit.flanked);
+                for press in &unit.presses {
+                    hash.number(press.by);
+                    hash.number(press.tick);
+                }
+            }
+            if self.rules.combat.suppress.is_some() {
+                hash.number(unit.suppressed_ms);
             }
             if self.rules.features.capture {
                 let channel =
@@ -145,6 +181,24 @@ impl World {
         }
         for ore in &self.ores {
             hash.number(ore.reserve);
+        }
+        for w in &self.wrecks {
+            for n in [w.id, w.energy, w.rations, w.remaining_ms, w.worker, w.recovered_ms] {
+                hash.number(n);
+            }
+            hash.signed(w.pos.x);
+            hash.signed(w.pos.y);
+        }
+        for strike in &self.strikes {
+            hash.number(strike.by);
+            hash.number(strike.left_ms);
+            hash.signed(strike.at.x);
+            hash.signed(strike.at.y);
+            // 旧规则的导弹没有编号，照当时的字段算。
+            if strike.id != 0 {
+                hash.number(strike.id);
+                hash.number(strike.hp);
+            }
         }
         hash.0
     }

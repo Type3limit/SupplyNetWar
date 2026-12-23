@@ -9,6 +9,7 @@ mod serve;
 mod stats;
 mod tune;
 mod units;
+mod usage;
 mod view;
 
 use std::fs::File;
@@ -53,7 +54,7 @@ enum Commands {
     Tune(TuneArgs),
     /// 按种子、人数和分队生成并打印一张地图
     Map(MapArgs),
-    /// 读取回放，重新模拟并核对局面校验值和结果
+    /// 读取回放，重新模拟并核对局面校验值和结果，再列出每个选手用了哪些机制、哪些没用到
     Report(ReportArgs),
     /// 在本机起一个只监听 127.0.0.1 的网页服务，用浏览器播放回放
     View(ViewArgs),
@@ -87,10 +88,10 @@ struct RulesArgs {
     /// rules.json 的路径
     #[arg(long, default_value = "rules.json")]
     rules: PathBuf,
-    /// 规则集；默认使用入门规则
-    #[arg(long, value_enum, default_value = "basic")]
+    /// 规则集：full 按规则文件里 features 的开关打，basic 把这些机制全部关掉
+    #[arg(long, value_enum, default_value = "full")]
     ruleset: RulesetArg,
-    /// 在规则集之上再打开的机制，可以重复；引擎已实现夺取、磁暴、超载和战略机制
+    /// 在规则集之上再打开的机制，可以重复；暗线和学说还没有实现，打开会报错
     #[arg(long = "feature", value_enum)]
     features: Vec<FeatureArg>,
     /// 双人局配对出生区矿脉，保留随机出生偏移与其他地形
@@ -290,6 +291,9 @@ struct MapArgs {
 struct ReportArgs {
     /// 回放文件
     replay: PathBuf,
+    /// 只输出 JSON 格式的机制统计
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Args)]
@@ -317,7 +321,7 @@ fn main() -> ExitCode {
         Commands::Search(args) => search_command(args),
         Commands::Tune(args) => tune_command(args),
         Commands::Map(args) => map(args),
-        Commands::Report(args) => report(&args.replay),
+        Commands::Report(args) => report(&args.replay, args.json),
         Commands::View(args) => view::view(view::ViewOptions {
             replay: args.replay,
             viewer: args.viewer,
@@ -737,9 +741,11 @@ fn map(args: MapArgs) -> Result<(), String> {
     Ok(())
 }
 
-fn report(path: &Path) -> Result<(), String> {
+fn report(path: &Path, json: bool) -> Result<(), String> {
     let file = File::open(path).map_err(|error| format!("打不开 {}：{error}", path.display()))?;
     let mut resimulation: Option<Resimulation> = None;
+    let mut entrants = Vec::new();
+    let mut usage = None;
     let mut finished = false;
     for (number, line) in BufReader::new(file).lines().enumerate() {
         let line = line.map_err(|error| error.to_string())?;
@@ -747,15 +753,27 @@ fn report(path: &Path) -> Result<(), String> {
             serde_json::from_str(&line).map_err(|error| format!("第 {} 行不是回放记录：{error}", number + 1))?;
         match parsed {
             ReplayLine::Header(header) => {
-                resimulation = Some(Resimulation::start(&header).map_err(|error| error.to_string())?)
+                let started = Resimulation::start(&header).map_err(|error| error.to_string())?;
+                usage = Some(usage::Usage::new(&started.world));
+                entrants = header.entrants;
+                resimulation = Some(started);
             }
             ReplayLine::Tick(tick) => {
                 let simulation = resimulation.as_mut().ok_or("回放缺少开头的 header")?;
                 simulation.apply(&tick).map_err(|error| error.to_string())?;
+                if let Some(usage) = &mut usage {
+                    usage.record(&simulation.world, &tick);
+                }
             }
             ReplayLine::Result(result) => {
                 let simulation = resimulation.as_ref().ok_or("回放缺少开头的 header")?;
                 simulation.finish(&result).map_err(|error| error.to_string())?;
+                finished = true;
+                let seats = usage.take().map(|usage| usage.finish(&simulation.world, &entrants)).unwrap_or_default();
+                if json {
+                    print_json(&seats)?;
+                    continue;
+                }
                 let winner = result.winner_team.map_or("平局".to_owned(), |team| format!("队伍 {team} 获胜"));
                 println!(
                     "重放一致：核对了 {} 个局面校验值；{}，结束方式 {}，tick {}",
@@ -764,7 +782,7 @@ fn report(path: &Path) -> Result<(), String> {
                     result.reason.name(),
                     result.tick
                 );
-                finished = true;
+                usage::print_usage(&seats);
             }
         }
     }

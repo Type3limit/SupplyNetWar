@@ -10,7 +10,7 @@ use crate::lattice::{Lattice, d2};
 const RING_MARGIN: i32 = 8;
 const JITTER_DIVISOR: i64 = 16;
 
-fn clockwise(a: Lattice, b: Lattice) -> Ordering {
+pub fn clockwise(a: Lattice, b: Lattice) -> Ordering {
     let half = |p: Lattice| u8::from(!(p.1 > 0 || (p.1 == 0 && p.0 > 0)));
     let cross = i64::from(a.0) * i64::from(b.1) - i64::from(a.1) * i64::from(b.0);
     half(a).cmp(&half(b)).then_with(|| 0.cmp(&cross)).then_with(|| (a.1, a.0).cmp(&(b.1, b.0)))

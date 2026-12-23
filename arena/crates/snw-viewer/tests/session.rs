@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use snw_core::{MatchSetup, World};
 use snw_protocol::{Power, StructureKind};
 use snw_viewer::frame::{flag, what};
-use snw_viewer::timeline::HOTSPOT_TICKS;
+use snw_viewer::highlights::HOTSPOT_TICKS;
 use snw_viewer::{ScoutState, Session};
 
 fn scout_all(session: &mut Session) {
@@ -63,10 +63,10 @@ fn scouting_checks_every_checksum_and_the_result() {
 
 #[test]
 fn the_scene_carries_heights_ramps_and_fords_from_the_engine_map() {
-    let text = record(&["t11_rusher", "t01_random"], 3, 20_000);
+    let text = record(&["t11_rusher", "t01_random"], 7, 20_000);
     let session = Session::open(&text).expect("载入回放");
     let scene: serde_json::Value = serde_json::from_str(&session.scene()).expect("场景 JSON");
-    let setup = MatchSetup { seed: 3, teams: vec![vec![0], vec![1]], spawn_rotation: 0 };
+    let setup = MatchSetup { seed: 7, teams: vec![vec![0], vec![1]], spawn_rotation: 0 };
     let world = World::new(rules(), &setup).expect("开局");
     let side = world.grid.side as usize;
     let expected: String = (0..side * side).map(|cell| if world.high.get(cell) { '1' } else { '0' }).collect();
@@ -77,7 +77,7 @@ fn the_scene_carries_heights_ramps_and_fords_from_the_engine_map() {
     for (name, cells) in [("ramp_cells", &world.map.ramp_cells), ("ford_cells", &world.map.ford_cells)] {
         let listed: Vec<usize> = serde_json::from_value(scene["map"][name].clone()).expect(name);
         assert_eq!(&listed, cells, "{name}");
-        assert!(!listed.is_empty(), "种子 3 的地图有台地和河谷，{name} 不为空");
+        assert!(!listed.is_empty(), "种子 7 的地图有台地和河谷，{name} 不为空");
     }
 }
 
@@ -302,7 +302,7 @@ fn routes_to_the_core_and_cut_points_match_a_recount_from_the_links() {
 
 #[test]
 fn the_feed_counts_the_outage_of_each_lost_structure_and_names_the_attacker() {
-    let data = commentary(&["t11_rusher", "t21_expander"], 3, 600_000);
+    let data = commentary(&["t11_rusher", "t21_expander"], 4, 600_000);
     let frames = split(&data.frames);
     let feed = data.timeline["feed"].as_array().expect("事件流");
     let unpowered = i64::from(Power::Unpowered.index() as u8);
@@ -356,16 +356,20 @@ fn the_feed_counts_the_outage_of_each_lost_structure_and_names_the_attacker() {
 }
 
 #[test]
-fn hotspots_follow_the_windows_and_find_the_core_kill() {
+fn hotspots_belong_to_highlights_and_the_core_kill_is_a_fight_at_the_main_base() {
     let data = commentary(&["t11_rusher", "t00_dummy"], 1, 600_000);
     let hotspots = data.timeline["hotspots"].as_array().expect("热点");
+    let highlights = data.timeline["highlights"].as_array().expect("看点");
+    let owner_of = |hotspot: &serde_json::Value| &highlights[hotspot["highlight"].as_u64().expect("所属看点") as usize];
     assert!(!hotspots.is_empty());
-    let mut previous = None;
+    let mut previous = 0;
     for hotspot in hotspots {
         let tick = hotspot["tick"].as_u64().expect("时刻");
         assert_eq!(tick % u64::from(HOTSPOT_TICKS), 0);
-        assert!(previous.is_none_or(|before| before < tick), "窗口先后排列，每个窗口至多一个");
-        previous = Some(tick);
+        assert!(previous <= tick, "窗口先后排列");
+        previous = tick;
+        let highlight = owner_of(hotspot);
+        assert!(highlight["from"].as_u64() <= Some(tick) && Some(tick) < highlight["to"].as_u64(), "落在看点的时段里");
         assert!(hotspot["score"].as_u64() > Some(0));
         for axis in ["x", "y"] {
             let value = hotspot[axis].as_i64().expect("坐标");
@@ -376,8 +380,49 @@ fn hotspots_follow_the_windows_and_find_the_core_kill() {
     let core = markers.iter().find(|marker| marker["kind"] == "core").expect("核心被毁");
     let tick = core["tick"].as_u64().expect("时刻");
     let window = tick - tick % u64::from(HOTSPOT_TICKS);
-    let hotspot = hotspots.iter().find(|hotspot| hotspot["tick"].as_u64() == Some(window)).expect("那个窗口有热点");
+    let hotspot = hotspots
+        .iter()
+        .find(|hotspot| hotspot["tick"].as_u64() == Some(window) && owner_of(hotspot)["kind"] == "fight")
+        .expect("那个窗口有交战");
     let dx = hotspot["x"].as_i64().expect("x") - core["x"].as_i64().expect("x");
     let dy = hotspot["y"].as_i64().expect("y") - core["y"].as_i64().expect("y");
     assert!(dx * dx + dy * dy <= 16_000 * 16_000, "热点离核心 {dx}, {dy}");
+    let last = owner_of(hotspot);
+    assert_eq!((&last["place"], last["subject"].as_u64()), (&"core".into(), Some(StructureKind::Core.index() as u64)));
+    let (winner, loser) = (&last["player"], &last["owner"]);
+    assert_eq!(&last["host"], loser);
+    let lost = data.timeline["feed"].as_array().expect("事件流").iter().find(|item| item["kind"] == "destroyed");
+    assert_eq!((&lost.expect("被毁")["player"], &lost.expect("被毁")["by"]), (loser, winner), "交战双方和事件流一致");
+    assert!(
+        highlights.iter().any(|item| item["kind"] == "march" && &item["player"] == winner && &item["owner"] == loser),
+        "打到主基地之前有一段行军"
+    );
+}
+
+// Why: 导播按看点选镜头，挨在一起的两处交战若一直各算各的，镜头就会在它们之间来回跳。
+#[test]
+fn fights_next_to_each_other_become_one_highlight() {
+    let data = commentary(&["t11_rusher", "t01_random"], 17, 300_000);
+    let kind = |index: u64| &data.timeline["highlights"][index as usize]["kind"];
+    let mut windows: BTreeMap<u64, Vec<(u64, i64, i64)>> = BTreeMap::new();
+    for hotspot in data.timeline["hotspots"].as_array().expect("热点") {
+        let index = hotspot["highlight"].as_u64().expect("所属看点");
+        if kind(index) == "fight" {
+            let at = (index, hotspot["x"].as_i64().expect("x"), hotspot["y"].as_i64().expect("y"));
+            windows.entry(hotspot["tick"].as_u64().expect("时刻")).or_default().push(at);
+        }
+    }
+    let mut met = BTreeSet::new();
+    for (tick, spots) in &windows {
+        for (at, a) in spots.iter().enumerate() {
+            for b in &spots[at + 1..] {
+                let (dx, dy) = (a.1 - b.1, a.2 - b.2);
+                if dx * dx + dy * dy <= 12_000 * 12_000 {
+                    assert!(met.insert((a.0, b.0)), "tick {tick}：看点 {} 和 {} 相遇后没有合并", a.0, b.0);
+                }
+            }
+        }
+    }
+    let fights: BTreeSet<u64> = windows.values().flatten().map(|spot| spot.0).collect();
+    assert!(windows.len() > 3 * fights.len(), "{} 秒交战分成了 {} 个看点", windows.len(), fights.len());
 }

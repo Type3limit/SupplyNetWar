@@ -247,6 +247,9 @@ impl Session {
                     self.verified += 1;
                 }
             }
+            for (player, marks) in self.replay.line(tick).iter().flat_map(|line| &line.marks) {
+                self.timeline.highlights.intend(tick, world, *player, marks);
+            }
             self.timeline.record(tick, world, &self.scout.events, &self.scout.shots);
             if !world.is_over() && tick.is_multiple_of(KEYFRAME_TICKS * self.stride) {
                 self.keep_keyframe();
@@ -274,7 +277,8 @@ impl Session {
         };
         let from = samples_from.min(self.timeline.samples.len());
         let feed_from = feed_from.min(self.timeline.feed.len());
-        let hotspots_from = hotspots_from.min(self.timeline.hotspots.len());
+        let highlights = &self.timeline.highlights;
+        let hotspots_from = hotspots_from.min(highlights.hotspots.len());
         json!({
             "state": state,
             "error": error,
@@ -288,7 +292,8 @@ impl Session {
             "feed_from": feed_from,
             "feed": &self.timeline.feed[feed_from..],
             "hotspots_from": hotspots_from,
-            "hotspots": &self.timeline.hotspots[hotspots_from..],
+            "hotspots": &highlights.hotspots[hotspots_from..],
+            "highlights": &highlights.list,
         })
         .to_string()
     }

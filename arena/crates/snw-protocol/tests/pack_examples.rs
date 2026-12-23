@@ -104,6 +104,8 @@ fn old_rules_without_walls_round_trip_and_disable_construction() {
     let mut old = json(&pack_file("rules.json"));
     old["structures"].as_object_mut().unwrap().remove("wall");
     old["movement"].as_object_mut().unwrap().remove("waypoint_radius");
+    old["movement"].as_object_mut().unwrap().remove("squeeze_range");
+    old["movement"].as_object_mut().unwrap().remove("walls_before_corners");
     old["movement"].as_object_mut().unwrap().remove("queue_wait_ms");
     let rules = Rules::from_json(&old.to_string()).unwrap();
     assert!(!rules.structures[snw_protocol::StructureKind::Wall].buildable);

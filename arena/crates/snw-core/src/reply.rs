@@ -85,8 +85,10 @@ fn op_fields(op: Op) -> Fields {
         Op::Cable => (&["op", "a", "b"], &[]),
         Op::Research => (&["op", "doctrine"], &[]),
         Op::Radar => (&["op", "x", "y", "decoy"], &[]),
+        Op::Upgrade => (&["op", "at", "branch"], &[]),
         Op::Repair => (&["op", "at", "target"], &[]),
         Op::Give => (&["op", "to", "amount"], &[]),
+        Op::Launch => (&["op", "at", "x", "y"], &[]),
     };
     Fields { required, optional }
 }

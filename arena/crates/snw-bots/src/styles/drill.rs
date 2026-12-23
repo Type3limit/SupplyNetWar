@@ -1,4 +1,4 @@
-use snw_protocol::Point;
+use snw_protocol::{Point, UnitKind};
 
 use crate::geometry::d2;
 use crate::kernel::squad::{Squad, Task};
@@ -28,6 +28,8 @@ impl Strategy for Drill {
         self.squad.forget_dead(situation);
         let busy = taken(&[&self.squad], &[]);
         enlist(situation, &mut self.squad, &busy, usize::MAX);
+        // enlist 只收打得着地面的单位，对打时防空车也要一起上。
+        self.squad.members.extend(situation.my_units_of(UnitKind::Flak).map(|car| car.id));
         let memory = situation.memory;
         let center = self.squad.center(situation).unwrap_or(memory.home);
         let target = kernel
@@ -39,6 +41,10 @@ impl Strategy for Drill {
             .map_or(memory.map_center(), |foe| foe.at);
         self.squad.task = Task::Attack { at: target };
         kernel.lead(&self.squad, situation, orders);
+    }
+
+    fn posts_flaks(&self) -> bool {
+        false
     }
 
     fn conduct(&self, _kernel: &Kernel) -> Vec<Conduct> {

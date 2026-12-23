@@ -5,10 +5,109 @@ use serde::de::{self, Deserializer};
 use serde::ser::{SerializeMap, Serializer};
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{Doctrine, Ruleset, StructureKind, Terrain, UnitKind};
+use crate::ids::{Doctrine, Mobility, Ruleset, StructureKind, Terrain, UnitKind};
 
 fn is_zero(value: &u32) -> bool {
     *value == 0
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TacticsRules {
+    pub island_seconds: u32,
+    pub island_pct: u32,
+    pub occupy_ms: u32,
+    pub occupy_radius: u32,
+    pub occupy_pct: u32,
+    pub recover_ms: u32,
+    pub recover_radius: u32,
+    pub wreck_ms: u32,
+    pub recover_pct: u32,
+    pub watch_radius: u32,
+    pub cover_radius: u32,
+    pub detect_radius: u32,
+    pub bonus_ms: u32,
+    pub bonus_pct: u32,
+    pub accelerate_ms: u32,
+    pub final_ms: u32,
+    pub upgrade_cost: u32,
+    pub relay_bonus: u32,
+    pub relay_hp: u32,
+    pub reboot_pct: u32,
+    pub yield_pct: u32,
+    pub reserve_seconds: u32,
+    pub reserve_pct: u32,
+    pub train_pct: u32,
+    pub cost_pct: u32,
+    pub cooldown_pct: u32,
+    pub impact_pct: u32,
+    pub fort_slots: u32,
+    pub cover_damage_pct: u32,
+    pub station_bonus: u32,
+    pub stock_bonus: u32,
+}
+impl TacticsRules {
+    fn valid(self, tick_ms: u32) -> bool {
+        let r = self;
+        let durations = [r.occupy_ms, r.recover_ms, r.wreck_ms, r.bonus_ms, r.accelerate_ms, r.final_ms];
+        let rates = [
+            r.island_pct,
+            r.occupy_pct,
+            r.recover_pct,
+            r.reboot_pct,
+            r.reserve_pct,
+            r.cost_pct,
+            r.cooldown_pct,
+            r.cover_damage_pct,
+        ];
+        let sizes = [
+            r.occupy_radius,
+            r.recover_radius,
+            r.watch_radius,
+            r.cover_radius,
+            r.detect_radius,
+            r.relay_bonus,
+            r.station_bonus,
+            r.relay_hp,
+            r.stock_bonus,
+            r.upgrade_cost,
+        ];
+        durations.into_iter().all(|ms| ms > 0 && ms.is_multiple_of(tick_ms.max(1)))
+            && rates.into_iter().all(|v| (1..=100).contains(&v))
+            && [r.yield_pct, r.train_pct, r.impact_pct, r.bonus_pct].into_iter().all(|v| (100..=300).contains(&v))
+            && sizes.into_iter().all(|v| (1..=60000).contains(&v))
+            && (1..=8).contains(&r.fort_slots)
+            && r.island_seconds > 0
+            && r.reserve_seconds >= r.island_seconds
+            && r.reserve_pct >= r.island_pct
+            && r.wreck_ms > r.recover_ms
+            && r.bonus_ms < r.accelerate_ms
+            && r.accelerate_ms < r.final_ms
+    }
+}
+
+impl Rules {
+    pub fn train_cost(&self, kind: UnitKind, branch: Option<crate::Upgrade>) -> u32 {
+        let cost = self.units[kind].cost;
+        match (self.tactics, branch) {
+            (Some(t), Some(crate::Upgrade::Economy)) => (u64::from(cost) * u64::from(t.cost_pct)).div_ceil(100) as u32,
+            _ => cost,
+        }
+    }
+    pub fn station_capacity(&self, branch: Option<crate::Upgrade>) -> u32 {
+        let base = self.engineering.map_or(0, |e| e.station_capacity);
+        match (self.tactics, branch) {
+            (Some(t), Some(crate::Upgrade::Storage)) => base.saturating_add(t.stock_bonus),
+            _ => base,
+        }
+    }
+    pub fn fort_capacity(&self, branch: Option<crate::Upgrade>) -> u32 {
+        let base = self.engineering.map_or(0, |e| e.fort_capacity);
+        match (self.tactics, branch) {
+            (Some(t), Some(crate::Upgrade::Capacity)) => base + t.fort_slots,
+            _ => base,
+        }
+    }
 }
 
 pub const PROTOCOL_VERSION: &str = "2.0";
@@ -31,6 +130,8 @@ pub struct Rules {
     pub map: MapRules,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engineering: Option<EngineeringRules>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tactics: Option<TacticsRules>,
     pub economy: EconomyRules,
     pub network: NetworkRules,
     pub supply: SupplyRules,
@@ -47,10 +148,50 @@ pub struct Rules {
     pub flank: FlankRules,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strategy: Option<StrategyRules>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strike: Option<StrikeRules>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facilities: Option<FacilityRules>,
     pub limits: Limits,
 }
 
+// 中立设施：每人几座、步兵离多近算占、占多久易主，归谁以后给什么。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FacilityRules {
+    pub plants_per_player: u32,
+    pub radars_per_player: u32,
+    pub range: u32,
+    pub claim_ms: u32,
+    pub plant_income: u32,
+    pub radar_vision: u32,
+}
+
+// 发射井和它的导弹。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StrikeRules {
+    pub charge_ms: u32,
+    pub cost: u32,
+    pub flight_ms: u32,
+    pub radius: u32,
+    pub damage: u32,
+    pub core_damage_pct: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_per_player: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intercept: Option<InterceptRules>,
+}
+
+// 导弹打得下来的规则：它有多少耐久，落地前多久开始挨打。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InterceptRules {
+    pub hp: u32,
+    pub window_ms: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Features {
     pub capture: bool,
@@ -129,8 +270,17 @@ pub struct MapRules {
     pub teammate_spawn_min: u32,
     pub teammate_spawn_max: u32,
     pub fairness_tolerance_pct: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rival_hub_tolerance_pct: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paired_duel: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub natural_terrain: bool,
+    // 山多的图沿各队的分界线排山脉时，隘口的宽度；0 表示不排。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pass_width_min: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pass_width_max: u32,
     pub wall_pct_min: u32,
     pub wall_pct_max: u32,
     pub river_count_min: u32,
@@ -156,6 +306,17 @@ pub struct MapRules {
     pub evacuate_hp_pct: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub garrison_range_bonus: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bridges: Option<BridgeRules>,
+}
+
+// 每条河生成几座桥、桥面几格宽；浅滩的数目另算，浅滩炸不掉。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BridgeRules {
+    pub per_river_min: u32,
+    pub per_river_max: u32,
+    pub deck_width: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +327,18 @@ pub struct EconomyRules {
     pub hub_vp: u32,
     pub give_efficiency_pct: u32,
     pub brownout_attack_pct: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub_worth: Option<HubWorth>,
+}
+
+// 枢纽的分值：中央枢纽和台地枢纽各按百分比折算，其余是 100；到 late_ms 以后全部再乘 late_pct。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HubWorth {
+    pub center_pct: u32,
+    pub high_pct: u32,
+    pub late_ms: u32,
+    pub late_pct: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,6 +372,8 @@ pub struct VisionRules {
     pub site: u32,
     pub starved_unit: u32,
     pub high_ground_reveal_ms: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rock_blocks: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +382,10 @@ pub struct MovementRules {
     pub arrive_radius: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub waypoint_radius: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub squeeze_range: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub walls_before_corners: bool,
     pub stuck_ms: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub queue_wait_ms: u32,
@@ -226,6 +405,28 @@ pub struct CombatRules {
     pub min_damage: u32,
     pub acquire_extra: u32,
     pub high_ground_range_bonus: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub aim_while_reloading: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suppress: Option<SuppressRules>,
+    // Why: 没有这一项时核心掉血不设上限，早先录的回放照旧重放。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_loss: Option<CoreLossRules>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuppressRules {
+    pub ms: u32,
+    pub radius: u32,
+    pub pct: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CoreLossRules {
+    pub hp: u32,
+    pub window_ms: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -351,6 +552,14 @@ pub struct StructureSpec {
     pub range: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_range: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pierce: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub suppresses: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub indirect: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub anti_air: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trains: Option<Vec<UnitKind>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -364,6 +573,8 @@ pub struct StructureSpec {
 pub struct UnitSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine: Option<Doctrine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mobility: Option<Mobility>,
     pub cost: u32,
     pub train_ms: u32,
     pub pop: u32,
@@ -379,6 +590,12 @@ pub struct UnitSpec {
     pub min_range: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure_damage_pct: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub indirect: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub anti_air: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub air_only: bool,
     pub speed: u32,
     pub radius: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -396,6 +613,18 @@ pub struct Weapon {
     pub range: u32,
     pub min_range: u32,
     pub structure_damage_pct: u32,
+    pub pierce: bool,
+    pub suppresses: bool,
+    pub indirect: bool,
+    pub anti_air: bool,
+    pub air_only: bool,
+}
+
+impl Weapon {
+    // 规则 7.10：打不打得着这样的目标，天上的或者地上的。
+    pub fn hits(&self, air: bool) -> bool {
+        if air { self.anti_air } else { !self.air_only }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -412,6 +641,11 @@ impl StructureSpec {
             range: self.range?,
             min_range: self.min_range?,
             structure_damage_pct: 100,
+            pierce: self.pierce,
+            suppresses: self.suppresses,
+            indirect: self.indirect,
+            anti_air: self.anti_air,
+            air_only: false,
         })
     }
 
@@ -440,6 +674,11 @@ impl UnitSpec {
             range: self.range?,
             min_range: self.min_range?,
             structure_damage_pct: self.structure_damage_pct?,
+            pierce: false,
+            suppresses: false,
+            indirect: self.indirect,
+            anti_air: self.anti_air,
+            air_only: self.air_only,
         })
     }
 }
@@ -540,7 +779,7 @@ impl<'de> Deserialize<'de> for UnitTable {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut entries = BTreeMap::<UnitKind, UnitSpec>::deserialize(deserializer)?;
         let present = std::array::from_fn(|i| entries.contains_key(&UnitKind::ALL[i]));
-        for &kind in &[UnitKind::Scout, UnitKind::Sapper] {
+        for &kind in &[UnitKind::Scout, UnitKind::Sapper, UnitKind::Gunship, UnitKind::Flak] {
             entries.entry(kind).or_insert_with(placeholder_unit);
         }
         let mut missing = None;
@@ -572,6 +811,10 @@ fn placeholder_structure() -> StructureSpec {
         cooldown_ms: None,
         range: None,
         min_range: None,
+        pierce: false,
+        suppresses: false,
+        indirect: false,
+        anti_air: false,
         trains: None,
         charge_max: None,
         charge_rate: None,
@@ -581,6 +824,7 @@ fn placeholder_structure() -> StructureSpec {
 fn placeholder_unit() -> UnitSpec {
     UnitSpec {
         doctrine: None,
+        mobility: None,
         cost: 0,
         train_ms: 0,
         pop: 0,
@@ -591,6 +835,9 @@ fn placeholder_unit() -> UnitSpec {
         range: None,
         min_range: None,
         structure_damage_pct: None,
+        indirect: false,
+        anti_air: false,
+        air_only: false,
         speed: 0,
         radius: 0,
         cargo: None,
@@ -618,18 +865,12 @@ impl Rules {
         Ok(rules)
     }
 
+    // Why: 完整规则就是规则文件里写的开关，打什么以规则文件为准；入门规则把它们全部关掉。
     pub fn with_ruleset(mut self, ruleset: Ruleset) -> Rules {
-        let on = matches!(ruleset, Ruleset::Full);
         self.ruleset = ruleset;
-        self.features = Features {
-            capture: on,
-            storm: on,
-            overdrive: on,
-            cable: on,
-            doctrine: on,
-            flank: on,
-            strategy: on && self.strategy.is_some(),
-        };
+        if ruleset == Ruleset::Basic {
+            self.features = Features::default();
+        }
         self
     }
 
@@ -649,9 +890,10 @@ impl Rules {
         players * self.map.hubs_per_player + self.map.hubs_extra
     }
 
-    pub fn vp_goal(&self, hubs: u32, teams: u32) -> Option<u32> {
+    // hub_pct 是全部枢纽的分值之和，一座普通枢纽是 100。
+    pub fn vp_goal(&self, hub_pct: u32, teams: u32) -> Option<u32> {
         let factor = *self.game.vp_goal_factor_by_teams.get(&teams)?;
-        Some(factor * hubs / teams)
+        Some(factor * hub_pct / 100 / teams)
     }
 
     pub fn ticks_per_second(&self) -> u32 {
@@ -681,7 +923,13 @@ impl Rules {
     }
 
     pub fn largest_vision(&self) -> u32 {
-        let fixed = [self.vision.structure, self.vision.dark_structure, self.vision.site, self.vision.starved_unit];
+        let fixed = [
+            self.tactics.map_or(0, |r| r.watch_radius),
+            self.vision.structure,
+            self.vision.dark_structure,
+            self.vision.site,
+            self.vision.starved_unit,
+        ];
         UnitKind::ALL.iter().map(|kind| self.units[*kind].vision).chain(fixed).max().unwrap_or(0)
     }
 
@@ -695,6 +943,14 @@ impl Rules {
         self.check_units(&mut problems);
         self.check_storm(&mut problems);
         self.check_engineering(&mut problems);
+        if self.tactics.is_some_and(|t| {
+            !t.valid(self.game.tick_ms)
+                || self.engineering.is_none_or(|e| t.cover_damage_pct >= e.fort_damage_pct)
+                || !self.structures[StructureKind::Watchtower].buildable
+        }) || (self.tactics.is_none() && self.structures[StructureKind::Watchtower].size != 0)
+        {
+            problems.push("tactics 参数或观察哨配置无效".into());
+        }
         let map = &self.map;
         if map.trees_per_player > 128
             || map.houses_per_player > 24
@@ -710,7 +966,10 @@ impl Rules {
         for kind in self.structures.kinds() {
             let spec = &self.structures[kind];
             if kind.is_landmark()
-                && (spec.buildable || spec.weapon().is_some() || spec.is_trainer() || spec.storage().is_some())
+                && ((spec.buildable && !kind.is_fieldwork())
+                    || spec.weapon().is_some()
+                    || spec.is_trainer()
+                    || spec.storage().is_some())
             {
                 problems.push("中立障碍物不可建造、攻击、生产或储能".into());
             }
@@ -718,6 +977,15 @@ impl Rules {
                 problems.push("生产列表包含未定义单位".into());
             }
         }
+        if self.combat.suppress.is_some_and(|s| !(1..=100).contains(&s.pct) || s.radius > 20000) {
+            problems.push("combat.suppress 的 pct 要在 1 到 100 之间，radius 不超过 20 格".into());
+        }
+        if self.combat.core_loss.is_some_and(|loss| loss.hp == 0 || loss.window_ms == 0) {
+            problems.push("combat.core_loss 的 hp 和 window_ms 都要大于 0".into());
+        }
+        self.check_bridges(&mut problems);
+        self.check_strike(&mut problems);
+        self.check_facilities(&mut problems);
         if self.features.strategy && self.strategy.is_none() {
             problems.push("缺少 strategy 参数".into());
         }
@@ -789,6 +1057,7 @@ impl Rules {
         let ranges = [
             ("teammate_spawn", map.teammate_spawn_min, map.teammate_spawn_max),
             ("wall_pct", map.wall_pct_min, map.wall_pct_max),
+            ("pass_width", map.pass_width_min, map.pass_width_max),
             ("river_count", map.river_count_min, map.river_count_max),
             ("hub_spread_pct", map.hub_spread_pct_min, map.hub_spread_pct_max),
             ("ford_count", map.ford_count_min, map.ford_count_max),
@@ -840,6 +1109,20 @@ impl Rules {
             ("flank.window_ms".to_owned(), self.flank.window_ms),
             ("vision.high_ground_reveal_ms".to_owned(), self.vision.high_ground_reveal_ms),
         ];
+        if let Some(suppress) = self.combat.suppress {
+            list.push(("combat.suppress.ms".to_owned(), suppress.ms));
+        }
+        if let Some(loss) = self.combat.core_loss {
+            list.push(("combat.core_loss.window_ms".to_owned(), loss.window_ms));
+        }
+        if let Some(strike) = self.strike {
+            list.push(("strike.charge_ms".to_owned(), strike.charge_ms));
+            list.push(("strike.flight_ms".to_owned(), strike.flight_ms));
+            list.extend(strike.intercept.map(|rules| ("strike.intercept.window_ms".to_owned(), rules.window_ms)));
+        }
+        if let Some(facilities) = self.facilities {
+            list.push(("facilities.claim_ms".to_owned(), facilities.claim_ms));
+        }
         if self.movement.queue_wait_ms > 0 {
             list.push(("movement.queue_wait_ms".to_owned(), self.movement.queue_wait_ms));
         }
@@ -910,6 +1193,12 @@ impl Rules {
             }
             let weapon_parts = [spec.attack, spec.cooldown_ms, spec.range, spec.min_range];
             check_weapon(&format!("structures.{name}"), &weapon_parts, spec.weapon(), problems);
+            if spec.weapon().is_none() && (spec.pierce || spec.suppresses || spec.indirect || spec.anti_air) {
+                problems.push(format!("structures.{name} 没有武器，不能有 pierce、suppresses、indirect 或 anti_air"));
+            }
+            if spec.suppresses && self.combat.suppress.is_none() {
+                problems.push(format!("structures.{name} 有 suppresses，但缺少 combat.suppress"));
+            }
             if spec.charge_max.is_some() != spec.charge_rate.is_some() {
                 problems.push(format!("structures.{name} 的 charge_max 和 charge_rate 必须同时出现"));
             }
@@ -928,6 +1217,70 @@ impl Rules {
             }
             let weapon_parts = [spec.attack, spec.cooldown_ms, spec.range, spec.min_range, spec.structure_damage_pct];
             check_weapon(&format!("units.{name}"), &weapon_parts, spec.weapon(), problems);
+            if spec.weapon().is_none() && (spec.indirect || spec.anti_air) {
+                problems.push(format!("units.{name} 没有武器，不能有 indirect 或 anti_air"));
+            }
+            if spec.air_only && !spec.anti_air {
+                problems.push(format!("units.{name} 有 air_only，就必须有 anti_air"));
+            }
+        }
+    }
+
+    fn check_bridges(&self, problems: &mut Vec<String>) {
+        let spec = &self.structures[StructureKind::Bridge];
+        let Some(bridges) = self.map.bridges else {
+            if spec.size != 0 {
+                problems.push("有 structures.bridge，但缺少 map.bridges".into());
+            }
+            return;
+        };
+        if bridges.per_river_min > bridges.per_river_max
+            || !bridges.deck_width.is_multiple_of(2)
+            || !(4..=spec.size).contains(&bridges.deck_width)
+            || spec.terrain != Terrain::River
+            || self.map.ford_count_min == 0
+            || !self.map.natural_terrain
+        {
+            problems.push(
+                "map.bridges 要求 natural_terrain、每条河至少一处浅滩，桥面宽是 4 到 structures.bridge.size 之间的偶数，桥的 terrain 是 river"
+                    .into(),
+            );
+        }
+    }
+
+    fn check_strike(&self, problems: &mut Vec<String>) {
+        if (self.structures[StructureKind::Silo].size != 0) != self.strike.is_some() {
+            problems.push("structures.silo 和 strike 要同时出现".into());
+        }
+        if self.strike.is_some_and(|s| {
+            s.damage == 0
+                || !(1..=30000).contains(&s.radius)
+                || !(1..=100).contains(&s.core_damage_pct)
+                || s.max_per_player == Some(0)
+                || s.intercept.is_some_and(|i| i.hp == 0 || i.window_ms > s.flight_ms)
+        }) {
+            problems.push(
+                "strike 的 damage、max_per_player 和 intercept.hp 不能是 0，radius 不超过 30 格，core_damage_pct 在 1 到 100 之间，intercept.window_ms 不超过 flight_ms"
+                    .into(),
+            );
+        }
+    }
+
+    fn check_facilities(&self, problems: &mut Vec<String>) {
+        let described = self.structures.kinds().filter(|kind| kind.is_facility()).count();
+        if described != if self.facilities.is_some() { 2 } else { 0 } {
+            problems.push("structures.power_plant、structures.radar_station 和 facilities 要同时出现".into());
+        }
+        if self.facilities.is_some_and(|f| {
+            f.plants_per_player > 4
+                || f.radars_per_player > 4
+                || !(1..=20000).contains(&f.range)
+                || !(1..=100_000).contains(&f.radar_vision)
+        }) {
+            problems.push("facilities 每人至多各 4 座，range 不超过 20 格，radar_vision 不超过 100 格".into());
+        }
+        if self.economy.hub_worth.is_some() && self.tactics.is_none() {
+            problems.push("economy.hub_worth 要和 tactics 一起用".into());
         }
     }
 
@@ -955,7 +1308,10 @@ impl Rules {
         {
             problems.push("工兵或野外建筑参数无效".into());
         }
-        for kind in [StructureKind::Fort, StructureKind::SupplyStation] {
+        for kind in [StructureKind::Fort, StructureKind::SupplyStation]
+            .into_iter()
+            .chain(self.tactics.map(|_| StructureKind::Watchtower))
+        {
             let spec = &self.structures[kind];
             if spec.size == 0
                 || spec.terrain != Terrain::Plain

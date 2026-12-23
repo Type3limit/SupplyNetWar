@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use snw_protocol::rules::CoreLossRules;
 use snw_protocol::{OrderView, Point, Rules, StructureKind, UnitKind, UnitView};
 
 use crate::Bot;
@@ -53,7 +54,7 @@ pub const INFO: BotInfo = BotInfo {
     purpose: "学会早期防守",
     behavior: "开局用起始能量在核心连续训练步兵，再训练一辆补给车，凑够参数规定的人数后带着补给车直奔最近发现的敌方核心。人数的默认值不写死，按当时的数值算：顶着核心的火力打掉一座满血核心所需的最少步兵数，再加 2 个；没发现时先派 1 个步兵探路。不扩张。不带补给车的话步兵会在半路断粮。弱点是一波打不死就没有后续，补给车被打掉也就散了。",
     weakness: "一波打不死就没有后续，补给车被打掉也就散了。",
-    counter: "在核心旁放两座炮塔，挡住第一波。种田把参数 turrets 设为 2 就是这个打法。",
+    counter: "在核心旁放两座炮塔，挡住第一波；它不扩张，接着占枢纽拿分就赢了。固守 b3_hold 就是这个打法。",
     params: PARAMS,
 };
 
@@ -72,6 +73,7 @@ pub fn infantry_to_kill_core(rules: &Rules) -> u32 {
         infantry_hp: infantry.hp,
         core_gun: (core_hit, core_gun.cooldown_ms),
         rifle: (rifle_hit, rifle.cooldown_ms),
+        core_loss: rules.combat.core_loss,
         tick_ms: rules.game.tick_ms,
     };
     let cap = rules.game.pop_cap / infantry.pop.max(1);
@@ -83,6 +85,7 @@ struct Duel {
     infantry_hp: u32,
     core_gun: (u32, u32),
     rifle: (u32, u32),
+    core_loss: Option<CoreLossRules>,
     tick_ms: u32,
 }
 
@@ -92,9 +95,16 @@ impl Duel {
         let mut focus_hp = self.infantry_hp;
         let mut alive = count;
         let (mut core_cd, mut rifle_cd) = (0, 0);
+        let (mut clock, mut lost) = (0, 0);
         while alive > 0 {
+            if self.core_loss.is_some_and(|loss| clock % loss.window_ms == 0) {
+                lost = 0;
+            }
             if rifle_cd == 0 {
-                core_left = core_left.saturating_sub(alive * self.rifle.0);
+                let most = self.core_loss.map_or(u32::MAX, |loss| loss.hp - lost);
+                let hit = (alive * self.rifle.0).min(most);
+                lost += hit;
+                core_left = core_left.saturating_sub(hit);
                 rifle_cd = self.rifle.1;
             }
             if core_cd == 0 {
@@ -110,6 +120,7 @@ impl Duel {
             }
             core_cd = core_cd.saturating_sub(self.tick_ms);
             rifle_cd = rifle_cd.saturating_sub(self.tick_ms);
+            clock += self.tick_ms;
         }
         false
     }

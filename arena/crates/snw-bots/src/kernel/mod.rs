@@ -1,3 +1,6 @@
+pub mod bridge;
+pub(crate) mod flak;
+pub mod intel;
 pub mod ledger;
 pub mod network;
 pub(crate) mod overdrive;
@@ -5,7 +8,9 @@ pub mod plan;
 pub mod power;
 pub mod scout;
 pub mod squad;
+pub(crate) mod storm;
 pub(crate) mod strategy;
+pub(crate) mod strike;
 pub mod team;
 pub mod travel;
 
@@ -13,6 +18,8 @@ use std::collections::BTreeSet;
 
 use snw_protocol::{Point, StateMsg, StructureKind, UnitKind, UnitView};
 
+use crate::kernel::bridge::Crossing;
+use crate::kernel::intel::Intel;
 use crate::kernel::ledger::Ledger;
 use crate::kernel::network::Network;
 use crate::kernel::power::{GridMap, Node};
@@ -56,19 +63,21 @@ pub struct Kernel {
     pub travel: Travel,
     pub team: Team,
     pub battle: Battle,
+    pub intel: Intel,
+    pub crossing: Crossing,
     pub own_grid: GridMap,
     pub enemy_grid: GridMap,
-    own_key: Vec<(u32, bool)>,
-    enemy_key: Vec<u32>,
+    own_key: Vec<(u32, bool, bool)>,
+    enemy_key: Vec<(u32, bool)>,
 }
 
 fn value(situation: &Situation, kind: StructureKind) -> u32 {
     if kind == StructureKind::Core { 0 } else { situation.memory.rules.structures[kind].cost.unwrap_or(0) }
 }
 
-// Why: 只能在打得过的地方收拾的单位才算兵；补给车和前进车没有武器，单独管理。
+// Why: 只能在打得过的地方收拾的单位才算兵；补给车和前进车没有武器，防空车打不了地面，都单独管理。
 pub fn armed(situation: &Situation, unit: &UnitView) -> bool {
-    situation.memory.rules.units[unit.kind].weapon().is_some()
+    situation.memory.rules.units[unit.kind].weapon().is_some_and(|gun| gun.hits(false))
 }
 
 impl Kernel {
@@ -85,6 +94,8 @@ impl Kernel {
             travel: Travel::default(),
             team: Team::default(),
             battle: Battle::default(),
+            intel: Intel::default(),
+            crossing: Crossing::default(),
             own_grid: GridMap::default(),
             enemy_grid: GridMap::default(),
             own_key: Vec::new(),
@@ -97,6 +108,7 @@ impl Kernel {
         self.ledger.refund(&memory.rules, &situation.rejected);
         self.network.observe(situation);
         self.battle = Battle::observe(situation.state, &memory.rules, memory.team);
+        self.intel.observe(situation);
         self.map_grids(situation);
     }
 
@@ -110,8 +122,16 @@ impl Kernel {
             .iter()
             .filter(|structure| structure.team == team && structure.built && structure.comp.is_some())
             .collect();
-        let own_key: Vec<(u32, bool)> =
-            own.iter().map(|structure| (structure.id, structure.power == snw_protocol::Power::Grid)).collect();
+        let own_key: Vec<(u32, bool, bool)> = own
+            .iter()
+            .map(|structure| {
+                (
+                    structure.id,
+                    structure.power == snw_protocol::Power::Grid,
+                    structure.upgrade == Some(snw_protocol::Upgrade::Reach),
+                )
+            })
+            .collect();
         if own_key != self.own_key {
             let nodes = own.iter().map(|structure| node(situation, structure)).collect();
             self.own_grid = GridMap::build(nodes, linked);
@@ -129,7 +149,10 @@ impl Kernel {
                     && structure.kind != StructureKind::Wall
             })
             .collect();
-        let enemy_key: Vec<u32> = enemy.iter().map(|structure| structure.id).collect();
+        let enemy_key: Vec<(u32, bool)> = enemy
+            .iter()
+            .map(|structure| (structure.id, structure.upgrade == Some(snw_protocol::Upgrade::Reach)))
+            .collect();
         if enemy_key != self.enemy_key {
             let nodes = enemy.iter().map(|structure| node(situation, structure)).collect();
             self.enemy_grid = GridMap::build(nodes, linked);
@@ -138,7 +161,7 @@ impl Kernel {
     }
 
     pub fn settle(&mut self, situation: &Situation, orders: &Orders) {
-        self.ledger.charge(&situation.memory.rules, orders.commands());
+        self.ledger.charge(situation, orders.commands());
     }
 
     pub fn lead(&self, squad: &Squad, situation: &Situation, orders: &mut Orders) {
@@ -158,7 +181,12 @@ fn node(situation: &Situation, structure: &snw_protocol::StructureView) -> Node 
         kind: structure.kind,
         at,
         value: value(situation, structure.kind),
-        reach: situation.memory.link_limit(structure.kind, at),
+        reach: situation.memory.link_limit(structure.kind, at)
+            + if structure.upgrade == Some(snw_protocol::Upgrade::Reach) {
+                situation.memory.rules.tactics.map_or(0, |t| t.relay_bonus as i32)
+            } else {
+                0
+            },
     }
 }
 

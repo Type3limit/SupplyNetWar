@@ -149,7 +149,7 @@ fn overdriven_turrets_hit_harder_and_overheated_structures_take_more_damage() {
 
 #[test]
 fn overdriven_factories_train_faster_and_hubs_score_double() {
-    let rules = first_batch();
+    let rules = even_hubs(first_batch());
     let mut scenario = wide();
     scenario.hubs.push(hub(24_000, 56_000));
     scenario.structures.push(place_structure(10, 1, StructureKind::Hubstation, 24_000, 56_000));

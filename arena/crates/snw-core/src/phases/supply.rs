@@ -23,6 +23,11 @@ fn charge_depots(world: &mut World) {
         };
         if World::is_working(structure) && structure.power == Power::Grid {
             structure.charge = (structure.charge + storage.rate).min(storage.max);
+            if let Some(i) = structure.component
+                && structure.charge > 0
+            {
+                world.components[i as usize].charging = true;
+            }
         }
     }
 }
@@ -45,6 +50,9 @@ fn drain_islands(world: &mut World) {
         let taken = structure.charge.min(*debt);
         structure.charge -= taken;
         *debt -= taken;
+    }
+    for (c, debt) in world.components.iter_mut().zip(owed) {
+        c.paid = debt == 0;
     }
 }
 
@@ -135,7 +143,6 @@ fn run_trucks(world: &mut World) {
 }
 
 fn distribute(world: &mut World, kind: StructureKind, range: u32) {
-    let reach = i64::from(range).pow(2);
     for i in 0..world.structures.len() {
         let s = &world.structures[i];
         if s.kind != kind || !s.built {
@@ -149,6 +156,12 @@ fn distribute(world: &mut World, kind: StructureKind, range: u32) {
         if stock == 0 {
             continue;
         }
+        let bonus = if s.upgrade == Some(snw_protocol::Upgrade::Radius) {
+            world.rules.tactics.map_or(0, |t| t.station_bonus)
+        } else {
+            0
+        };
+        let reach = i64::from(range + bonus).pow(2);
         let (team, center) = (s.team, s.pos);
         for j in 0..world.units.len() {
             let unit = &world.units[j];

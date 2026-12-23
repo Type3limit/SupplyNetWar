@@ -1,6 +1,6 @@
 # 补给网战争：接口手册
 
-规则版本 2.0.0-draft.9 · 协议版本 2.0
+规则版本 2.0.0-draft.13 · 协议版本 2.0
 
 本文说明参赛脚本怎样和比赛引擎通信：收到什么、该回什么、各字段的含义和时间限制。比赛规则本身见《规则书》，本文引用它的章节时写作“规则 4.2”这样的形式。
 
@@ -33,8 +33,9 @@
 - **选手和队伍：** 选手编号和队伍编号都是从 1 开始的整数，每局随机分配。对手是匿名的，引擎不提供对手的名字。
 - **地形字符：** `.` 平地，`#` 岩壁，`~` 河谷，`o` 矿脉，`H` 枢纽。
 - **高度：** 每个格子是低地或高地（规则 2.4）。高地的格子在地形之外另外列出，格式见 4.7。
-- **建筑标识：** `core` 核心，`relay` 中继塔，`extractor` 采集站，`hubstation` 枢纽站，`factory` 兵工厂，`turret` 炮塔，`depot` 储能站，`battery` 重炮台，`outpost` 野战节点，`wall` 墙体，`tree` 树木，`house` 民居，`bunker` 速射堡，`lance` 重击塔，`fort` 野战工事，`supply_station` 补给站。
-- **单位标识：** `infantry` 步兵，`raider` 游骑，`heavy` 重甲，`siege` 攻城炮，`truck` 补给车，`pioneer` 前进车，`scout` 侦察车，`sapper` 工兵。
+- **建筑标识：** `core` 核心，`relay` 中继塔，`extractor` 采集站，`hubstation` 枢纽站，`factory` 兵工厂，`turret` 炮塔，`depot` 储能站，`battery` 重炮台，`outpost` 野战节点，`wall` 墙体，`tree` 树木，`house` 民居，`bunker` 速射堡，`lance` 重击塔，`fort` 野战工事，`supply_station` 补给站，`watchtower` 观察哨，`bridge` 桥，`airfield` 机场，`silo` 导弹发射井，`power_plant` 电厂，`radar_station` 雷达站。
+- **单位标识：** `infantry` 步兵，`raider` 游骑，`heavy` 重甲，`siege` 攻城炮，`truck` 补给车，`pioneer` 前进车，`scout` 侦察车，`sapper` 工兵，`gunship` 武装直升机，`flak` 防空车。
+- **走法标识：** `foot` 徒步，`vehicle` 车辆，`air` 飞行（规则 2.4）。
 - **学说标识：** `mobile` 机动，`fortress` 筑垒，`infiltration` 渗透。
 
 ## 3. `init`：开局消息
@@ -132,7 +133,9 @@
       {"x": 70000, "y": 140000},
       {"x": 172000, "y": 86000},
       {"x": 186000, "y": 116000}
-    ]
+    ],
+    "hub_worth": [200, 100, 75, 100, 75],
+    "kind": "choke"
   },
   "cores": [{"id": 483920117, "player": 1, "x": 57000, "y": 199000}],
   "storms": [
@@ -146,12 +149,12 @@
     {"start_ms": 1403000, "end_ms": 1433000},
     {"start_ms": 1570500, "end_ms": 1600500}
   ],
-  "vp_goal": 1250, "max_time_ms": 1200000,
+  "vp_goal": 1375, "max_time_ms": 1200000,
   "rules": {
-    "rules_version": "2.0.0-draft.9", "protocol_version": "2.0", "ruleset": "full",
+    "rules_version": "2.0.0-draft.13", "protocol_version": "2.0", "ruleset": "full",
     "note": "时长以毫秒计，长度以 1/1000 格计，建筑占地和地图边长以格计。",
     "features": {
-      "capture": true, "storm": true, "overdrive": true, "cable": true, "doctrine": true, "flank": true,
+      "capture": true, "storm": true, "overdrive": true, "cable": false, "doctrine": false, "flank": true,
       "strategy": true
     },
     "match": {
@@ -165,16 +168,20 @@
       "side_by_players": {"2": 256, "3": 320, "4": 368, "5": 400, "6": 448, "7": 480, "8": 512},
       "hubs_per_player": 2, "hubs_extra": 1, "home_clear_radius": 20, "home_ore_count": 3,
       "outer_ore_per_player": 4, "ore_reserve_min": 1200, "ore_reserve_max": 2000, "init_reveal_radius": 24,
-      "teammate_spawn_min": 48, "teammate_spawn_max": 80, "fairness_tolerance_pct": 15, "wall_pct_min": 4,
-      "wall_pct_max": 14, "river_count_min": 0, "river_count_max": 2, "ford_count_min": 2,
-      "ford_count_max": 3, "hub_spread_pct_min": 40, "hub_spread_pct_max": 90, "high_hubs_per_player": 1,
-      "plateau_radius_min": 9, "plateau_radius_max": 12, "cliff_width": 2, "ramp_count_min": 1,
-      "ramp_count_max": 2, "ramp_width": 4, "trees_per_player": 48, "houses_per_player": 6,
-      "garrison_capacity": 4, "evacuate_hp_pct": 35, "garrison_range_bonus": 3000
+      "teammate_spawn_min": 48, "teammate_spawn_max": 80, "fairness_tolerance_pct": 15,
+      "rival_hub_tolerance_pct": 40, "natural_terrain": true, "pass_width_min": 14, "pass_width_max": 22,
+      "wall_pct_min": 3, "wall_pct_max": 20, "river_count_min": 0, "river_count_max": 2, "ford_count_min": 1,
+      "ford_count_max": 2,
+      "bridges": {"per_river_min": 1, "per_river_max": 2, "deck_width": 4},
+      "hub_spread_pct_min": 40, "hub_spread_pct_max": 90, "high_hubs_per_player": 1, "plateau_radius_min": 9,
+      "plateau_radius_max": 12, "cliff_width": 2, "ramp_count_min": 1, "ramp_count_max": 2, "ramp_width": 4,
+      "trees_per_player": 48, "houses_per_player": 6, "garrison_capacity": 4, "evacuate_hp_pct": 35,
+      "garrison_range_bonus": 3000
     },
     "economy": {
       "core_income": 4, "extractor_income": 2, "hub_vp": 1, "give_efficiency_pct": 90,
-      "brownout_attack_pct": 50
+      "brownout_attack_pct": 50,
+      "hub_worth": {"center_pct": 200, "high_pct": 75, "late_ms": 540000, "late_pct": 150}
     },
     "network": {
       "link_range": 16000, "high_relay_link_range": 20000, "build_range": 16000, "reboot_ms": 8000,
@@ -185,24 +192,37 @@
       "fort_capacity": 3, "fort_damage_pct": 40, "station_capacity": 600, "station_range": 16000,
       "unload_rate": 60
     },
+    "tactics": {
+      "island_seconds": 30, "island_pct": 50, "occupy_ms": 8000, "occupy_radius": 4000, "occupy_pct": 30,
+      "recover_ms": 3000, "recover_radius": 3000, "wreck_ms": 90000, "recover_pct": 15, "watch_radius": 26000,
+      "cover_radius": 2000, "detect_radius": 5000, "bonus_ms": 600000, "bonus_pct": 125,
+      "accelerate_ms": 900000, "final_ms": 1080000, "upgrade_cost": 40, "relay_bonus": 4000, "relay_hp": 50,
+      "reboot_pct": 50, "yield_pct": 115, "reserve_seconds": 45, "reserve_pct": 75, "train_pct": 120,
+      "cost_pct": 90, "cooldown_pct": 80, "impact_pct": 125, "fort_slots": 2, "cover_damage_pct": 25,
+      "station_bonus": 6000, "stock_bonus": 400
+    },
     "supply": {
       "range": 12000, "regen": 5, "decay": 1, "starved_speed_pct": 50, "truck_range": 6000, "truck_give": 5,
       "truck_load": 20
     },
     "vision": {
       "structure": 14000, "dark_structure": 4000, "site": 4000, "starved_unit": 4000,
-      "high_ground_reveal_ms": 2000
+      "high_ground_reveal_ms": 2000, "rock_blocks": true
     },
     "movement": {
-      "arrive_radius": 500, "waypoint_radius": 2400, "stuck_ms": 2000, "queue_wait_ms": 5000,
-      "follow_range": 3000, "max_queue": 16, "river_speed_pct": 50, "route_credit_per_tick": 16000,
-      "route_credit_cap": 64000
+      "arrive_radius": 500, "waypoint_radius": 2400, "squeeze_range": 8000, "walls_before_corners": true,
+      "stuck_ms": 2000, "queue_wait_ms": 5000, "follow_range": 3000, "max_queue": 16, "river_speed_pct": 50,
+      "route_credit_per_tick": 16000, "route_credit_cap": 64000
     },
-    "combat": {"min_damage": 1, "acquire_extra": 4000, "high_ground_range_bonus": 2000},
+    "combat": {
+      "min_damage": 1, "acquire_extra": 4000, "high_ground_range_bonus": 2000, "aim_while_reloading": true,
+      "suppress": {"ms": 1000, "radius": 3000, "pct": 50},
+      "core_loss": {"hp": 150, "window_ms": 3000}
+    },
     "structures": {
       "core": {
         "buildable": false, "terrain": "plain", "size": 8, "hp": 1500, "upkeep": 0, "attack": 14,
-        "cooldown_ms": 450, "range": 13000, "min_range": 0,
+        "cooldown_ms": 450, "range": 13000, "min_range": 0, "anti_air": true,
         "trains": ["infantry", "truck"]
       },
       "relay": {"buildable": true, "terrain": "plain", "size": 4, "cost": 30, "build_ms": 8000, "hp": 80, "upkeep": 1},
@@ -211,11 +231,11 @@
       "factory": {
         "buildable": true, "terrain": "plain", "size": 6, "cost": 105, "build_ms": 25000, "hp": 300,
         "upkeep": 2,
-        "trains": ["infantry", "raider", "heavy", "siege", "truck", "pioneer", "scout", "sapper"]
+        "trains": ["infantry", "raider", "heavy", "siege", "truck", "pioneer", "scout", "sapper", "flak"]
       },
       "turret": {
         "buildable": true, "terrain": "plain", "size": 4, "cost": 70, "build_ms": 20000, "hp": 300,
-        "upkeep": 2, "attack": 12, "cooldown_ms": 500, "range": 13000, "min_range": 0
+        "upkeep": 2, "attack": 12, "cooldown_ms": 500, "range": 13000, "min_range": 0, "anti_air": true
       },
       "depot": {
         "buildable": true, "terrain": "plain", "size": 4, "cost": 100, "build_ms": 25000, "hp": 200,
@@ -224,7 +244,7 @@
       "battery": {
         "buildable": true, "terrain": "plain", "doctrine": "fortress", "size": 4, "cost": 140,
         "build_ms": 35000, "hp": 300, "upkeep": 3, "attack": 40, "cooldown_ms": 2000, "range": 26000,
-        "min_range": 10000
+        "min_range": 10000, "indirect": true
       },
       "outpost": {
         "buildable": false, "terrain": "plain", "doctrine": "mobile", "size": 4, "hp": 150, "upkeep": 2,
@@ -235,54 +255,80 @@
       "house": {"buildable": false, "terrain": "plain", "size": 4, "hp": 320, "upkeep": 0},
       "bunker": {
         "buildable": true, "terrain": "plain", "size": 4, "cost": 85, "build_ms": 18000, "hp": 360,
-        "upkeep": 2, "attack": 6, "cooldown_ms": 200, "range": 9000, "min_range": 0
+        "upkeep": 2, "attack": 6, "cooldown_ms": 200, "range": 9000, "min_range": 0, "suppresses": true
       },
       "lance": {
-        "buildable": true, "terrain": "plain", "size": 4, "cost": 130, "build_ms": 30000, "hp": 210,
-        "upkeep": 3, "attack": 54, "cooldown_ms": 2600, "range": 18000, "min_range": 5000
+        "buildable": true, "terrain": "plain", "size": 4, "cost": 130, "build_ms": 30000, "hp": 260,
+        "upkeep": 3, "attack": 150, "cooldown_ms": 2600, "range": 18000, "min_range": 5000, "pierce": true
       },
       "fort": {"buildable": true, "terrain": "plain", "size": 4, "cost": 45, "build_ms": 8000, "hp": 240, "upkeep": 0},
       "supply_station": {
         "buildable": true, "terrain": "plain", "size": 4, "cost": 70, "build_ms": 12000, "hp": 200,
         "upkeep": 0
-      }
+      },
+      "watchtower": {"buildable": true, "terrain": "plain", "size": 2, "cost": 30, "build_ms": 7000, "hp": 85, "upkeep": 0},
+      "bridge": {
+        "buildable": true, "terrain": "river", "size": 8, "cost": 50, "build_ms": 14000, "hp": 400,
+        "upkeep": 0
+      },
+      "airfield": {
+        "buildable": true, "terrain": "plain", "size": 6, "cost": 130, "build_ms": 28000, "hp": 260,
+        "upkeep": 2,
+        "trains": ["gunship"]
+      },
+      "silo": {
+        "buildable": true, "terrain": "plain", "size": 6, "cost": 240, "build_ms": 45000, "hp": 400,
+        "upkeep": 4
+      },
+      "power_plant": {"buildable": false, "terrain": "plain", "size": 10, "hp": 1000, "upkeep": 0},
+      "radar_station": {"buildable": false, "terrain": "plain", "size": 8, "hp": 1000, "upkeep": 0}
     },
     "units": {
       "infantry": {
-        "cost": 30, "train_ms": 14000, "pop": 1, "hp": 60, "armor": 0, "attack": 3, "cooldown_ms": 300,
-        "range": 9000, "min_range": 0, "structure_damage_pct": 75, "speed": 5200, "radius": 500,
-        "rations": 60, "upkeep": 1, "vision": 18000
+        "mobility": "foot", "cost": 30, "train_ms": 14000, "pop": 1, "hp": 60, "armor": 0, "attack": 3,
+        "cooldown_ms": 300, "range": 9000, "min_range": 0, "structure_damage_pct": 75, "anti_air": true,
+        "speed": 5200, "radius": 500, "rations": 60, "upkeep": 1, "vision": 18000
       },
       "raider": {
-        "cost": 45, "train_ms": 14000, "pop": 1, "hp": 50, "armor": 0, "attack": 7, "cooldown_ms": 500,
-        "range": 6000, "min_range": 0, "structure_damage_pct": 175, "speed": 10000, "radius": 700,
-        "rations": 240, "upkeep": 1, "vision": 22000
+        "mobility": "vehicle", "cost": 45, "train_ms": 14000, "pop": 1, "hp": 60, "armor": 0, "attack": 7,
+        "cooldown_ms": 500, "range": 6000, "min_range": 0, "structure_damage_pct": 175, "speed": 10000,
+        "radius": 700, "rations": 240, "upkeep": 1, "vision": 22000
       },
       "heavy": {
-        "cost": 90, "train_ms": 22000, "pop": 2, "hp": 300, "armor": 5, "attack": 42, "cooldown_ms": 2100,
-        "range": 7000, "min_range": 0, "structure_damage_pct": 90, "speed": 4400, "radius": 1000,
-        "rations": 50, "upkeep": 3, "vision": 18000
+        "mobility": "vehicle", "cost": 90, "train_ms": 22000, "pop": 2, "hp": 300, "armor": 5, "attack": 42,
+        "cooldown_ms": 2100, "range": 7000, "min_range": 0, "structure_damage_pct": 90, "speed": 4400,
+        "radius": 1000, "rations": 50, "upkeep": 3, "vision": 18000
       },
       "siege": {
-        "cost": 110, "train_ms": 27000, "pop": 3, "hp": 90, "armor": 0, "attack": 56, "cooldown_ms": 3000,
-        "range": 19000, "min_range": 7000, "structure_damage_pct": 185, "speed": 3800, "radius": 950,
-        "rations": 55, "upkeep": 3, "vision": 18000
+        "mobility": "vehicle", "cost": 110, "train_ms": 27000, "pop": 3, "hp": 90, "armor": 0, "attack": 56,
+        "cooldown_ms": 3000, "range": 19000, "min_range": 7000, "structure_damage_pct": 185, "indirect": true,
+        "speed": 3800, "radius": 950, "rations": 55, "upkeep": 3, "vision": 18000
       },
       "truck": {
-        "cost": 60, "train_ms": 15000, "pop": 2, "hp": 100, "armor": 2, "speed": 6000, "radius": 800,
-        "cargo": 600, "upkeep": 1, "vision": 18000
+        "mobility": "vehicle", "cost": 60, "train_ms": 15000, "pop": 2, "hp": 100, "armor": 2, "speed": 6000,
+        "radius": 800, "cargo": 600, "upkeep": 1, "vision": 18000
       },
       "pioneer": {
-        "doctrine": "mobile", "cost": 100, "train_ms": 25000, "pop": 2, "hp": 150, "armor": 0, "speed": 6000,
-        "radius": 900, "upkeep": 2, "vision": 18000
+        "doctrine": "mobile", "mobility": "vehicle", "cost": 100, "train_ms": 25000, "pop": 2, "hp": 150,
+        "armor": 0, "speed": 6000, "radius": 900, "upkeep": 2, "vision": 18000
       },
       "scout": {
-        "cost": 40, "train_ms": 10000, "pop": 1, "hp": 40, "armor": 0, "speed": 11400, "radius": 600,
-        "rations": 150, "upkeep": 1, "vision": 30000
+        "mobility": "vehicle", "cost": 40, "train_ms": 10000, "pop": 1, "hp": 40, "armor": 0, "speed": 11400,
+        "radius": 600, "rations": 150, "upkeep": 1, "vision": 30000
       },
       "sapper": {
-        "cost": 65, "train_ms": 18000, "pop": 2, "hp": 85, "armor": 1, "speed": 4800, "radius": 480,
-        "rations": 80, "upkeep": 2, "vision": 15000
+        "mobility": "foot", "cost": 65, "train_ms": 18000, "pop": 2, "hp": 85, "armor": 1, "speed": 4800,
+        "radius": 480, "rations": 80, "upkeep": 2, "vision": 15000
+      },
+      "gunship": {
+        "mobility": "air", "cost": 130, "train_ms": 26000, "pop": 3, "hp": 120, "armor": 0, "attack": 30,
+        "cooldown_ms": 1500, "range": 8000, "min_range": 0, "structure_damage_pct": 50, "speed": 9000,
+        "radius": 850, "rations": 90, "upkeep": 4, "vision": 22000
+      },
+      "flak": {
+        "mobility": "vehicle", "cost": 80, "train_ms": 18000, "pop": 2, "hp": 120, "armor": 0, "attack": 18,
+        "cooldown_ms": 400, "range": 18000, "min_range": 0, "structure_damage_pct": 100, "anti_air": true,
+        "air_only": true, "speed": 6000, "radius": 880, "rations": 60, "upkeep": 2, "vision": 20000
       }
     },
     "capture": {"channel_ms": 6000, "range": 2000},
@@ -317,6 +363,15 @@
       "signal_cost": 6, "signal_cooldown_ms": 60000, "signal_ms": 12000, "scan_range": 30000,
       "contact_cell": 8000
     },
+    "strike": {
+      "charge_ms": 100000, "cost": 100, "flight_ms": 12000, "radius": 8000, "damage": 400,
+      "core_damage_pct": 50, "max_per_player": 3,
+      "intercept": {"hp": 180, "window_ms": 5000}
+    },
+    "facilities": {
+      "plants_per_player": 1, "radars_per_player": 1, "range": 4000, "claim_ms": 8000, "plant_income": 2,
+      "radar_vision": 36000
+    },
     "limits": {
       "decision_ms": 100, "reserve_ms": 30000, "init_ms": 2000, "exit_ms": 2000, "memory_mb": 512,
       "max_line_bytes": 262144, "max_commands": 512, "say_bytes": 256, "memo_bytes": 200, "max_marks": 8,
@@ -336,6 +391,8 @@
 | `map.terrain` | 开局已知的地形，格式见 4.7。没有列出的格子都还没探明 |
 | `map.high` | `map.terrain` 列出的格子里是高地的那些，格式见 4.7 |
 | `map.hubs` | 全部枢纽的坐标（占地中心） |
+| `map.hub_worth` | 和 `map.hubs` 一一对应的分值，百分数：100 是普通枢纽，中央枢纽更高，台地枢纽更低（规则 5.8） |
+| `map.kind` | 这张图是哪一种：`open` 是开阔图，`choke` 是隘口图（规则 2.8） |
 | `cores` | 你和队友的核心。敌方核心的位置不提供 |
 | `storms` | 磁暴时间表。每一项的 `start_ms` 是开始时刻，`end_ms` 是结束时刻（不含），开始时间落在这一段里的 tick 是磁暴 tick；列出全部 `storm.count` 次，包括排在时间上限之后、不会发生的 |
 | `vp_goal` | 胜利点门槛 |
@@ -351,13 +408,16 @@
 | `cost`、`upkeep`、`hp` | 建筑和单位 | 造价、维护费、生命值上限 |
 | `build_ms`、`train_ms` | 建筑、单位 | 施工、训练要多少毫秒 |
 | `attack`、`cooldown_ms`、`range`、`min_range` | 有武器的建筑和单位 | 攻击力、冷却时间、射程、最小射程（边缘距离） |
-| `size`、`buildable`、`terrain` | 建筑 | 占地的边长（格）；能不能用 `build` 建造；要建在什么地形上（`plain` 平地、`ore` 矿脉、`hub` 枢纽） |
-| `pop`、`armor`、`speed`、`radius`、`vision` | 单位 | 人口、护甲、速度、半径、视野 |
+| `size`、`buildable`、`terrain` | 建筑 | 占地的边长（格）；能不能用 `build` 建造；要建在什么地形上（`plain` 平地、`ore` 矿脉、`hub` 枢纽、`river` 跨过河谷，只有桥） |
+| `anti_air`、`indirect`、`pierce`、`suppresses` | 有武器的建筑和单位 | 为 `true` 时表示能打飞行单位、曲射能越过岩壁、不扣护甲、会压制徒步单位（规则 7.8 到 7.10）；没有这个键就是不能 |
+| `mobility`、`pop`、`armor`、`speed`、`radius`、`vision` | 单位 | 走法、人口、护甲、速度、半径、视野 |
 | `rations`、`structure_damage_pct` | 有武器的单位 | 口粮上限、打建筑的伤害百分比 |
 | `cargo` | 补给车 | 货量上限 |
-| `trains` | 核心、兵工厂 | 能训练的单位。单位自己带 `doctrine` 的，还要有对应的学说 |
+| `trains` | 核心、兵工厂、机场 | 能训练的单位。单位自己带 `doctrine` 的，还要有对应的学说 |
 | `charge_max`、`charge_rate` | 储能站、野战节点 | 电量上限、在网时每秒的充电量。孤岛放电不按它算，见规则 4.3 |
 | `doctrine` | 学说专属的建筑和单位 | 需要哪种学说 |
+
+两个容易漏看的上限不在建筑和单位的属性里：`combat.core_loss` 是核心一段时间里最多掉多少血（规则 7.11），`strike.max_per_player` 是每人最多造几座发射井（规则 5.10）。
 
 收到 `init` 后回复：
 
@@ -453,7 +513,7 @@
     },
     {
       "id": 829915003, "type": "raider", "owner": 2, "team": 2, "x": 79400, "y": 175600, "vx": 8120,
-      "vy": -5820, "hp": 50, "max_hp": 50, "starved": false, "channel": null
+      "vy": -5820, "hp": 60, "max_hp": 60, "starved": false, "channel": null
     }
   ],
   "cables": [],
@@ -504,7 +564,11 @@
 
 平时“上一条 `state` 之后”就是上一个决策 tick 之后的 4 个 tick。超时被跳过若干个决策 tick 之后（第 7 节），`terrain_new`、`high_new`、`events`、`inbox` 把中间漏掉的全部补上，按发生的先后排列。
 
-开启 `strategy` 后，`state.field` 提供据点坐标 `zone`、控制队 `controller`、开放倒计时 `starts_in_ms` 和剩余时间 `remaining_ms`。己方扫描中心 `scan`、诱饵中心 `decoy` 和扫描回波数组 `contacts` 使用 `{x,y}` 坐标。未生效的坐标和控制队为 `null`。雷达与维修剩余冷却为 `signal_cd_ms`、`repair_cd_ms`。
+`state.occupations` 返回可见的临时占领位置 `at`、队伍 `team` 和连续停留时间 `held_ms`。`state.wrecks` 返回可见物资的 `id`、`at`、`energy`、`rations`、`remaining_ms` 及可见的回收进度 `recovered_ms`。空数组可省略。建筑的 `upgrade` 表示升级分支，友方枢纽站的 `emergency_seconds` 表示应急剩余秒数。己方隐蔽单位带有 `concealed=true`，训练完成事件的 `paid` 记录实际花费。
+
+`state.strikes` 列出飞行中的导弹，敌我双方的都有：编号 `id`、发射的选手 `by`、落点 `x`、`y`、还有多久落地 `lands_in_ms` 和剩下的耐久 `hp`（规则 5.11）。没有导弹在飞时省略。爆炸半径是 `rules.strike.radius`，不分敌我，看到落点离自己的单位近就该走开（规则 5.10）。
+
+开启 `strategy` 后，`state.field` 的 `reward_pct` 表示据点奖励比例，`decisive=true` 表示决胜据点。`state.field` 提供据点坐标 `zone`、控制队 `controller`、开放倒计时 `starts_in_ms` 和剩余时间 `remaining_ms`。己方扫描中心 `scan`、诱饵中心 `decoy` 和扫描回波数组 `contacts` 使用 `{x,y}` 坐标。未生效的坐标和控制队为 `null`。雷达与维修剩余冷却为 `signal_cd_ms`、`repair_cd_ms`。
 
 ### 4.2 `me`
 
@@ -523,7 +587,7 @@
 
 ### 4.3 `structures`
 
-列表里有三类建筑：友方的全部建筑和工地；当前视野内的敌方建筑和工地；以前见过、现在不在视野内的敌方建筑和工地（`visible` 为 `false`，内容是最后一次看到时的样子）。
+列表里有四类建筑：友方的全部建筑和工地；当前视野内的敌方和中立建筑、工地；以前见过、现在不在视野内的敌方和中立建筑（`visible` 为 `false`，内容是最后一次看到时的样子）；所有人都看得见的中立设施和建成的发射井（规则 14.5）。中立的树木、民居、桥和设施，`owner` 与 `team` 都是 0。
 
 | 字段 | 谁的建筑有 | 含义 |
 | --- | --- | --- |
@@ -539,6 +603,9 @@
 | `progress` | 友方工地 | 施工进度 `done`/`total`（毫秒） |
 | `attack_cd`、`target` | 友方有武器的建筑 | 武器冷却还剩多少毫秒，0 表示现在就能开火；用 `attack` 指定的目标，没有时为 `null` |
 | `charge`、`max_charge` | 友方储能站和野战节点 | 电量和容量 |
+| `arming` | 建成的发射井，敌方的也有 | 充能进度 `done`/`total`（毫秒），相等时就能发射 |
+| `deck` | 桥 | 桥面盖住的格子：左上角的格子 `i`、`j` 和宽 `w`、高 `h`。车辆从这里过河 |
+| `claim` | 电厂和雷达站 | 现在归哪个选手 `holder`，哪支队伍正在占 `claimant`，已经占了多久 `held_ms`；0 表示没有（规则 5.9） |
 | `stock` | 已建成的友方补给站 | 口粮库存，上限见 `engineering.station_capacity` |
 | `timers` | 友方建筑 | 正在走的倒计时，可能有 `reboot`、`overdrive`、`overheat`、`paralysis`、`immunity`，数值是还剩多少毫秒，当前这个 tick 也算在内。没有倒计时在走时不带这个字段 |
 | `training` | 友方能训练的建筑 | 训练中的单位 `type`、进度 `done`/`total`（毫秒）和是否在等空位 `waiting`；空闲时为 `null` |
@@ -571,6 +638,7 @@
 | `attack_cd`、`stance` | 友方有武器的单位 | 武器冷却还剩多少毫秒；姿态 `auto` 或 `passive` |
 | `rations`、`max_rations` | 友方有口粮的单位 | 口粮和上限 |
 | `cargo`、`max_cargo` | 友方补给车 | 货量和上限 |
+| `flanked`、`suppressed` | 全部 | 为 `true` 时表示正被夹击（规则 7.7）、正被压制（规则 7.8）；不是时省略 |
 
 `order` 和 `queue` 里的每一项是一个对象，`op` 是指令标识，其余字段和下达这条指令时相同（不含 `ids` 和 `queue`），例如 `{"op": "move", "x": 120000, "y": 64000}`、`{"op": "attack", "target": 123456}`、`{"op": "hold"}`。巡逻的指令开始执行后多出 `from_x`、`from_y` 两个字段，是它往返的另一端。
 
@@ -598,7 +666,11 @@
 | `core_lost` | `player` | 一名选手的核心被毁，所有人都能收到 |
 | `team_eliminated` | `team` | 一支队伍被淘汰，所有人都能收到 |
 | `research_done` | `doctrine` | 你的学说研究完成 |
-| `flanked` | `id` | 你的一个单位在这段时间里被夹击过，`tick` 是最后一次 |
+| `flanked` | `id` | 本队看得见的一个单位在这段时间里被夹击过，敌我双方的都有，`tick` 是最后一次 |
+| `launched` | `id`、`by`、`x`、`y` | 选手 `by` 的发射井 `id` 朝 (x, y) 发射了导弹，所有人都能收到 |
+| `struck` | `by`、`x`、`y` | 选手 `by` 的导弹在 (x, y) 落地，所有人都能收到 |
+| `intercepted` | `id`、`by`、`x`、`y` | 飞往 (x, y) 的导弹 `id` 被选手 `by` 的防空车打了下来，所有人都能收到 |
+| `claimed` | `id`、`by`、`x`、`y` | 中立设施 `id` 被选手 `by` 占下，所有人都能收到 |
 | `damaged` | `id`、`amount` | 你的一个单位、建筑或工地在这段时间里一共受到的伤害，`tick` 是最后一次受伤的 tick |
 
 ### 4.7 地形分段
@@ -632,7 +704,7 @@
 | `tick` | 是 | 你回复的是哪个 tick 的 `state`，必须和它的 `tick` 相同 |
 | `commands` | 是 | 指令列表，可以为空，最多 512（`limits.max_commands`） 条，多出的被拒绝 |
 | `say` | 否 | 发给队友的一条队内消息，见第 6 节 |
-| `memo` | 否 | 一句给观众看的话，显示在回放里，不超过 200（`limits.memo_bytes`） 字节。对局面没有任何影响 |
+| `memo` | 否 | 一句给观众看的话，不超过 200（`limits.memo_bytes`） 字节。两人对局时写在记分牌的名字下面，只放得下十几个字，先写现在想干什么；全文在战况面板里。对局面没有任何影响 |
 | `marks` | 否 | 画在回放地图上的标记，最多 8（`limits.max_marks`） 个，每个有坐标 `x`、`y` 和可选的 `label`（不超过 32（`limits.mark_label_bytes`） 字节）。对局面没有任何影响 |
 
 本文所有的长度上限都按 UTF-8 编码后的字节数算，一个汉字通常占 3 个字节。`say`、`memo`、`marks` 里格式不对或超长的那一个字段整个被丢弃（`marks` 里有一个标记不对，或者标记个数超过上限，整个 `marks` 都丢弃），不影响指令，也不出现在 `rejected` 里。
@@ -660,6 +732,8 @@
 | `hack` | `ids`、`target`、`queue` | 让游骑走过去骇入建筑 `target` | 第 13 节 |
 | `deploy` | `id` | 把前进车 `id` 原地展开成野战节点 | 第 13 节 |
 | `radar` | `x`、`y`、`decoy` | 在地图内的指定坐标扫描，`decoy=true` 时投放诱饵 | 18.1 |
+| `upgrade` | `at`、`branch` | 选择建筑升级分支，如 `{"op":"upgrade","at":23,"branch":"reach"}` | 建筑升级 |
+| `launch` | `at`、`x`、`y` | 让充满能的发射井 `at` 朝 (x, y) 发射导弹，落点要在探明过的格子里；刚看见的大建筑，正中几格可能还没探明 | 5.10 |
 | `repair` | `at`、`target` | 使用补给车或储能站 `at` 维修 `target` | 18.1 |
 | `overdrive` | `id` | 让建筑 `id` 超载 | 第 11 节 |
 | `cable` | `a`、`b` | 在自己的建筑 `a` 和 `b` 之间铺一条暗线 | 第 12 节 |
@@ -667,7 +741,10 @@
 | `give` | `to`、`amount` | 转给队友 `to` 共 `amount` 点能量（扣你 `amount`，对方到账按规则 15.4 打折） | 15.4 |
 
 - **识别障碍物** 在 `state.structures` 中按 `type` 识别。中立树木和空屋的 `owner` 与 `team` 均为 0。只对可见目标下达指令。按 `{"op":"attack","ids":[10],"target":23}` 指定清障。
-- **野外施工** 使用 `build` 指定 `type` 为 `fort` 或 `supply_station`。系统按距离和编号选择己方待命或原地驻守的工兵。附近缺少可用工兵时返回 `no_anchor`。
+- **野外施工** 使用 `build` 指定 `type` 为 `fort`、`supply_station`、`watchtower` 或 `bridge`。系统按距离和编号选择己方待命或原地驻守的工兵。附近缺少可用工兵时返回 `no_anchor`。
+- **架桥** 桥的坐标是占地中心，占地要正好横跨河谷：正中 `rules.map.bridges.deck_width` 格宽的一条，两头各一排格子是平地，中间每一排都有河谷。放不下时返回 `bad_terrain`。进阶示例（第 10 节）里的 `bridge_sites` 会列出一段河上放得下的位置。
+- **炸桥** 对可见的桥用 `attack`。桥塌了以后它从 `structures` 里消失，车辆自己改走别处。
+- **占领设施** 让步兵 `move` 到电厂或雷达站边上停住即可，不需要专门的指令，进度看 `claim`。
 - **驻守与撤离** 使用 `{"op":"garrison","ids":[10,11],"target":23}`。途中为 `garrison`，进入后己方可读取 `{"op":"sheltered","target":23}`。驻守期间 `target` 指向民居或工事，敌方看不到驻守人数。对单位下达 `stop` 或新的非排队移动指令可离开。敌占屋拒绝进入，容量不足返回 `limit`，危房返回 `not_ready`。到达时重新检查归属、容量、耐久和口粮。
 - **修筑墙体** 使用 `{"op":"build","type":"wall","x":24000,"y":16000}` 建造一段。坐标需满足普通建造条件。墙体完工后 `built=true`、`power="none"`、`status="dark"`，仍然阻挡移动。地形中的 `wall` 指不可摧毁的岩壁。
 - **一次下令，持续执行：** 单位按指令自己寻路、避让、开火，直到指令完成（规则 6.1）。建造、训练、研究、铺暗线下单一次即可，之后自动推进。脚本不需要每个决策 tick 重复同样的指令；重复下同一个移动指令会让单位重新算路线，并扣寻路额度（规则 6.2）。
@@ -703,13 +780,13 @@
 | `feature_off` | 这局关闭了这个机制 |
 | `no_such_entity` | 编号不存在，或者那个东西你现在看不见，包括 0 和负数 |
 | `not_owner` | 那个单位或建筑不是你的（队友的也不行） |
-| `not_allowed` | 这个东西不能做这件事。例如让游骑夺取、给补给车下攻击、跟随一座建筑、拆除核心、建造不能建造的建筑（`core`、`outpost`）、在不能训练这种单位的建筑上训练、没有对应学说、攻击或夺取友方、夺取或超载墙体、骇入核心或工地、核心被毁后研究学说、转账给不是队友的人 |
+| `not_allowed` | 这个东西不能做这件事。例如让游骑夺取、给补给车下攻击、让打不着天上的武器打飞行单位、让防空车打地面目标、攻击中立设施、跟随一座建筑、拆除核心、建造不能建造的建筑（`core`、`outpost`）、在不能训练这种单位的建筑上训练、没有对应学说、攻击或夺取友方、夺取或超载墙体、骇入核心或工地、核心被毁后研究学说、转账给不是队友的人 |
 | `duplicate` | 同一个单位这个 tick 已经有不排队的指令，或者不排队的指令排在了它的排队指令后面；你这个 tick 已经下过和这块占地重叠的建造单；那两座建筑之间已经有暗线 |
-| `limit` | 超过上限。例如人口、暗线数、指令条数、排队列表的长度，或者已经选过学说 |
+| `limit` | 超过上限。例如人口、暗线数、发射井数、指令条数、排队列表的长度，或者已经选过学说 |
 | `busy` | 那座建筑正在训练或研究，或者还有一个没出厂的单位 |
-| `not_ready` | 现在还不能做。例如建筑不在工作、建筑正在超载或过热、单位断粮时下夺取或骇入、夺取的目标还有电、骇入的目标没有电或在瘫痪和免疫期、暗线的一端不在网 |
-| `out_of_range` | 距离不对。例如目标点或坐标在地图外、给建筑指定的目标不在射程内或在最小射程内、暗线太长 |
-| `bad_terrain` | 地形不对。例如占地伸出地图、占地里有没探明的格子、建筑和地形不匹配、占地里既有低地又有高地、采集站或枢纽站没有正好盖住一整块矿脉或枢纽、展开前进车的占地不全是平地 |
+| `not_ready` | 现在还不能做。例如发射井没充满、建筑不在工作、建筑正在超载或过热、单位断粮时下夺取或骇入、夺取的目标还有电、骇入的目标没有电或在瘫痪和免疫期、暗线的一端不在网 |
+| `out_of_range` | 距离不对。例如目标点或坐标在地图外、给建筑指定的目标不在射程内、在最小射程内或被山挡住、暗线太长 |
+| `bad_terrain` | 地形不对。例如占地伸出地图、占地里有没探明的格子、建筑和地形不匹配、占地里既有低地又有高地、采集站或枢纽站没有正好盖住一整块矿脉或枢纽、桥没有正好跨过河谷、导弹的落点没探明、展开前进车的占地不全是平地 |
 | `no_anchor` | 附近没有可依托的建筑或可施工的工兵（建造），或者和对方没有连在同一张电网上（转账） |
 | `no_energy` | 能量不够 |
 | `blocked` | 只用于 `build` 和 `deploy`：占地在 tick 开始时和建筑、工地或敌方单位重叠（包括看不见的潜行游骑），或者和别的选手同一 tick 的建造占地重叠 |
@@ -747,6 +824,7 @@
 - **`time` 字段：** `reserve_ms` 是剩余的备用时间，`last_ms` 是你上一次回复用掉的毫秒数，`timeouts` 是你到目前为止超时的决策 tick 数。
 - **开局：** `init` 的回复时限单独计算，不动用备用时间。超时没有回 `ready` 的脚本按每个决策 tick 都没有指令处理。
 - **内存：** 不超过 512（`limits.memory_mb`） MB，超过时进程被结束，按崩溃处理（规则 19.2）。
+- **网站上的对局更紧：** 双方脚本和引擎合用一个 CPU 和一份内存，整局的真实时间也有上限。数字见参赛包的 `runner-policy.json` 和 `AGENT_PROMPT.md` 的“交付要求”，以那里为准。
 - **消息长度：** 脚本发出的每一行不超过 262144（`limits.max_line_bytes`） 字节，超过时整条消息作废。
 - **环境：** 单核，不能访问网络，不能读写自己目录以外的文件，自己的目录只读。每局都是新进程，上一局的任何东西都带不过来。
 - **随机数：** 脚本可以使用自己的随机数。回放记录的是每个决策 tick 实际生效的指令，所以重放不受影响。
@@ -759,8 +837,8 @@
 {
   "type": "end", "reason": "vp", "tick": 16840, "time_ms": 841950, "winner_team": 2,
   "ranking": [
-    {"team": 2, "rank": 1, "vp": 1250, "net_worth": 6480, "eliminated_ms": null},
-    {"team": 1, "rank": 2, "vp": 937, "net_worth": 4150, "eliminated_ms": null}
+    {"team": 2, "rank": 1, "vp": 1375, "net_worth": 6480, "eliminated_ms": null},
+    {"team": 1, "rank": 2, "vp": 1031, "net_worth": 4150, "eliminated_ms": null}
   ],
   "seed": "9f3c6a1be07d2254", "map_generator_version": "2.0"
 }
@@ -778,18 +856,18 @@
 
 ## 9. 怎样提交和运行脚本
 
-- **单文件：** 一个 `.py` 文件（用 Python 3 运行）或一个 `.js` 文件（用 Node.js 运行）就是一个完整的参赛脚本。
+- **单文件：** 一个 `.py` 文件（用 `python3 -X utf8` 运行，标准流固定为 UTF-8）或一个 `.js` 文件（用 Node.js 运行）就是一个完整的参赛脚本。
 - **目录：** 需要多个文件或别的语言时，提交一个目录，里面放一个 `bot.json`，写明启动命令，例如 `{"command": ["python3", "main.py"]}`。引擎在这个目录下执行该命令。
 - **支持的语言和版本：** 以赛事公布的运行环境为准。只要能读标准输入、写标准输出，协议本身不限制语言。
+- **复盘：** `arena` 是引擎的命令行程序，参赛包里就是 `practice/` 下的 `arena.exe` 和 `arena-linux-x64`。`arena run` 加 `--replay 文件` 会写出回放，`arena report 文件` 读它，列出每个选手用了哪些机制、哪些一次都没用到（附规则条目），再按分钟对比双方的胜利点、余额、收入、建筑、部队和损失。加 `--json` 输出同样内容的 JSON。
 
 ## 10. 入门脚本
 
 下面是一个能完整跑通协议的最小 Python 脚本，也在资料包的 `examples/quickstart_bot.py`。它只会在核心附近的矿脉上盖采集站、朝枢纽铺中继塔、训练步兵，凑够一队后攻击移动到看得见的敌人那里，用来说明协议的用法，不代表任何推荐打法。
 
-平台另外提供两份可选的 Python 范例，用不用都可以：
+平台另外提供一份可选的 Python 范例，用不用都可以：
 
-- **起步包** `starter/supply_net_kit.py`：选址、电网连通、割点、磁暴预演、补给范围等现成函数，单个文件，只用标准库，复制到自己的脚本目录就能用。
-- **示范脚本** `examples/demo_bot.py`：用起步包写成的完整脚本，水平和陪练梯队的难度 2 相当，说明怎样把这些函数组合成一套打法。
+- **进阶示例** `examples/advanced_bot.py`：能直接参赛的单文件脚本，只用标准库。规则里的机制各用一个函数写出来：桥址、架桥和炸桥、夹击、驻守、夺取、占设施、断电的割点、磁暴预演、导弹齐射、防空、超载、武装直升机、三种防御塔、临时据点、雷达、维修和升级，每个函数都可以单独抄走。
 
 平台的陪练也可以作为独立的脚本运行（命令 `arena bot <名字>`），用来和你的脚本对打。
 
@@ -1005,9 +1083,11 @@ if __name__ == "__main__":
 - **建造的坐标没对齐：** `build` 的坐标是占地中心，必须是 1000 的倍数。
 - **把数值写死：** 数值会调整，要从 `init.rules` 里读。
 - **每个决策 tick 重复下同样的移动指令：** 单位会一直重新算路线。指令会持续执行，看 `order` 就知道它在做什么。
+- **以为一队单位会自己包抄：** 一队单位攻击同一个目标时，每个单位各走最近的路，会挤在同一侧。要包抄，就把它们分成两组，先用 `move` 走到两边，再用 `queue` 接上攻击。隔着河的目标，引擎挑路程最短的桥或浅滩；想走别处，先 `move` 到那一头。
+- **反复往车辆过不去的缺口开：** 目标点在缺口后面时，车辆会默默绕远，或者停在离目标最近的地方。能不能过按规则 6.2 自己算。
 - **把熄灭的建筑当成能用的：** 建造的依托、训练、超载都要求建筑在工作，先看 `power` 和 `status`。
 - **把这个 tick 刚下单的东西当成已经存在：** 校验按 tick 开始时的局面，这个 tick 下单的工地要到完工后才能当依托。
 - **忘了口粮：** 部队离开补给范围后口粮会掉，断粮的单位不能攻击。
-- **忽略地形：** 低地上的单位看不见高地上的东西；台地四周的岩壁挡住连线，电网要从坡道接上台地；河谷上走得慢，部队过河要找浅滩。
+- **忽略地形：** 低地上的单位看不见高地上的东西；台地四周的岩壁挡住连线，电网要从坡道接上台地；山后面的敌人看不见也打不到；河谷上步兵走得慢，车辆只能走桥和浅滩，桥断了要绕很远。
 - **往标准输出打调试信息：** 调试信息要写到标准错误，写到标准输出会被当成一条格式错误的回复。
 - **给队友的单位下指令：** 只能指挥自己的单位和建筑。

@@ -1,11 +1,11 @@
 use snw_geometry::grid::BitGrid;
 use snw_protocol::{
-    Ally, ChannelView, CoreInfo, EndMsg, EndReason, Event, Heat, HighRun, InboxMsg, InitMap, InitMsg, Me, OreView,
-    PROTOCOL_VERSION, PlayerStatus, PlayerTeam, Point, Power, Progress, StateMsg, Status, StormStatus, StructureKind,
-    StructureView, TeamStatus, TerrainRun, TimeInfo, Timers, TrainingView, UnitView,
+    Ally, ChannelView, CoreInfo, DeckView, EndMsg, EndReason, Event, Heat, HighRun, InboxMsg, InitMap, InitMsg, Me,
+    OreView, PROTOCOL_VERSION, PlayerStatus, PlayerTeam, Point, Power, Progress, StateMsg, Status, StormStatus,
+    StructureKind, StructureView, TeamStatus, TerrainRun, TimeInfo, Timers, TrainingView, UnitView,
 };
 
-use crate::mechanisms::storm;
+use crate::mechanisms::{facility, storm};
 use crate::world::{Structure, Unit, World, team_bit};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -20,7 +20,7 @@ pub struct Delivery {
 fn status(structure: &Structure) -> Status {
     if !structure.built {
         Status::Building
-    } else if structure.kind.is_fieldwork() {
+    } else if structure.kind.is_fieldwork() || structure.kind.is_facility() {
         Status::Online
     } else if structure.power == Power::Unpowered {
         Status::Dark
@@ -70,7 +70,12 @@ pub(crate) fn structure_view(world: &World, structure: &Structure, friendly: boo
         x: structure.pos.x,
         y: structure.pos.y,
         hp: structure.hp,
-        max_hp: world.structure_max_hp(structure.kind, structure.owner),
+        max_hp: world.max_hp(structure),
+        upgrade: structure.upgrade,
+        emergency_seconds: (details
+            && structure.kind == snw_protocol::StructureKind::Hubstation
+            && world.rules.tactics.is_some())
+        .then_some(structure.emergency_seconds),
         built: structure.built,
         power: structure.power,
         status: status(structure),
@@ -85,6 +90,21 @@ pub(crate) fn structure_view(world: &World, structure: &Structure, friendly: boo
         charge: storage.map(|_| structure.charge),
         max_charge: storage.map(|storage| storage.max),
         stock: (details && structure.kind == snw_protocol::StructureKind::SupplyStation).then_some(structure.stock),
+        // Why: 规则 5.10：充能进度对所有人公开。
+        arming: world
+            .rules
+            .strike
+            .filter(|_| structure.kind == StructureKind::Silo && structure.built)
+            .map(|strike| Progress { done: structure.arm_ms, total: strike.charge_ms }),
+        deck: (structure.kind == StructureKind::Bridge).then(|| world.deck(structure.footprint())).flatten().map(
+            |deck| DeckView {
+                i: deck.i0 as u32,
+                j: deck.j0 as u32,
+                w: (deck.i1 - deck.i0 + 1) as u32,
+                h: (deck.j1 - deck.j0 + 1) as u32,
+            },
+        ),
+        claim: structure.kind.is_facility().then(|| facility::view(structure)),
         timers: Some(timers(structure)).filter(|timers| details && !timers.is_empty()),
         training: (details && spec.is_trainer()).then(|| {
             structure.training.map(|training| TrainingView {
@@ -104,6 +124,9 @@ fn unit_view(world: &World, unit: &Unit, friendly: bool) -> UnitView {
     let max_cargo = spec.cargo.filter(|_| friendly);
     let per_second = (1000 / world.rules.game.tick_ms) as i32;
     UnitView {
+        concealed: friendly && unit.concealed,
+        flanked: unit.flanked,
+        suppressed: unit.suppressed_ms > 0,
         id: unit.id,
         kind: unit.kind,
         owner: unit.owner,
@@ -216,6 +239,8 @@ impl World {
                 terrain,
                 high,
                 hubs: self.hubs.iter().map(|hub| Point::new(hub.x, hub.y)).collect(),
+                hub_worth: self.rules.economy.hub_worth.map_or_else(Vec::new, |_| self.hub_worth.clone()),
+                kind: self.map.kind.clone(),
             },
             cores,
             storms: self.storms.clone(),
@@ -252,6 +277,9 @@ impl World {
             .map(|ore| OreView { x: ore.center.x, y: ore.center.y, reserve: ore.reserve })
             .collect();
         StateMsg {
+            occupations: self.occupations(Some(me.team)),
+            wrecks: self.visible_wrecks(Some(me.team)),
+            strikes: crate::mechanisms::strike::views(self),
             tick: self.tick,
             time_ms: now,
             field: crate::mechanisms::strategy::view(self, player),

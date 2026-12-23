@@ -92,8 +92,10 @@ pub fn centroid(points: impl Iterator<Item = Point>) -> Option<Point> {
     (count > 0).then(|| Point::new((sx / count) as i32, (sy / count) as i32))
 }
 
-pub fn snap(point: Point) -> Point {
-    Point::new(point.x.div_euclid(CELL) * CELL, point.y.div_euclid(CELL) * CELL)
+// 最近的格角；正好在两个格角正中间时取靠近 home 的那个。
+pub fn snap(point: Point, home: Point) -> Point {
+    let nearest = |v: i32, home: i32| (v + CELL / 2 - i32::from(home < v)).div_euclid(CELL) * CELL;
+    Point::new(nearest(point.x, home.x), nearest(point.y, home.y))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,4 +1,5 @@
 pub mod frame;
+pub mod highlights;
 pub mod layout;
 pub mod network;
 pub mod scene;

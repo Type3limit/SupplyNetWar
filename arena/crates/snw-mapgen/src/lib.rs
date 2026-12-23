@@ -2,6 +2,7 @@
 
 mod draft;
 pub mod fairness;
+mod landform;
 mod lattice;
 mod links;
 mod plateau;
@@ -11,15 +12,19 @@ use std::fmt;
 
 use snw_geometry::grid::{CELL, Grid, Point};
 use snw_protocol::rng::{Rng, Stream};
-use snw_protocol::{Rules, Terrain};
+use snw_protocol::{Rules, StructureKind, Terrain};
 
 use crate::draft::Draft;
 pub use crate::lattice::Lattice;
 pub use crate::plateau::Plateau;
 
 pub const GENERATOR_VERSION: &str = "2.2";
+// Why: 回放只存种子和规则，旧规则的图必须原样生成；自然地形是另一套画法，由 `map.natural_terrain` 打开。
+pub const NATURAL_VERSION: &str = "3.0";
 
 const MAX_ATTEMPTS: u64 = 4000;
+// Why: 《引擎实现说明》第 5 节第 2 步：山多的图容易被后面的检查刷掉；同一种风格连试几次再换，各种风格出现的机会才接近抽签时的。
+const STYLE_TRIES: u64 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ore {
@@ -36,11 +41,34 @@ pub struct MapStyle {
 }
 
 impl MapStyle {
+    fn draw(rules: &Rules, rng: &mut Rng) -> MapStyle {
+        let map = &rules.map;
+        let mut style = MapStyle {
+            wall_pct: rng.range(map.wall_pct_min, map.wall_pct_max),
+            rivers: rng.range(map.river_count_min, map.river_count_max),
+            hub_spread_pct: rng.range(map.hub_spread_pct_min, map.hub_spread_pct_max),
+            rich: rng.chance_pct(50),
+        };
+        // Why: 岩壁和河谷往范围的同一头挤，不出不上不下的图；山少河少和山多河多的图该用的打法才拉得开。
+        if map.natural_terrain {
+            let open = style.is_open(rules);
+            let apart = |drawn: u32, low: u32, high: u32| {
+                if open { low + (drawn - low) / 2 } else { high - (high - drawn) / 2 }
+            };
+            style.wall_pct = apart(style.wall_pct, map.wall_pct_min, map.wall_pct_max);
+            style.rivers = apart(style.rivers, map.river_count_min, map.river_count_max);
+        }
+        style
+    }
+
+    pub fn is_open(&self, rules: &Rules) -> bool {
+        self.wall_pct * 2 < rules.map.wall_pct_min + rules.map.wall_pct_max
+    }
+
     pub fn label(&self, rules: &Rules) -> String {
         let map = &rules.map;
-        let open = self.wall_pct * 2 < map.wall_pct_min + map.wall_pct_max;
         let central = self.hub_spread_pct * 2 < map.hub_spread_pct_min + map.hub_spread_pct_max;
-        let openness = if open { "open" } else { "choke" };
+        let openness = if self.is_open(rules) { "open" } else { "choke" };
         let ores = if self.rich { "rich" } else { "poor" };
         let hubs = if central { "central" } else { "spread" };
         format!("{openness}-{ores}-{hubs}")
@@ -60,6 +88,8 @@ pub struct GeneratedMap {
     // Why: 地形规则只认岩壁、河谷和高度；坡道格和浅滩格只供播放器把上台地、过河的路画出来，从格子上推断会把河道交汇处和斜向河岸误认成浅滩。
     pub ramp_cells: Vec<usize>,
     pub ford_cells: Vec<usize>,
+    pub bridges: Vec<Point>,
+    pub facilities: Vec<(StructureKind, Point)>,
     pub style: MapStyle,
     pub retries: u32,
 }
@@ -118,6 +148,7 @@ pub enum Rejection {
     Hubs,
     Plateaus,
     OuterOres,
+    Facilities,
     Guarantees,
     Fairness(fairness::Metric),
 }
@@ -129,8 +160,7 @@ pub fn rejections(rules: &Rules, seed: u64, team_sizes: &[u32], attempts: u64) -
     };
     let mut counts: Vec<(Rejection, u32)> = Vec::new();
     for attempt in 0..attempts {
-        let mut rng = Rng::derive(seed, Stream::Map, attempt);
-        if let Err(rejection) = attempt_map(rules, Grid::new(side as i32), team_sizes, &mut rng) {
+        if let Err(rejection) = attempt_map(rules, Grid::new(side as i32), team_sizes, seed, attempt) {
             match counts.iter_mut().find(|(seen, _)| *seen == rejection) {
                 Some((_, count)) => *count += 1,
                 None => counts.push((rejection, 1)),
@@ -148,8 +178,7 @@ pub fn generate(rules: &Rules, seed: u64, team_sizes: &[u32]) -> Result<Generate
     let players: u32 = team_sizes.iter().sum();
     let side = rules.side_for(players).ok_or(MapError::PlayerCount(players))?;
     for attempt in 0..MAX_ATTEMPTS {
-        let mut rng = Rng::derive(seed, Stream::Map, attempt);
-        if let Ok(mut map) = attempt_map(rules, Grid::new(side as i32), team_sizes, &mut rng) {
+        if let Ok(mut map) = attempt_map(rules, Grid::new(side as i32), team_sizes, seed, attempt) {
             map.retries = attempt as u32;
             return Ok(map);
         }
@@ -168,18 +197,26 @@ fn to_point(lattice: Lattice) -> Point {
     Point::new(lattice.0 * CELL, lattice.1 * CELL)
 }
 
-fn attempt_map(rules: &Rules, grid: Grid, team_sizes: &[u32], rng: &mut Rng) -> Result<GeneratedMap, Rejection> {
-    let map_rules = &rules.map;
-    let style = MapStyle {
-        wall_pct: rng.range(map_rules.wall_pct_min, map_rules.wall_pct_max),
-        rivers: rng.range(map_rules.river_count_min, map_rules.river_count_max),
-        hub_spread_pct: rng.range(map_rules.hub_spread_pct_min, map_rules.hub_spread_pct_max),
-        rich: rng.chance_pct(50),
-    };
+fn attempt_map(
+    rules: &Rules,
+    grid: Grid,
+    team_sizes: &[u32],
+    seed: u64,
+    attempt: u64,
+) -> Result<GeneratedMap, Rejection> {
+    let rng = &mut Rng::derive(seed, Stream::Map, attempt);
+    let mut style = MapStyle::draw(rules, rng);
+    if rules.map.natural_terrain {
+        style = MapStyle::draw(rules, &mut Rng::derive(seed, Stream::Map, attempt - attempt % STYLE_TRIES));
+    }
     let spawn_groups = spawns::place(rules, grid, team_sizes, rng).ok_or(Rejection::Spawns)?;
-    let mut draft = Draft::new(rules, grid, spawn_groups.iter().flatten().copied().collect());
-    draft.draw_walls(rng, style.wall_pct);
-    draft.draw_rivers(rng, style.rivers);
+    let mut draft = Draft::new(rules, grid, &spawn_groups);
+    if rules.map.natural_terrain {
+        draft.shape_land(rng, &style, &spawn_groups).ok_or(Rejection::Enclosed)?;
+    } else {
+        draft.draw_walls(rng, style.wall_pct);
+        draft.draw_rivers(rng, style.rivers);
+    }
     draft.fill_unreachable().ok_or(Rejection::Enclosed)?;
     draft.build_passability();
     fairness::check_homes(&draft, &spawn_groups).map_err(Rejection::Fairness)?;
@@ -189,6 +226,7 @@ fn attempt_map(rules: &Rules, grid: Grid, team_sizes: &[u32], rng: &mut Rng) -> 
     draft.place_high_hubs(rng, style.hub_spread_pct).ok_or(Rejection::Plateaus)?;
     draft.place_low_hubs(rng, style.hub_spread_pct).ok_or(Rejection::Hubs)?;
     draft.place_outer_ores(rng, style.rich).ok_or(Rejection::OuterOres)?;
+    draft.place_facilities(rng).ok_or(Rejection::Facilities)?;
     draft.verify_guarantees().ok_or(Rejection::Guarantees)?;
     fairness::check_resources(&draft, &spawn_groups).map_err(Rejection::Fairness)?;
     let mut ores: Vec<Ore> =
@@ -200,6 +238,8 @@ fn attempt_map(rules: &Rules, grid: Grid, team_sizes: &[u32], rng: &mut Rng) -> 
         spawn_groups.iter().map(|members| members.iter().map(|core| to_point(*core)).collect()).collect();
     let ramp_cells = plain_cells(&draft.terrain, &draft.ramp_cells);
     let ford_cells = plain_cells(&draft.terrain, &draft.ford_cells);
+    let bridges = draft.bridges.iter().map(|bridge| to_point(*bridge)).collect();
+    let facilities = draft.facilities.iter().map(|(kind, at)| (*kind, to_point(*at))).collect();
     Ok(GeneratedMap {
         side: grid.side as u32,
         terrain: draft.terrain,
@@ -208,6 +248,8 @@ fn attempt_map(rules: &Rules, grid: Grid, team_sizes: &[u32], rng: &mut Rng) -> 
         fords: draft.fords,
         ramp_cells,
         ford_cells,
+        bridges,
+        facilities,
         ores,
         hubs,
         spawn_groups,

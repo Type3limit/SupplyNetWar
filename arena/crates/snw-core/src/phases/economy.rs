@@ -19,6 +19,12 @@ fn collect_income(world: &mut World) {
     let yield_per_second = world.rules.economy.extractor_income;
     let hub_vp = world.rules.economy.hub_vp;
     for structure in &world.structures {
+        if let Some(rules) = world.rules.facilities
+            && structure.kind == StructureKind::PowerPlant
+            && structure.holder != 0
+        {
+            income[structure.holder as usize - 1] += rules.plant_income;
+        }
         if structure.power != Power::Grid || !World::is_working(structure) {
             continue;
         }
@@ -31,7 +37,20 @@ fn collect_income(world: &mut World) {
                     income[structure.owner as usize - 1] += mined;
                 }
             }
-            StructureKind::Hubstation => world.teams[structure.team as usize - 1].vp += hub_vp * pct / 100,
+            StructureKind::Hubstation => {
+                let pct = pct * world.hub_pct(structure.pos) / 100;
+                let team = &mut world.teams[structure.team as usize - 1];
+                if let Some(t) = world.rules.tactics {
+                    let rate = if structure.upgrade == Some(snw_protocol::Upgrade::Yield) {
+                        pct * t.yield_pct / 100
+                    } else {
+                        pct
+                    };
+                    team.credit(hub_vp, rate);
+                } else {
+                    team.vp += hub_vp * pct / 100;
+                }
+            }
             _ => {}
         }
     }

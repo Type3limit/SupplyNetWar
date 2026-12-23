@@ -3,8 +3,10 @@ use snw_geometry::grid::{CELL, Grid, Point};
 use snw_geometry::slide::touches_blocked;
 use snw_protocol::{Rules, Stance, StormSpan, StructureKind, Terrain, UnitKind};
 
-use crate::setup::{Layout, SetupError, block_height, check_features, check_teams, new_player, new_team, seed_text};
-use crate::world::{MAX_ENTITY_ID, MapInfo, Ore, Player, World, footprint};
+use crate::setup::{
+    Layout, SetupError, block_height, check_features, check_teams, hub_worth, new_player, new_team, seed_text,
+};
+use crate::world::{MAX_ENTITY_ID, MapInfo, Ore, Player, World, footprint, mover};
 
 pub const SCENARIO_LABEL: &str = "scenario";
 const HIGH_PLAIN: char = '^';
@@ -171,10 +173,10 @@ fn team_lists(rules: &Rules, players: &[ScenarioPlayer]) -> Result<Vec<Vec<usize
 }
 
 // Why: a scenario without hubs would otherwise get a goal of 0 and end on its first tick.
-fn default_vp_goal(rules: &Rules, hubs: u32, teams: u32) -> u32 {
-    match hubs {
+fn default_vp_goal(rules: &Rules, hub_pct: u32, teams: u32) -> u32 {
+    match hub_pct {
         0 => u32::MAX,
-        _ => rules.vp_goal(hubs, teams).unwrap_or(u32::MAX),
+        _ => rules.vp_goal(hub_pct, teams).unwrap_or(u32::MAX),
     }
 }
 
@@ -234,11 +236,13 @@ impl World {
             })
             .collect();
         let team_records = (1..=teams.len() as u32).map(|team| new_team(team, &players, grid)).collect();
+        let hub_worth = hub_worth(&rules, grid, &rows.high, &hubs);
         let layout = Layout {
             seed: scenario.seed,
             map: MapInfo {
                 label: SCENARIO_LABEL.into(),
                 retries: 0,
+                kind: None,
                 generator_version: SCENARIO_LABEL,
                 ramp_cells: Vec::new(),
                 ford_cells: Vec::new(),
@@ -247,11 +251,14 @@ impl World {
             terrain: rows.terrain,
             high: rows.high,
             ores,
-            vp_goal: scenario.vp_goal.unwrap_or_else(|| default_vp_goal(&rules, hubs.len() as u32, teams.len() as u32)),
+            vp_goal: scenario
+                .vp_goal
+                .unwrap_or_else(|| default_vp_goal(&rules, hub_worth.iter().sum(), teams.len() as u32)),
             max_time_ms: scenario
                 .max_time_ms
                 .unwrap_or_else(|| rules.max_time_ms_for(players.len() as u32).unwrap_or(u32::MAX)),
             hubs,
+            hub_worth,
         };
         let mut world = World::assemble(rules, layout, players, team_records);
         if let Some(storms) = &scenario.storms {
@@ -281,7 +288,7 @@ impl World {
     }
 
     fn place_scenario_structure(&mut self, entry: &ScenarioStructure) -> Result<(), SetupError> {
-        if entry.kind.is_landmark() {
+        if entry.kind.is_landmark() && (entry.built || !entry.kind.is_fieldwork()) {
             if entry.owner != 0 || !entry.built || self.rules.structures[entry.kind].size == 0 {
                 return Err(invalid("地图障碍物必须为中立成品".into()));
             }
@@ -294,13 +301,14 @@ impl World {
         let grid = self.grid;
         let aligned = center.x % CELL == 0 && center.y % CELL == 0;
         let inside = aligned && grid.contains(rect.i0, rect.j0) && grid.contains(rect.i1, rect.j1);
+        let on_ground = |(i, j)| self.terrain[grid.index(i, j)] == spec.terrain && !self.pass.is_blocked(i, j);
         let fits = inside
-            && rect.cells().all(|(i, j)| self.terrain[grid.index(i, j)] == spec.terrain && !self.pass.is_blocked(i, j))
             && self.footprint_height(rect).is_some()
             && match spec.terrain {
-                Terrain::Ore => self.ores.iter().any(|ore| ore.center == center),
-                Terrain::Hub => self.hubs.contains(&center),
-                _ => true,
+                Terrain::River => self.deck(rect).is_some(),
+                Terrain::Ore => rect.cells().all(on_ground) && self.ores.iter().any(|ore| ore.center == center),
+                Terrain::Hub => rect.cells().all(on_ground) && self.hubs.contains(&center),
+                _ => rect.cells().all(on_ground),
             };
         if !fits {
             return Err(invalid(format!("{} 放不到 ({}, {})", entry.kind.name(), entry.x, entry.y)));
@@ -338,7 +346,7 @@ impl World {
         let radius = spec.radius as i32;
         let extent = self.grid.extent();
         let inside = (radius..=extent - radius).contains(&center.x) && (radius..=extent - radius).contains(&center.y);
-        if !inside || touches_blocked(&self.pass, center, radius) {
+        if !inside || touches_blocked(&self.pass, self.pass.class_of(mover(spec)), center) {
             return Err(invalid(format!("{} 放不到 ({}, {})", entry.kind.name(), entry.x, entry.y)));
         }
         let max_rations = self.max_rations(entry.kind, entry.owner).unwrap_or(0);

@@ -11,7 +11,11 @@ pub fn capturable(structure: &Structure, team: u32) -> bool {
         && !structure.kind.is_landmark()
         && !matches!(
             structure.kind,
-            StructureKind::Core | StructureKind::Wall | StructureKind::Fort | StructureKind::SupplyStation
+            StructureKind::Core
+                | StructureKind::Wall
+                | StructureKind::Fort
+                | StructureKind::SupplyStation
+                | StructureKind::Watchtower
         )
         && structure.team != team
         && structure.power == Power::Unpowered
@@ -119,12 +123,14 @@ fn complete(world: &mut World, target: u32, units: &[usize]) {
 // Why: 规则 9.4：易主后保留位置、编号、生命值（不超过新上限）、电量和超载过热计时，清除训练、指定目标和武器冷却；从当 tick 的第 6 步起按新主人的电网重算供电。
 fn transfer(world: &mut World, index: usize, owner: u32) {
     let team = world.player(owner).team;
-    let max_hp = world.structure_max_hp(world.structures[index].kind, owner);
+    let max_hp = world.structure_max_hp(world.structures[index].kind, owner) + world.bonus_hp(&world.structures[index]);
     let tick = world.tick;
     let structure = &mut world.structures[index];
     let from = structure.owner;
     let witnesses = structure.seen_by | team_bit(structure.team) | team_bit(team);
     structure.owner = owner;
+    structure.emergency_seconds = 0;
+    structure.arm_ms = 0;
     structure.team = team;
     structure.hp = structure.hp.min(max_hp);
     structure.training = None;

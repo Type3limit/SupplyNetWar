@@ -95,21 +95,41 @@ fn open_browser(url: &str) -> io::Result<()> {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ())
 }
 
+// Why: 打开播放器要取一百多个文件。每个文件都新建一条连接时，Windows 偶尔会拒绝其中一条，缺了模块的 3D 画面就退回 2D，
+// 所以应答完不关连接，接着等下一个请求，直到对方关闭或超时。
 fn serve(site: &Site, stream: &TcpStream) -> io::Result<()> {
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
-    let mut reader = BufReader::new(stream).take(MAX_HEAD_BYTES);
+    // Why: 头部和正文分两次写，不关 Nagle 算法时正文要等对方确认头部才发出。
+    stream.set_nodelay(true)?;
+    let mut reader = BufReader::new(stream);
+    while answer(site, &mut reader, stream)? {}
+    Ok(())
+}
+
+// 应答一个请求，返回这条连接还能不能接着用。
+fn answer(site: &Site, reader: &mut BufReader<&TcpStream>, mut writer: &TcpStream) -> io::Result<bool> {
+    let mut reader = reader.take(MAX_HEAD_BYTES);
     let mut request_line = String::new();
-    reader.read_line(&mut request_line)?;
+    if reader.read_line(&mut request_line)? == 0 {
+        return Ok(false);
+    }
     let mut host = String::new();
+    let mut keep = request_line.trim_end().ends_with("HTTP/1.1");
     loop {
         let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
+        if reader.read_line(&mut line)? == 0 {
+            keep = false;
             break;
         }
-        if let Some((name, value)) = line.split_once(':')
-            && name.eq_ignore_ascii_case("host")
-        {
-            value.trim().clone_into(&mut host);
+        if line.trim().is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("host") {
+                value.trim().clone_into(&mut host);
+            } else if name.eq_ignore_ascii_case("connection") && value.trim().eq_ignore_ascii_case("close") {
+                keep = false;
+            }
         }
     }
     let mut parts = request_line.split_whitespace();
@@ -119,22 +139,25 @@ fn serve(site: &Site, stream: &TcpStream) -> io::Result<()> {
     let reply = if !site.hosts.contains(&host) {
         Reply::error("403 Forbidden")
     } else if method != "GET" && method != "HEAD" {
+        // Why: 这类请求带着没读的正文，不能接着当下一个请求解析。
+        keep = false;
         Reply::error("405 Method Not Allowed")
     } else {
         route(site, target)
     };
     let head = format!(
-        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: {}\r\n\r\n",
         reply.status,
         reply.content_type,
-        reply.body.len()
+        reply.body.len(),
+        if keep { "keep-alive" } else { "close" }
     );
-    let mut writer = stream;
     writer.write_all(head.as_bytes())?;
     if method != "HEAD" {
         writer.write_all(&reply.body)?;
     }
-    writer.flush()
+    writer.flush()?;
+    Ok(keep)
 }
 
 fn route(site: &Site, target: &str) -> Reply {

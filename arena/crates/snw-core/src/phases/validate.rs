@@ -3,9 +3,10 @@ use std::collections::BTreeMap;
 use snw_geometry::body::{Body, edge_within, overlaps};
 use snw_geometry::grid::Point;
 use snw_geometry::passability::CellRect;
-use snw_protocol::{Command, Op, Power, Reason, Rejection, Stance, StructureKind, Terrain, UnitKind};
+use snw_protocol::{Command, Op, Power, Reason, Rejection, Stance, StructureKind, Terrain, UnitKind, Weapon};
 
 use crate::mechanisms::{capture, engineering, overdrive};
+use crate::phases::combat::sight_needed;
 use crate::tick::{Slot, Submission};
 use crate::world::{Accepted, Directive, MAX_ENTITY_ID, Order, Structure, Unit, World, footprint};
 
@@ -33,7 +34,18 @@ impl Entity<'_> {
     fn high(self, world: &World) -> bool {
         match self {
             Entity::Structure(structure) => structure.high,
-            Entity::Unit(unit) => world.is_unit_high(unit),
+            Entity::Unit(unit) => world.is_unit_raised(unit),
+        }
+    }
+
+    fn flies(self, world: &World) -> bool {
+        matches!(self, Entity::Unit(unit) if world.flies(unit.kind))
+    }
+
+    fn weapon(self, world: &World) -> Option<Weapon> {
+        match self {
+            Entity::Structure(structure) => world.rules.structures[structure.kind].weapon(),
+            Entity::Unit(unit) => world.rules.units[unit.kind].weapon(),
         }
     }
 
@@ -56,10 +68,12 @@ struct Ledger {
     energy: u32,
     pop: u32,
     busy: Vec<u32>,
-    builds: Vec<CellRect>,
+    builds: Vec<(StructureKind, CellRect)>,
     builders: Vec<u32>,
     scrapped: Vec<u32>,
+    upgraded: Vec<u32>,
     overdriven: Vec<u32>,
+    launched: Vec<u32>,
     radar: bool,
     repair: bool,
     slots: BTreeMap<u32, Slots>,
@@ -138,7 +152,9 @@ fn validate_player(
         builds: Vec::new(),
         builders: Vec::new(),
         scrapped: Vec::new(),
+        upgraded: Vec::new(),
         overdriven: Vec::new(),
+        launched: Vec::new(),
         radar: false,
         repair: false,
         slots: BTreeMap::new(),
@@ -180,11 +196,15 @@ fn book(world: &World, player: u32, ledger: &mut Ledger, directive: &Directive) 
             {
                 ledger.builders.push(id);
             }
-            ledger.builds.push(footprint(*center, world.rules.structures[*kind].half_extent()));
+            ledger.builds.push((*kind, footprint(*center, world.rules.structures[*kind].half_extent())));
         }
         Directive::Scrap { id } => ledger.scrapped.push(*id),
-        Directive::Train { at, kind } => {
-            ledger.energy -= world.rules.units[*kind].cost;
+        Directive::Upgrade { at, cost, .. } => {
+            ledger.upgraded.push(*at);
+            ledger.energy -= cost;
+        }
+        Directive::Train { at, kind, cost } => {
+            ledger.energy -= cost;
             ledger.pop += world.rules.units[*kind].pop;
             ledger.busy.push(*at);
         }
@@ -215,6 +235,10 @@ fn book(world: &World, player: u32, ledger: &mut Ledger, directive: &Directive) 
         }
         Directive::Give { amount, .. } => ledger.energy -= amount,
         Directive::Overdrive { id } => ledger.overdriven.push(*id),
+        Directive::Launch { at, cost, .. } => {
+            ledger.energy -= cost;
+            ledger.launched.push(*at);
+        }
     }
 }
 
@@ -242,7 +266,9 @@ fn check(context: &Context, ledger: &Ledger, command: &Command) -> Result<Direct
         Command::Capture { ids, target, queue } => check_capture(context, ledger, ids, *target, *queue),
         Command::Overdrive { id } => check_overdrive(context, ledger, *id),
         Command::Radar { x, y, decoy } => check_radar(context, ledger, *x, *y, *decoy),
+        Command::Upgrade { at, branch } => check_upgrade(context, ledger, *at, *branch),
         Command::Repair { at, target } => check_repair(context, ledger, *at, *target),
+        Command::Launch { at, x, y } => check_launch(context, ledger, *at, *x, *y),
         // Why: World::new refuses rules that switch these mechanisms on, so in a running match they are always off.
         Command::Hack { .. } | Command::Deploy { .. } | Command::Cable { .. } | Command::Research { .. } => {
             Err(Reason::FeatureOff)
@@ -295,8 +321,7 @@ fn check_garrison(
         return Err(Reason::FeatureOff);
     }
     let Some(Entity::Structure(house)) = visible_entity(context, target) else { return Err(Reason::NoSuchEntity) };
-    if crate::mechanisms::garrison::capacity(world, house.kind) == 0 || (house.team != 0 && house.team != context.team)
-    {
+    if crate::mechanisms::garrison::capacity(world, house) == 0 || (house.team != 0 && house.team != context.team) {
         return Err(Reason::NotAllowed);
     }
     if !crate::mechanisms::garrison::habitable(world, house) {
@@ -312,7 +337,7 @@ fn check_garrison(
         _ => verdict.note(Reason::NotAllowed),
     });
     let inside = world.units.iter().filter(|u| u.order == Some(Order::Sheltered { target: house.id })).count();
-    if inside + group.units.len() > crate::mechanisms::garrison::capacity(world, house.kind) {
+    if inside + group.units.len() > crate::mechanisms::garrison::capacity(world, house) {
         verdict.note(Reason::Limit)
     }
     verdict.finish(|| Directive::Command {
@@ -349,7 +374,11 @@ fn check_capture(
                 || structure.kind.is_landmark()
                 || matches!(
                     structure.kind,
-                    StructureKind::Core | StructureKind::Wall | StructureKind::Fort | StructureKind::SupplyStation
+                    StructureKind::Core
+                        | StructureKind::Wall
+                        | StructureKind::Fort
+                        | StructureKind::SupplyStation
+                        | StructureKind::Watchtower
                 )
                 || !structure.built
             {
@@ -423,7 +452,7 @@ fn check_repair(context: &Context, ledger: &Ledger, at: i64, target: i64) -> Res
     };
     let damaged = match recipient {
         Entity::Unit(u) => u.hp < world.rules.units[u.kind].hp,
-        Entity::Structure(s) => !s.kind.is_landmark() && s.built && s.hp < world.structure_max_hp(s.kind, s.owner),
+        Entity::Structure(s) => !s.kind.is_landmark() && s.built && s.hp < world.max_hp(s),
     };
     if !stocked || !damaged || player.brownout || player.repair_ready_ms > world.time_ms() {
         return Err(Reason::NotReady);
@@ -435,6 +464,42 @@ fn check_repair(context: &Context, ledger: &Ledger, at: i64, target: i64) -> Res
         return Err(Reason::NoEnergy);
     }
     Ok(Directive::Repair { at: at as u32, target: target as u32, cost: rules.repair_cost })
+}
+
+// Why: 规则 5.10：充满能、在主电网里工作的发射井才能发射，落点要在己方探明过的地面上。
+fn check_launch(context: &Context, ledger: &Ledger, at: i64, x: i64, y: i64) -> Result<Directive, Reason> {
+    let world = context.world;
+    let rules = world.rules.strike.ok_or(Reason::FeatureOff)?;
+    let entity = visible_entity(context, at).ok_or(Reason::NoSuchEntity)?;
+    if entity.owner() != context.player {
+        return Err(Reason::NotOwner);
+    }
+    let Entity::Structure(silo) = entity else { return Err(Reason::NotAllowed) };
+    if silo.kind != StructureKind::Silo {
+        return Err(Reason::NotAllowed);
+    }
+    if ledger.launched.contains(&silo.id) || ledger.scrapped.contains(&silo.id) {
+        return Err(Reason::Duplicate);
+    }
+    if context.over_limit {
+        return Err(Reason::Limit);
+    }
+    if !World::is_working(silo)
+        || silo.power != Power::Grid
+        || silo.arm_ms < rules.charge_ms
+        || world.player(context.player).brownout
+    {
+        return Err(Reason::NotReady);
+    }
+    let to = map_point(world, x, y).ok_or(Reason::OutOfRange)?;
+    let (i, j) = to.cell();
+    if !world.grid.contains(i, j) || !world.explored(context.team, world.grid.index(i, j)) {
+        return Err(Reason::BadTerrain);
+    }
+    if ledger.energy < rules.cost {
+        return Err(Reason::NoEnergy);
+    }
+    Ok(Directive::Launch { at: silo.id, to, cost: rules.cost })
 }
 
 fn check_overdrive(context: &Context, ledger: &Ledger, id: i64) -> Result<Directive, Reason> {
@@ -534,10 +599,7 @@ fn units_only(entity: Entity, verdict: &mut Verdict) {
 }
 
 fn armed(world: &World, entity: Entity) -> bool {
-    match entity {
-        Entity::Unit(unit) => world.rules.units[unit.kind].weapon().is_some(),
-        Entity::Structure(structure) => world.rules.structures[structure.kind].weapon().is_some(),
-    }
+    entity.weapon(world).is_some()
 }
 
 fn check_point_order(
@@ -576,6 +638,7 @@ fn check_attack(
     match victim {
         None => verdict.note(Reason::NoSuchEntity),
         Some(victim) if victim.team() == context.team => verdict.note(Reason::NotAllowed),
+        Some(Entity::Structure(s)) if s.kind.is_facility() => verdict.note(Reason::NotAllowed),
         Some(_) => {}
     }
     let mut group = Group::default();
@@ -588,7 +651,9 @@ fn check_attack(
             verdict.note(Reason::NotOwner);
             continue;
         }
-        if !armed(world, entity) {
+        // Why: 规则 7.10：打不着空中的武器不能指定空中单位为目标，只打空中的不能指定地面目标。
+        let airborne = victim.is_some_and(|victim| victim.flies(world));
+        if entity.weapon(world).is_none_or(|weapon| victim.is_some() && !weapon.hits(airborne)) {
             verdict.note(Reason::NotAllowed);
         }
         note_slot(context, ledger, entity, queued && matches!(entity, Entity::Unit(_)), &mut verdict);
@@ -598,11 +663,12 @@ fn check_attack(
                 if !World::is_working(structure) {
                     verdict.note(Reason::NotReady);
                 }
-                let weapon = world.rules.structures[structure.kind].weapon();
-                if let (Some(weapon), Some(victim)) = (weapon, victim) {
+                if let (Some(weapon), Some(victim)) = (entity.weapon(world), victim) {
                     let range = weapon.range + world.range_bonus(structure.high, victim.high(world));
+                    let (from, to) = (structure.pos.cell(), victim.body().center.cell());
                     let reachable = edge_within(structure.body(), victim.body(), range)
-                        && (weapon.min_range == 0 || !edge_within(structure.body(), victim.body(), weapon.min_range));
+                        && (weapon.min_range == 0 || !edge_within(structure.body(), victim.body(), weapon.min_range))
+                        && sight_needed(world, weapon, airborne).is_none_or(|lines| lines.clear(from, to));
                     if !reachable {
                         verdict.note(Reason::OutOfRange);
                     }
@@ -685,14 +751,13 @@ fn check_stance(context: &Context, ledger: &Ledger, ids: &[i64], mode: Stance) -
 }
 
 fn has_anchor(world: &World, player: u32, center: Point) -> bool {
-    let reach = world.rules.network.build_range;
-    let reach2 = i64::from(reach) * i64::from(reach);
+    let reach = world.max_build_range();
     let mut found = Vec::new();
     world.structures_near(center, reach as i32, &mut found);
     found.iter().any(|index| {
         let structure = &world.structures[*index as usize];
         structure.owner == player
-            && structure.pos.d2(center) <= reach2
+            && structure.pos.d2(center) <= i64::from(world.build_range(structure)).pow(2)
             && World::is_working(structure)
             && (structure.power == Power::Grid || structure.kind == StructureKind::Outpost)
     })
@@ -706,19 +771,24 @@ fn terrain_fits(context: &Context, kind: StructureKind, center: Point, rect: Cel
     if !inside {
         return false;
     }
+    // Why: 规则 5.5：桥要跨过河谷，占地里河谷和岸都有，只是不能压住晶矿和枢纽。
+    let bridge = spec.terrain == Terrain::River;
     let cells_fit = rect.cells().all(|(i, j)| {
         let cell = grid.index(i, j);
-        world.explored(context.team, cell) && world.terrain[cell] == spec.terrain
+        let terrain = world.terrain[cell];
+        let fits = if bridge { !matches!(terrain, Terrain::Ore | Terrain::Hub) } else { terrain == spec.terrain };
+        world.explored(context.team, cell) && fits
     }) && world.footprint_height(rect).is_some();
     let block_fits = match spec.terrain {
         Terrain::Ore => world.ores.iter().any(|ore| ore.center == center),
         Terrain::Hub => world.hubs.contains(&center),
+        Terrain::River => world.deck(rect).is_some(),
         _ => true,
     };
     cells_fit && block_fits
 }
 
-fn site_blocked(context: &Context, center: Point, half: i32) -> bool {
+fn site_blocked(context: &Context, kind: StructureKind, center: Point, half: i32) -> bool {
     let world = context.world;
     let site = Body::square(center, half);
     let mut found = Vec::new();
@@ -726,15 +796,26 @@ fn site_blocked(context: &Context, center: Point, half: i32) -> bool {
     if found.iter().any(|index| overlaps(site, world.structures[*index as usize].body())) {
         return true;
     }
+    if kind == StructureKind::Bridge {
+        return false;
+    }
     world.units_near(center, half + world.largest_radius, &mut found);
     found.iter().any(|index| {
         let unit = &world.units[*index as usize];
-        unit.team != context.team && overlaps(site, unit.body())
+        unit.team != context.team && !world.flies(unit.kind) && overlaps(site, unit.body())
     })
 }
 
 fn rects_overlap(a: CellRect, b: CellRect) -> bool {
     a.i0 <= b.i1 && b.i0 <= a.i1 && a.j0 <= b.j1 && b.j0 <= a.j1
+}
+
+// 规则 5.10：名下的发射井到了上限就不能再造，工地和同一拍里先下的单都算。
+fn silos_full(context: &Context, ledger: &Ledger) -> bool {
+    let Some(most) = context.world.rules.strike.and_then(|rules| rules.max_per_player) else { return false };
+    let mine = |s: &&Structure| s.owner == context.player && s.kind == StructureKind::Silo;
+    let ordered = ledger.builds.iter().filter(|(kind, _)| *kind == StructureKind::Silo).count();
+    context.world.structures.iter().filter(mine).count() + ordered >= most as usize
 }
 
 fn check_build(context: &Context, ledger: &Ledger, kind: StructureKind, x: i64, y: i64) -> Result<Directive, Reason> {
@@ -750,7 +831,7 @@ fn check_build(context: &Context, ledger: &Ledger, kind: StructureKind, x: i64, 
     if !spec.buildable || !world.rules.doctrine_available(spec.doctrine, world.player(context.player).doctrine) {
         verdict.note(Reason::NotAllowed);
     }
-    if context.over_limit {
+    if context.over_limit || kind == StructureKind::Silo && silos_full(context, ledger) {
         verdict.note(Reason::Limit);
     }
     if ledger.energy < world.structure_cost(kind) {
@@ -762,7 +843,7 @@ fn check_build(context: &Context, ledger: &Ledger, kind: StructureKind, x: i64, 
         return verdict.finish(|| Directive::Build { kind, center: Point::default() });
     };
     let rect = footprint(center, half);
-    if ledger.builds.iter().any(|earlier| rects_overlap(*earlier, rect)) {
+    if ledger.builds.iter().any(|(_, earlier)| rects_overlap(*earlier, rect)) {
         verdict.note(Reason::Duplicate);
     }
     if !terrain_fits(context, kind, center, rect) {
@@ -775,10 +856,40 @@ fn check_build(context: &Context, ledger: &Ledger, kind: StructureKind, x: i64, 
     } else if !has_anchor(world, context.player, center) {
         verdict.note(Reason::NoAnchor);
     }
-    if verdict.0.is_none() && site_blocked(context, center, half) {
+    if verdict.0.is_none() && site_blocked(context, kind, center, half) {
         verdict.note(Reason::Blocked);
     }
     verdict.finish(|| Directive::Build { kind, center })
+}
+
+fn check_upgrade(
+    context: &Context,
+    ledger: &Ledger,
+    at: i64,
+    branch: snw_protocol::Upgrade,
+) -> Result<Directive, Reason> {
+    let rules = context.world.rules.tactics.ok_or(Reason::FeatureOff)?;
+    let entity = visible_entity(context, at).ok_or(Reason::NoSuchEntity)?;
+    if entity.owner() != context.player {
+        return Err(Reason::NotOwner);
+    }
+    let Entity::Structure(s) = entity else { return Err(Reason::NotAllowed) };
+    if s.kind != branch.building() {
+        return Err(Reason::NotAllowed);
+    }
+    if s.upgrade.is_some() || ledger.upgraded.contains(&s.id) || ledger.scrapped.contains(&s.id) {
+        return Err(Reason::Duplicate);
+    }
+    if !s.built || (!s.kind.is_fieldwork() && (!World::is_working(s) || s.power != Power::Grid)) {
+        return Err(Reason::NotReady);
+    }
+    if context.over_limit {
+        return Err(Reason::Limit);
+    }
+    if ledger.energy < rules.upgrade_cost {
+        return Err(Reason::NoEnergy);
+    }
+    Ok(Directive::Upgrade { at: s.id, branch, cost: rules.upgrade_cost })
 }
 
 fn check_scrap(context: &Context, ledger: &Ledger, id: i64) -> Result<Directive, Reason> {
@@ -789,7 +900,10 @@ fn check_scrap(context: &Context, ledger: &Ledger, id: i64) -> Result<Directive,
     let Entity::Structure(structure) = entity else {
         return Err(Reason::NotAllowed);
     };
-    if structure.kind == StructureKind::Core || structure.kind.is_landmark() {
+    // 自己的桥只有工地，架好就归中立了。
+    if structure.kind == StructureKind::Core
+        || (structure.kind.is_landmark() && structure.kind != StructureKind::Bridge)
+    {
         return Err(Reason::NotAllowed);
     }
     if structure.kind == StructureKind::Fort
@@ -797,7 +911,7 @@ fn check_scrap(context: &Context, ledger: &Ledger, id: i64) -> Result<Directive,
     {
         return Err(Reason::Busy);
     }
-    if ledger.scrapped.contains(&structure.id) {
+    if ledger.scrapped.contains(&structure.id) || ledger.upgraded.contains(&structure.id) {
         return Err(Reason::Duplicate);
     }
     if context.over_limit {
@@ -834,10 +948,11 @@ fn check_train(context: &Context, ledger: &Ledger, at: i64, kind: UnitKind) -> R
     if !World::is_working(trainer) || trainer.power != Power::Grid {
         return Err(Reason::NotReady);
     }
-    if ledger.energy < unit_spec.cost {
+    let cost = world.rules.train_cost(kind, trainer.upgrade);
+    if ledger.energy < cost {
         return Err(Reason::NoEnergy);
     }
-    Ok(Directive::Train { at: trainer.id, kind })
+    Ok(Directive::Train { at: trainer.id, kind, cost })
 }
 
 fn shares_grid(world: &World, a: u32, b: u32) -> bool {

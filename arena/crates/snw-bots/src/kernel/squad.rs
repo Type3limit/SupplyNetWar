@@ -1,8 +1,11 @@
 use std::collections::BTreeSet;
 
-use snw_protocol::{OrderView, Point, Rules, StateMsg, Status, UnitView, Weapon};
+use snw_protocol::{Mobility, OrderView, Point, Rules, StateMsg, Status, Terrain, UnitView, Weapon};
 
-use crate::geometry::{Rect, away, cells, centroid, distance, gap_to_rect, toward, within};
+use crate::geometry::{
+    DIRECTIONS, Rect, away, cells, centroid, d2, distance, gap_to_rect, heading, on_circle, toward, turn, within,
+};
+use crate::memory::MapMemory;
 use crate::orders::Orders;
 use crate::situation::{Situation, position};
 
@@ -15,6 +18,11 @@ const ENGAGE_EXTRA_CELLS: i32 = 6;
 const KITE_MARGIN_CELLS: i32 = 2;
 const RETREAT_CELLS: i32 = 8;
 const THREAT_MARGIN_CELLS: i32 = 2;
+const PINCER_ARMOR_PCT: u32 = 40;
+const PINCER_LEAD: i32 = 3_000;
+const PINCER_MARGIN_CELLS: i32 = 4;
+const PINCER_TURN: i32 = 24;
+const PINCER_STRIDE: i32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Foe {
@@ -27,6 +35,8 @@ pub struct Foe {
     pub weapon: Option<Weapon>,
     pub speed: i32,
     pub structure: bool,
+    pub air: bool,
+    pub flanked: bool,
 }
 
 impl Foe {
@@ -46,8 +56,13 @@ impl Foe {
         self.weapon.map_or(0, |weapon| weapon.range as i32)
     }
 
-    pub fn threat_to(&self, at: Point, radius: i32) -> bool {
-        self.weapon.is_some() && self.near(at, radius, self.range() + cells(THREAT_MARGIN_CELLS) + self.speed / 2)
+    // 打不打得着天上的（或者地上的）单位。
+    pub fn bites(&self, air: bool) -> bool {
+        self.weapon.is_some_and(|weapon| weapon.hits(air))
+    }
+
+    fn threat_to(&self, at: Point, radius: i32) -> bool {
+        self.near(at, radius, self.range() + cells(THREAT_MARGIN_CELLS) + self.speed / 2)
     }
 }
 
@@ -73,6 +88,8 @@ impl Battle {
                 weapon: spec.weapon().filter(|_| !unit.starved),
                 speed: speed as i32,
                 structure: false,
+                air: spec.mobility == Some(Mobility::Air),
+                flanked: unit.flanked,
             });
         }
         for structure in state
@@ -93,6 +110,8 @@ impl Battle {
                 weapon: spec.weapon().filter(|_| working),
                 speed: 0,
                 structure: true,
+                air: false,
+                flanked: false,
             });
         }
         Battle { foes, decision_ms: rules.game.tick_ms * rules.game.decision_ticks }
@@ -121,8 +140,12 @@ pub struct Squad {
     pub home: Point,
 }
 
+// Why: 规则 7.7：被夹击的单位没有护甲，受到的伤害再按倍率放大。
 pub fn damage(rules: &Rules, weapon: Weapon, foe: &Foe) -> u32 {
     let attack = if foe.structure { weapon.attack * weapon.structure_damage_pct / 100 } else { weapon.attack };
+    if foe.flanked {
+        return (attack * rules.flank.damage_pct / 100).max(rules.combat.min_damage);
+    }
     let armor = if foe.structure { 0 } else { foe.armor };
     attack.saturating_sub(armor).max(rules.combat.min_damage)
 }
@@ -242,7 +265,7 @@ impl Squad {
         if foes.is_empty() {
             self.advance(&fed, orders);
         } else {
-            tactics.fight(&situation.memory.rules, battle, self, &fed, &foes, orders);
+            tactics.fight(situation.memory, battle, self, &fed, &foes, orders);
         }
         self.escort(&trucks, center, orders);
     }
@@ -281,7 +304,7 @@ impl Squad {
 pub trait Tactics: Send {
     fn fight(
         &self,
-        rules: &Rules,
+        memory: &MapMemory,
         battle: &Battle,
         squad: &Squad,
         units: &[&UnitView],
@@ -296,7 +319,7 @@ pub struct Plain;
 impl Tactics for Plain {
     fn fight(
         &self,
-        _rules: &Rules,
+        _memory: &MapMemory,
         _battle: &Battle,
         _squad: &Squad,
         units: &[&UnitView],
@@ -315,6 +338,54 @@ impl Tactics for Plain {
     }
 }
 
+// Why: 规则 7.7：两个敌人从夹角过 120° 的两边打同一个单位才算夹击，挨夹的重甲没了护甲。主力顶在正面，几个跑得快的绕到背后去。
+struct Pincer {
+    at: Point,
+    radius: i32,
+    front: usize,
+    runners: BTreeSet<u32>,
+}
+
+impl Pincer {
+    fn plan(rules: &Rules, units: &[&UnitView], foes: &[&Foe]) -> Option<Pincer> {
+        let field = || foes.iter().filter(|foe| !foe.structure && foe.bites(false));
+        let armored: Vec<&&Foe> = field().filter(|foe| foe.armor > 0).collect();
+        let hp = |foes: &mut dyn Iterator<Item = u32>| foes.sum::<u32>();
+        if hp(&mut armored.iter().map(|foe| foe.hp)) * 100 < hp(&mut field().map(|foe| foe.hp)) * PINCER_ARMOR_PCT {
+            return None;
+        }
+        let at = centroid(armored.iter().map(|foe| foe.at))?;
+        let pace = armored.iter().map(|foe| foe.speed).max()? + PINCER_LEAD;
+        let mut quick: Vec<&UnitView> =
+            units.iter().copied().filter(|unit| rules.units[unit.kind].speed as i32 >= pace).collect();
+        quick.sort_by_key(|unit| (d2(position(unit), at), unit.id));
+        let runners: BTreeSet<u32> =
+            quick.iter().rev().take((units.len() / 2).min(armored.len() + 1)).map(|unit| unit.id).collect();
+        let main = centroid(units.iter().filter(|unit| !runners.contains(&unit.id)).map(|unit| position(unit)))?;
+        let radius = field().map(|foe| foe.range()).max()? + cells(PINCER_MARGIN_CELLS);
+        (!runners.is_empty()).then(|| Pincer { at, radius, front: heading(at, main), runners })
+    }
+
+    // 还没绕到背后时下一步往哪儿走；到位了，或者两边都绕不过去，就是 None。
+    fn detour(&self, memory: &MapMemory, unit: &UnitView) -> Option<Point> {
+        if !self.runners.contains(&unit.id) {
+            return None;
+        }
+        let half = DIRECTIONS as i32 / 2;
+        let here = heading(self.at, position(unit));
+        let off = (here as i32 - self.front as i32 + half).rem_euclid(DIRECTIONS as i32) - half;
+        if off.abs() >= PINCER_TURN {
+            return None;
+        }
+        let side = if off >= 0 { PINCER_STRIDE } else { -PINCER_STRIDE };
+        let flies = memory.rules.units[unit.kind].mobility == Some(Mobility::Air);
+        [side, -side]
+            .into_iter()
+            .map(|step| on_circle(self.at, self.radius, turn(here, step)))
+            .find(|next| flies || !matches!(memory.terrain_at(*next), Some(Terrain::Wall | Terrain::River)))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Skilled {
     pub retreat_pct: u32,
@@ -322,9 +393,14 @@ pub struct Skilled {
 
 impl Skilled {
     fn threat<'f>(rules: &Rules, unit: &UnitView, foes: &[&'f Foe]) -> Option<&'f Foe> {
-        let radius = rules.units[unit.kind].radius as i32;
+        let spec = &rules.units[unit.kind];
+        let radius = spec.radius as i32;
+        let flies = spec.mobility == Some(Mobility::Air);
         let at = position(unit);
-        foes.iter().copied().filter(|foe| foe.threat_to(at, radius)).min_by_key(|foe| (foe.gap(at, radius), foe.id))
+        foes.iter()
+            .copied()
+            .filter(|foe| foe.bites(flies) && foe.threat_to(at, radius))
+            .min_by_key(|foe| (foe.gap(at, radius), foe.id))
     }
 
     // Why: 冷却期间退出对手射程、冷却好了再上前，只有射程更远或速度更快时才划算（《陪练脚本规格》第 3 节）。
@@ -347,14 +423,16 @@ impl Skilled {
 impl Tactics for Skilled {
     fn fight(
         &self,
-        rules: &Rules,
+        memory: &MapMemory,
         battle: &Battle,
         squad: &Squad,
         units: &[&UnitView],
         foes: &[&Foe],
         orders: &mut Orders,
     ) {
+        let rules = &memory.rules;
         let front = centroid(foes.iter().map(|foe| foe.at)).unwrap_or(squad.objective());
+        let pincer = Pincer::plan(rules, units, foes);
         let mut pledged = vec![0u32; foes.len()];
         let mut free = Vec::new();
         for unit in units {
@@ -369,6 +447,16 @@ impl Tactics for Skilled {
                     orders.move_to(&[unit.id], back);
                     continue;
                 }
+            }
+            if let Some(next) = pincer.as_ref().and_then(|pincer| pincer.detour(memory, unit)) {
+                orders.move_to(&[unit.id], next);
+                orders.mark(front, "绕后夹击");
+                continue;
+            }
+            // 打不着天上的，又没有别的可打，留着只会挨打。
+            if !weapon.anti_air && foes.iter().all(|foe| foe.air) {
+                send(orders, unit, squad.home);
+                continue;
             }
             if weapon.min_range > 0
                 && let Some(close) = foes.iter().find(|foe| foe.gap(at, radius) <= weapon.min_range as i32 + cells(1))
@@ -389,11 +477,14 @@ impl Tactics for Skilled {
             }
         }
         for (unit, weapon, at, radius) in free {
+            // 绕到背后的一开火就成夹击，按夹击的伤害挑目标。
+            let behind = pincer.as_ref().is_some_and(|pincer| pincer.runners.contains(&unit.id));
             let best = foes.iter().enumerate().filter(|(_, foe)| in_reach(weapon, foe, at, radius)).max_by_key(
                 |(index, foe)| {
+                    let foe = Foe { flanked: foe.flanked || behind && foe.armor > 0, ..***foe };
                     let left = foe.hp.saturating_sub(pledged[*index]);
-                    let shots = left.div_ceil(damage(rules, weapon, foe)).max(1);
-                    (!foe.structure, left > 0, menace(foe) / u64::from(shots), std::cmp::Reverse(foe.id))
+                    let shots = left.div_ceil(damage(rules, weapon, &foe)).max(1);
+                    (!foe.structure, left > 0, menace(&foe) / u64::from(shots), std::cmp::Reverse(foe.id))
                 },
             );
             match best {
@@ -411,7 +502,7 @@ impl Tactics for Skilled {
 
 fn in_reach(weapon: Weapon, foe: &Foe, at: Point, radius: i32) -> bool {
     let gap = foe.gap(at, radius);
-    gap <= weapon.range as i32 && gap > weapon.min_range as i32
+    weapon.hits(foe.air) && gap <= weapon.range as i32 && gap > weapon.min_range as i32
 }
 
 // Why: 先打“每发能削掉对方最多火力”的目标：对方每秒伤害除以打死它还要的发数。

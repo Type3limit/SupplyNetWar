@@ -269,7 +269,7 @@ pub fn entrant_report(spec: &str, rules: &Rules, tallies: &[(&SeatTally, f64)]) 
     let unit_spend = UnitKind::ALL
         .iter()
         .filter(|kind| activity.trained[**kind as usize] > 0)
-        .map(|kind| (kind.name(), activity.trained[*kind as usize] * rules.units[*kind].cost))
+        .map(|kind| (kind.name(), activity.unit_spend[*kind as usize]))
         .collect();
     EntrantReport {
         spec: spec.to_owned(),
@@ -385,6 +385,11 @@ pub fn unit_title(name: &str) -> &str {
         "heavy" => "重甲",
         "siege" => "攻城炮",
         "truck" => "补给车",
+        "pioneer" => "前进车",
+        "scout" => "侦察车",
+        "sapper" => "工兵",
+        "gunship" => "武装直升机",
+        "flak" => "防空车",
         other => other,
     }
 }
