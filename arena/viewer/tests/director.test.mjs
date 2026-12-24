@@ -148,7 +148,7 @@ const hotspots = Array.from({ length: 30 }, (_, k) => ({ highlight: 0, tick: 200
 const hill = hotspots[15];
 const march = { kind: "march", from: 200, to: 800, peak: hill.tick, player: scene.players[0].id, owner: 0, place: "", x: hill.x, y: hill.y, aim: [1, 0] };
 
-function follow(highlight, time, changes, spots = hotspots) {
+function follow(highlight, time, changes, spots) {
     const stage = stageOf({ lastTick: 1000, ...changes });
     const director = new Director();
     director.setEnabled(true);
@@ -160,7 +160,7 @@ function follow(highlight, time, changes, spots = hotspots) {
     return pose;
 }
 
-const trek = (time, changes) => follow(march, time, changes);
+const trek = (time, changes) => follow(march, time, changes, hotspots);
 
 test("行军的镜头移到位以后一直对着部队，不跑到它前面，也不落在后面", () => {
     for (const cinematic of [false, true]) {
@@ -176,7 +176,7 @@ test("8 倍速时镜头跟得上边打边走的交火，原地对射时不来回
     const tempo = steady(8, RATE);
     const still = hotspots.map((spot, k) => ({ ...spot, x: (k % 2 ? 104 : 96) * cell }));
     for (let time = 200; time < 800; time += 10) {
-        const ahead = follow(fight, time, { tempo, covered: 0 }).camera.x / cell - marched(time);
+        const ahead = follow(fight, time, { tempo, covered: 0 }, hotspots).camera.x / cell - marched(time);
         assert.ok(Math.abs(ahead) < 20, `tick ${time} 镜头在交火前方 ${ahead.toFixed(1)} 格`);
         const off = follow(fight, time, { tempo, covered: 0 }, still).camera.x / cell - 100;
         assert.ok(Math.abs(off) < 1, `tick ${time} 镜头离交火中心 ${off.toFixed(1)} 格`);
@@ -193,7 +193,7 @@ test("战术视角里部队走到山后时抬高俯角，走出来以后落回",
 });
 
 test("电影视角拍导弹时画面中心抬到半空，别的镜头和战术视角都对着地面", () => {
-    const rise = (kind, cinematic) => follow({ ...march, kind }, hill.tick, { cinematic }).rise;
+    const rise = (kind, cinematic) => follow({ ...march, kind }, hill.tick, { cinematic }, hotspots).rise;
     for (const kind of ["launch", "strike"]) {
         assert.ok(rise(kind, true) > 5, `${kind} 抬高了 ${rise(kind, true)} 格`);
         assert.equal(rise(kind, false), 0);

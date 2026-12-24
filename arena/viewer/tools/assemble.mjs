@@ -10,7 +10,7 @@ if (!existsSync(wasm)) {
     process.exit(1);
 }
 mkdirSync(dist, { recursive: true });
-for (const name of ["index.html", "style.css"]) {
+for (const name of ["index.html", "theme.css", "style.css"]) {
     copyFileSync(join(root, "src", name), join(dist, name));
 }
 for (const folder of ["textures", "models"]) {

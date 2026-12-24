@@ -1,0 +1,115 @@
+/* 播放器和站点页面共用的颜色、字体和基本控件。 */
+:root {
+    color-scheme: dark;
+    --bg: #0b1015;
+    --panel: rgb(10 16 22 / 74%);
+    --line: rgb(174 201 224 / 19%);
+    --muted: #a1b3c1;
+    --text: #e7edf0;
+    --accent: #ffbe60;
+    --gap: clamp(10px, 1vw, 22px);
+    --rail: clamp(282px, 21.5vw, 352px);
+    --head: 56px;
+    font: 13px/1.45 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+}
+
+svg {
+    display: block;
+    flex: none;
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.65;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+button, select {
+    font: inherit;
+    cursor: pointer;
+    color: var(--text);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 0;
+    height: 32px;
+    white-space: nowrap;
+}
+
+button {
+    display: flex;
+    align-items: center;
+    padding-inline: 10px;
+    gap: 7px;
+    justify-content: center;
+    color: #c7d3dc;
+    transition: background 100ms, color 100ms;
+}
+
+button:hover:not(:disabled), select:hover {
+    background-color: rgb(183 209 232 / 10%);
+    color: white;
+}
+
+button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); }
+button:disabled { opacity: 0.35; cursor: default; }
+button.active, button[aria-expanded=true] {
+    color: var(--accent);
+    background-color: rgb(248 176 65 / 10%);
+    border-color: rgb(253 186 86 / 24%);
+}
+
+.primary { background-color: var(--accent); color: #151c24; font-weight: 600; }
+.primary:hover:not(:disabled) { background-color: #ffd394; color: #151c24; }
+.framed { border-color: var(--line); }
+
+option { background: #18232e; }
+
+h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+}
+
+h3::before {
+    content: "";
+    width: 3px;
+    height: 12px;
+    background: var(--accent);
+}
+
+h3 small { color: var(--muted); font-size: 11px; font-weight: 400; }
+.swatch { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 1px; }
+kbd { padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; color: var(--accent); }
+
+/* 叠在战场上的面板。 */
+.plate {
+    background: var(--panel);
+    box-shadow: 0 6px 24px rgb(0 0 0 / 28%);
+    border: 1px solid rgb(183 209 228 / 26%);
+    border-radius: 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 1ms !important;
+        transition-duration: 1ms !important;
+    }
+}

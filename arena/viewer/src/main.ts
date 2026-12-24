@@ -1,12 +1,16 @@
 import type { FromWorker, ToWorker } from "./messages.js";
 import { Player, type Pace } from "./player.js";
 import { readShot, type Shot } from "./camera.js";
+import { Host } from "./host.js";
+import { Opening, sidesOf } from "./opening.js";
 import { isQuality, isRendererName, RENDERERS, visibleTo, type Quality, type RendererName, type View } from "./renderer.js";
+import { Result, type Ranked } from "./result.js";
 import { mapTitle } from "./roles.js";
 import { objectiveAt, parseScene, type Scene } from "./scene.js";
 import { CODES } from "./schema.js";
 import { Caption, Scoreboard } from "./story.js";
-import { Curve, drawTimeline, Feed, formatTime, MARKER_LABEL, markerNear, Minimap, renderMemos, renderSelection, renderTeams, teamName, tickAt, Tooltip } from "./ui.js";
+import { Ticker } from "./ticker.js";
+import { Curve, drawTimeline, Feed, formatTime, MARKER_LABEL, markerNear, Minimap, renderMemos, renderSelection, renderTeams, teamLabel, teamName, tickAt, Tooltip } from "./ui.js";
 
 const PACES = ["auto", 1, 2, 4, 8, 16] as const;
 const PANEL_EVERY_MS = 200;
@@ -14,6 +18,11 @@ const TIMELINE_EVERY_MS = 100;
 const MARKER_LEAD_TICKS = 100;
 const ARROW_SEEK_TICKS = 200;
 const DRAG_PIXELS = 4;
+// 电影视角里这么久没有动静就收起顶栏和时间轴。
+const IDLE_MS = 3200;
+// 从开打看起时，提前到第一场大规模交战之前几秒；这么久还没读到交战就不等了。
+const ACTION_LEAD_SECONDS = 12;
+const ACTION_WAIT_MS = 10000;
 const DEFAULT_BUDGET_MEGABYTES = 256;
 const DEFAULT_RENDERER: RendererName = "three";
 const DEFAULT_QUALITY: Quality = "auto";
@@ -30,11 +39,26 @@ function byId<T extends HTMLElement>(id: string): T {
 const notice = byId<HTMLElement>("notice");
 const message = byId<HTMLElement>("message");
 const picker = byId<HTMLElement>("picker");
+const host = new Host(new URLSearchParams(location.search).get("embed") === "1");
 
-function showNotice(text: string, offerPicker: boolean): void {
+function showProgress(text: string): void {
     notice.hidden = false;
+    notice.classList.remove("failed");
     message.textContent = text;
-    picker.hidden = !offerPicker;
+    picker.hidden = true;
+}
+
+// 放在站点里时，选文件和换一场看都由站点来做。
+function fail(text: string, offerPicker: boolean): void {
+    showProgress(text);
+    notice.classList.add("failed");
+    picker.hidden = !offerPicker || host.embedded;
+    host.tell({ type: "error" });
+}
+
+function explain(raw: string): string {
+    const text = raw.slice(0, 200);
+    return /unknown field|missing field|invalid type|规则版本|format/i.test(raw) ? `这份回放和当前的引擎版本对不上，播不了（${text}）` : `回放打不开（${text}）`;
 }
 
 function post(worker: Worker, payload: ToWorker, transfer: Transferable[]): void {
@@ -43,6 +67,12 @@ function post(worker: Worker, payload: ToWorker, transfer: Transferable[]): void
 
 interface Settings {
     replay: string;
+    // 站点给出的选手名（按出场顺序）、陪练的中文名和正式名次。
+    names: string[];
+    presets: Record<string, string>;
+    ranking: Ranked[];
+    rematch: boolean;
+    action: boolean;
     cinema: boolean;
     shot: Shot | undefined;
     tick: number;
@@ -50,6 +80,14 @@ interface Settings {
     renderer: RendererName;
     quality: Quality;
     budgetMegabytes: number;
+}
+
+function readJson<T>(text: string | null, fallback: T): T {
+    try {
+        return text === null ? fallback : (JSON.parse(text) as T);
+    } catch {
+        return fallback;
+    }
 }
 
 function readSettings(): Settings {
@@ -60,6 +98,11 @@ function readSettings(): Settings {
     const budget = Math.floor(Number(params.get("budget") ?? DEFAULT_BUDGET_MEGABYTES));
     return {
         replay: params.get("replay") ?? "replay",
+        names: readJson(params.get("names"), []),
+        presets: readJson(params.get("presets"), {}),
+        ranking: readJson(params.get("ranking"), []),
+        rematch: params.get("rematch") === "1",
+        action: params.get("start") === "action",
         cinema: params.get("cinema") === "1",
         shot: readShot(params.get("shot")),
         tick: Number.isSafeInteger(tick) && tick > 0 ? tick : 0,
@@ -68,6 +111,13 @@ function readSettings(): Settings {
         quality: isQuality(quality) ? quality : DEFAULT_QUALITY,
         budgetMegabytes: Number.isFinite(budget) && budget >= 1 ? budget : DEFAULT_BUDGET_MEGABYTES,
     };
+}
+
+// Why: 沙箱里跑出来的回放记的是临时文件的路径，观众要看的是脚本名。
+function entrantName(name: string | null, index: number, settings: Settings): string | null {
+    const given = settings.names[index] ?? (name === null ? undefined : settings.presets[name]);
+    if (given !== undefined) return given;
+    return host.embedded && name !== null && /[\\/]|\.py$/.test(name) ? `脚本 ${index + 1}` : name;
 }
 
 function rememberRenderer(name: RendererName): void {
@@ -144,21 +194,60 @@ function setupModes(player: Player, stage: HTMLElement, onHover: (hover: Hover |
     const cinema = byId<HTMLButtonElement>("cinema");
     const stats = byId<HTMLButtonElement>("stats");
     const panel = byId("panel");
+    const result = byId("result");
     const director = byId("cinema-director");
     const tracking = byId("tracking");
+    const more = byId<HTMLButtonElement>("more");
+    const tools = byId("tools");
+    const fullscreen = byId<HTMLButtonElement>("fullscreen");
+    const cover = { open: false, width: 0 };
     let timer = 0;
+    // Why: 站点的入口也在顶栏上，暂停后收起来就找不到了；单独打开时暂停多半是要看画面，照样收起。
+    const busy = (): boolean => !panel.hidden || !result.hidden || cover.open || tools.classList.contains("open") || document.activeElement instanceof HTMLSelectElement || (host.embedded && player.clock.paused);
+    const sleep = (): void => {
+        if (busy()) {
+            timer = window.setTimeout(sleep, IDLE_MS);
+            return;
+        }
+        app.classList.remove("awake");
+        host.tell({ type: "idle", idle: true });
+    };
     const wake = (): void => {
         if (!player.lens.cinematic) return;
-        app.classList.add("awake");
+        if (!app.classList.contains("awake")) {
+            app.classList.add("awake");
+            host.tell({ type: "idle", idle: false });
+        }
         clearTimeout(timer);
-        timer = window.setTimeout(() => app.classList.remove("awake"), 2400);
+        timer = window.setTimeout(sleep, IDLE_MS);
     };
+    // Why: 战况栏和站点的抽屉盖住画布右侧，全图和导播的取景都让开它们。
+    const reframe = (): void => {
+        if (player.lens.cinematic) return;
+        player.cover(Math.max(cover.width, panel.offsetWidth === 0 ? 0 : stage.clientWidth - panel.offsetLeft));
+    };
+    const showPanel = (open: boolean): void => {
+        panel.hidden = !open;
+        stats.setAttribute("aria-expanded", String(open));
+    };
+    // 进电影视角时收起战况栏，回来时照原样打开；电影视角里要看可以再打开。
+    let shelved = false;
     const change = (enabled: boolean): void => {
+        const before = app.classList.contains("cinema");
         player.setCinema(enabled);
+        if (player.lens.cinematic && !before) {
+            shelved = !panel.hidden;
+            showPanel(false);
+        } else if (before && !player.lens.cinematic && shelved) {
+            showPanel(true);
+        }
         app.classList.toggle("cinema", player.lens.cinematic);
         app.classList.remove("awake");
+        clearTimeout(timer);
         onHover(undefined);
-        wake();
+        reframe();
+        if (player.lens.cinematic) wake();
+        else host.tell({ type: "idle", idle: false });
     };
     const fit = (): void => {
         if (player.lens.cinematic) change(false);
@@ -166,23 +255,29 @@ function setupModes(player: Player, stage: HTMLElement, onHover: (hover: Hover |
         player.resize(stage.clientWidth, stage.clientHeight, window.devicePixelRatio || 1);
         player.fit();
     };
-    new ResizeObserver(() => {
-        if (!player.lens.cinematic) player.cover(panel.hidden ? 0 : stage.clientWidth - panel.offsetLeft);
-    }).observe(panel);
-    const togglePanel = (): void => {
-        panel.hidden = !panel.hidden;
-        stats.setAttribute("aria-expanded", String(!panel.hidden));
+    new ResizeObserver(reframe).observe(panel);
+    const togglePanel = (): void => showPanel(panel.hidden !== false);
+    const openTools = (open: boolean): void => {
+        tools.classList.toggle("open", open);
+        more.setAttribute("aria-expanded", String(open));
+    };
+    const toggleFullscreen = (): void => {
+        const { page } = host;
+        if (!page.fullscreenEnabled) return;
+        (page.fullscreenElement === null ? page.documentElement.requestFullscreen() : page.exitFullscreen()).catch(() => undefined);
     };
     stats.addEventListener("click", togglePanel);
-    cinema.addEventListener("click", () => change(true));
+    cinema.addEventListener("click", () => change(!player.lens.cinematic));
     byId("exit-cinema").addEventListener("click", () => change(false));
     byId("fit").addEventListener("click", fit);
-    director.addEventListener("click", () => {
-        player.director.setEnabled(!player.director.enabled);
-        wake();
+    fullscreen.hidden = !host.page.fullscreenEnabled;
+    fullscreen.addEventListener("click", toggleFullscreen);
+    more.addEventListener("click", () => openTools(!tools.classList.contains("open")));
+    document.addEventListener("pointerdown", (event) => {
+        if (event.target instanceof Node && !tools.contains(event.target) && !more.contains(event.target)) openTools(false);
     });
-    stage.addEventListener("pointermove", wake);
-    stage.addEventListener("pointerdown", wake);
+    director.addEventListener("click", () => player.director.setEnabled(!player.director.enabled));
+    for (const type of ["pointermove", "pointerdown", "keydown", "wheel"]) document.addEventListener(type, wake, { passive: true });
     stage.addEventListener("contextmenu", (event) => {
         if (player.lens.cinematic) event.preventDefault();
     });
@@ -190,13 +285,32 @@ function setupModes(player: Player, stage: HTMLElement, onHover: (hover: Hover |
         change,
         fit,
         togglePanel,
+        toggleFullscreen,
         wake,
+        // 按 Esc：先收起打开的下拉和站点的抽屉，再退出电影视角。
+        back(): void {
+            if (tools.classList.contains("open")) openTools(false);
+            else if (cover.open) host.tell({ type: "dismiss" });
+            else if (player.lens.cinematic) change(false);
+        },
+        cover(open: boolean, width: number): void {
+            Object.assign(cover, { open, width });
+            app.classList.toggle("covered", open);
+            app.style.setProperty("--cover", `${width}px`);
+            reframe();
+            wake();
+        },
+        // 收起了顶栏和时间轴，它们不用重画。
+        asleep: (): boolean => player.lens.cinematic && !app.classList.contains("awake"),
         update(): void {
-            if (player.lens.cinematic !== app.classList.contains("cinema")) change(player.lens.cinematic);
-            if (player.lens.cinematic) director.classList.toggle("active", player.director.enabled);
+            const { cinematic } = player.lens;
+            if (cinematic !== app.classList.contains("cinema")) change(cinematic);
+            if (cinematic) director.classList.toggle("active", player.director.enabled);
             if (tracking.hidden === Boolean(player.tracking)) tracking.hidden = !player.tracking;
             const available = player.rendererName === "three";
             if (cinema.disabled === available) cinema.disabled = !available;
+            cinema.classList.toggle("active", cinematic);
+            fullscreen.classList.toggle("active", host.page.fullscreenElement !== null);
         },
     };
 }
@@ -233,7 +347,7 @@ function setupControls(player: Player, stage: HTMLElement, scene: Scene, map: Mi
     });
     choose(1);
     speeds.replaceChildren(...speedButtons);
-    perspective.replaceChildren(new Option("全知视角", "0"), ...scene.teams.map((team) => new Option(`队伍 ${team.id} 的视野`, String(team.id))));
+    perspective.replaceChildren(new Option("全知视角", "0"), ...scene.teams.map((team) => new Option(`${teamLabel(scene, team.id)} 的视野`, String(team.id))));
     perspective.addEventListener("change", () => {
         player.setPerspective(Number(perspective.value), performance.now());
         perspective.blur();
@@ -350,30 +464,38 @@ function setupControls(player: Player, stage: HTMLElement, scene: Scene, map: Mi
         const marker = markerNear(timeline, scene, player.timeline, event.clientX - rect.left, event.clientY - rect.top);
         timeline.title = marker === undefined ? formatTime(scene, tickAt(timeline, scene, event.clientX - rect.left)) : `${formatTime(scene, marker.tick)} ${MARKER_LABEL[marker.kind]}`;
     });
+    const press = (code: string): boolean => {
+        const switched = switches.find((entry) => entry.code === code);
+        if (code === "Space") {
+            toggle();
+        } else if (code === "ArrowLeft" || code === "ArrowRight") {
+            player.seek(player.time + (code === "ArrowLeft" ? -ARROW_SEEK_TICKS : ARROW_SEEK_TICKS), performance.now());
+        } else if (code === "KeyC") {
+            modes.change(!player.lens.cinematic);
+        } else if (code === "Escape") {
+            modes.back();
+        } else if (code === "Home") {
+            modes.fit();
+        } else if (code === "KeyB") {
+            modes.togglePanel();
+        } else if (code === "KeyF") {
+            modes.toggleFullscreen();
+        } else if (switched !== undefined && (!player.lens.cinematic || code === "KeyD")) {
+            switched.flip();
+        } else {
+            return false;
+        }
+        modes.wake();
+        return true;
+    };
     window.addEventListener("keydown", (event) => {
         if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement || event.ctrlKey || event.metaKey || event.altKey) {
             return;
         }
-        const switched = switches.find((entry) => entry.code === event.code);
         if (event.repeat && !event.code.startsWith("Arrow")) return;
-        if (event.code === "Space") {
-            event.preventDefault();
-            toggle();
-        } else if (event.code === "ArrowLeft" || event.code === "ArrowRight") {
-            player.seek(player.time + (event.code === "ArrowLeft" ? -ARROW_SEEK_TICKS : ARROW_SEEK_TICKS), performance.now());
-        } else if (event.code === "KeyC" || (event.code === "Escape" && player.lens.cinematic)) {
-            modes.change(!player.lens.cinematic);
-        } else if (event.code === "Home") {
-            event.preventDefault();
-            modes.fit();
-        } else if (event.code === "KeyB" && !player.lens.cinematic) {
-            modes.togglePanel();
-        } else if (switched !== undefined && (!player.lens.cinematic || event.code === "KeyD")) {
-            switched.flip();
-            modes.wake();
-        }
+        if (press(event.code)) event.preventDefault();
     });
-    return { ...modes, choose };
+    return { ...modes, choose, press };
 }
 
 interface Meter {
@@ -478,8 +600,20 @@ async function installRenderer(player: Player, first: RendererName): Promise<voi
     throw new Error(problems.join("；"));
 }
 
-async function launch(scene: Scene, worker: Worker, settings: Settings): Promise<void> {
-    document.title = `补给网战争 · 回放 · ${mapTitle(scene.map.label)}`;
+// 从开打看起的时刻：第一场大规模交战；没有时取第一次拆掉对手建筑，再没有就取第一次出兵。还没读到交战时返回 undefined。
+function actionTick(player: Player, patient: boolean): number | undefined {
+    const { timeline, scene } = player;
+    const battle = timeline.markers.find((marker) => marker.kind === "battle");
+    if (battle === undefined && timeline.state === "running" && patient) return undefined;
+    const event = timeline.story.find((item) => item.kind === "destroyed" && item.by !== 0) ?? timeline.story.find((item) => item.kind === "first_unit");
+    return Math.max((battle ?? event)?.tick ?? 0, ACTION_LEAD_SECONDS * scene.ticksPerSecond) - ACTION_LEAD_SECONDS * scene.ticksPerSecond;
+}
+
+async function launch(scene: Scene, worker: Worker, settings: Settings, opening: Opening): Promise<void> {
+    for (const player of scene.players) player.name = entrantName(player.name, player.entrant, settings);
+    const sides = sidesOf(scene);
+    document.title = `${sides.map((side) => side.name).join(" 对 ")} · 补给网战争`;
+    opening.announce(sides, scene);
     const stage = byId<HTMLElement>("stage");
     const player = new Player(scene, worker, stage, { quality: settings.quality });
     worker.onmessage = (event: MessageEvent<FromWorker>) => player.receive(event.data);
@@ -491,7 +625,7 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
     resize();
     new ResizeObserver(resize).observe(stage);
     player.seek(0, performance.now());
-    showNotice("正在准备战场……", false);
+    showProgress("正在准备战场……");
     await installRenderer(player, settings.renderer);
     player.fit();
     const minimap = new Minimap(byId<HTMLCanvasElement>("minimap"), scene);
@@ -532,6 +666,17 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
         else player.visit(item.at[0], item.at[1], item.tick - MARKER_LEAD_TICKS, performance.now());
     });
     const caption = new Caption(byId<HTMLElement>("caption"), scene);
+    const ticker = new Ticker(byId<HTMLElement>("ticker"), scene);
+    const result = new Result(byId<HTMLElement>("result"), scene, settings.ranking);
+    byId("again").addEventListener("click", () => player.play(performance.now()));
+    byId("dismiss").addEventListener("click", () => result.dismiss());
+    byId("rematch").hidden = !(host.embedded && settings.rematch);
+    byId("rematch").addEventListener("click", () => host.tell({ type: "rematch" }));
+    host.listen((received) => {
+        if (received.type === "cover") modes.cover(received.open, received.width);
+        else if (received.type === "key") modes.press(received.code);
+        else if (received.type === "wake") modes.wake();
+    });
     const scoreboard = new Scoreboard(byId<HTMLElement>("score"), scene);
     const objective = byId<HTMLButtonElement>("objective");
     objective.addEventListener("pointerdown", (event) => event.stopPropagation());
@@ -551,6 +696,8 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
     const selection = byId<HTMLElement>("selection");
     const memos = byId<HTMLElement>("memos");
     const panel = byId("panel");
+    const launched = performance.now();
+    let action = settings.action;
     let pending = Math.min(settings.tick, scene.last_tick);
     let enterCinema = settings.cinema;
     let measuring = false;
@@ -559,11 +706,20 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
     const duration = formatTime(scene, scene.last_tick);
     const frame = (real: number): void => {
         if (density !== window.devicePixelRatio) resize();
+        if (action) {
+            const tick = actionTick(player, real - launched < ACTION_WAIT_MS);
+            if (tick === undefined) {
+                requestAnimationFrame(frame);
+                return;
+            }
+            action = false;
+            pending = tick;
+        }
         if (pending > 0) {
             const until = Math.min(pending + 4 * scene.ticksPerSecond, scene.last_tick);
             if (player.timeline.state === "running" && player.seekable() < until) {
                 const text = `正在定位 ${formatTime(scene, pending)} · ${statusText(player)}`;
-                if (message.textContent !== text) showNotice(text, false);
+                if (message.textContent !== text) showProgress(text);
                 requestAnimationFrame(frame);
                 return;
             }
@@ -579,13 +735,15 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
             const text = statusText(player);
             if (problem.textContent !== text) problem.textContent = text;
             problem.hidden = false;
-            if (starting && view === undefined && player.timeline.state === "failed" && message.textContent !== text) showNotice(text, false);
+            if (starting && view === undefined && player.timeline.state === "failed" && message.textContent !== text) fail(text, false);
         } else if (!problem.hidden) {
             problem.hidden = true;
         }
         if (starting && view !== undefined) {
             notice.hidden = true;
             starting = false;
+            opening.leave(!settings.paused && settings.shot === undefined);
+            host.tell({ type: "ready" });
             // Why: 直接播放时由导播带着看；链接指定了暂停或机位，是要看固定的画面。
             if (!settings.paused && player.time < player.end()) {
                 player.play(performance.now());
@@ -615,9 +773,11 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
         modes.update();
         if (lastView !== undefined) {
             caption.render(lastView, player.timeline, player.shown());
-            if (player.lens.cinematic || panel.hidden) scoreboard.render(lastView);
+            scoreboard.render(lastView);
+            ticker.update(player, caption.event);
+            if (result.update(lastView.next, player.store.ended && player.time >= player.end())) modes.wake();
         }
-        if (player.lens.cinematic) {
+        if (modes.asleep()) {
             requestAnimationFrame(frame);
             return;
         }
@@ -635,6 +795,9 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
             toggle.button.classList.toggle("active", active);
             const pressed = String(active);
             if (toggle.button.getAttribute("aria-pressed") !== pressed) toggle.button.setAttribute("aria-pressed", pressed);
+            // 图层只在战术视角里画。
+            const idle = player.lens.cinematic && toggle.code !== "KeyD";
+            if (toggle.button.disabled !== idle) toggle.button.disabled = idle;
         }
         if (lastView !== undefined && (real - panelAt >= PANEL_EVERY_MS || (!panel.hidden && teams.childElementCount === 0))) {
             panelAt = real;
@@ -664,7 +827,7 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
         if (real - timelineAt >= TIMELINE_EVERY_MS) {
             timelineAt = real;
             drawTimeline(timeline, scene, player.timeline, player.time);
-            if (lastView !== undefined) {
+            if (lastView !== undefined && !player.lens.cinematic) {
                 minimap.draw(lastView.next, player.perspective, player.outline());
             }
         }
@@ -673,50 +836,63 @@ async function launch(scene: Scene, worker: Worker, settings: Settings): Promise
     requestAnimationFrame(frame);
 }
 
-function start(replay: ArrayBuffer, settings: Settings, retry: () => void): void {
-    showNotice("正在打开回放……", false);
+function start(replay: ArrayBuffer, settings: Settings, opening: Opening, retry: () => void): void {
+    showProgress("正在打开回放……");
     const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
     worker.onmessage = (event: MessageEvent<FromWorker>) => {
         const data = event.data;
         if (data.type === "scene") {
-            launch(parseScene(data.scene), worker, settings).catch((error: unknown) => showNotice(String(error), false));
+            launch(parseScene(data.scene), worker, settings, opening).catch((error: unknown) => fail(`战场画面没能启动（${String(error)}）`, false));
         } else if (data.type === "error") {
             worker.terminate();
             retry();
-            showNotice(data.message, true);
+            fail(explain(data.message), true);
         }
     };
-    worker.onerror = (event) => showNotice(`后台线程出错：${event.message}`, true);
+    worker.onerror = (event) => fail(`后台线程出错：${event.message}`, true);
     post(worker, { type: "open", replay, budgetMegabytes: settings.budgetMegabytes }, [replay]);
 }
 
 async function boot(): Promise<void> {
     const settings = readSettings();
+    const opening = new Opening(byId<HTMLElement>("opening"));
+    byId("app").classList.toggle("embed", host.embedded);
+    host.listen((received) => {
+        if (received.type === "layout") document.documentElement.style.setProperty("--shell", `${received.width}px`);
+    });
+    // Why: 队伍的颜色要读完回放才知道，先不上色。
+    if (settings.names.length > 0) opening.announce(settings.names.map((name) => ({ name, color: "inherit" })), undefined);
     let started = false;
     const begin = (replay: ArrayBuffer): void => {
         if (!started) {
             started = true;
-            start(replay, settings, () => { started = false; });
+            start(replay, settings, opening, () => { started = false; });
         }
+    };
+    // Why: 放在站点里时，拖进来的可能是要上传的脚本，交给站点认。
+    const open = (file: File | undefined): void => {
+        if (file === undefined) return;
+        if (host.embedded) host.tell({ type: "file", file });
+        else file.arrayBuffer().then(begin, (error: unknown) => fail(`文件读不出来（${String(error)}）`, true));
     };
     byId<HTMLInputElement>("file").addEventListener("change", (event) => {
         const input = event.target as HTMLInputElement;
         const file = input.files?.[0];
         input.value = "";
-        file?.arrayBuffer().then(begin, (error: unknown) => showNotice(String(error), true));
+        open(file);
     });
     window.addEventListener("dragover", (event) => event.preventDefault());
     window.addEventListener("drop", (event) => {
         event.preventDefault();
-        event.dataTransfer?.files[0]?.arrayBuffer().then(begin, (error: unknown) => showNotice(String(error), true));
+        open(event.dataTransfer?.files[0]);
     });
     const response = await fetch(settings.replay).catch(() => undefined);
     if (started) return;
     if (response === undefined || !response.ok) {
-        showNotice("没有找到回放。用 arena view 打开，或选择一个回放文件。", true);
+        fail(host.embedded ? "回放没有下载下来，检查一下网络。" : "没有找到回放。用 arena view 打开，或选择一个回放文件。", true);
         return;
     }
     begin(await response.arrayBuffer());
 }
 
-boot().catch((error: unknown) => showNotice(String(error), true));
+boot().catch((error: unknown) => fail(String(error), true));

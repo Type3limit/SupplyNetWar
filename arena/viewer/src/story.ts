@@ -7,7 +7,7 @@ import { objectiveAt, stormAt, type Scene } from "./scene.js";
 import { CODES } from "./schema.js";
 import type { Notes } from "./store.js";
 import type { TimelineState } from "./timeline.js";
-import { element, feedText, formatTime, ink, swatch, teamName } from "./ui.js";
+import { element, feedText, formatTime, ink, places, swatch, teamLabel, teamName } from "./ui.js";
 
 const EVENT_SECONDS = 4;
 // 磁暴和后期加分提前这么多秒预告。
@@ -187,6 +187,8 @@ function forces(scene: Scene, view: View, shown: Shown): number[] {
 
 // Why: 内容只取决于镜头表、显示时刻和这一份画面，暂停或跳回来看到的字幕相同（《引擎实现说明》8.7）。
 export class Caption {
+    // 字幕正在说的那件事，战场快讯不重复它。
+    event: FeedItem | undefined;
     private key = "";
 
     constructor(
@@ -196,6 +198,7 @@ export class Caption {
 
     render(view: View, timeline: TimelineState, shown: Shown | undefined): void {
         const { scene, node } = this;
+        this.event = undefined;
         if (shown === undefined) {
             node.hidden = true;
             return;
@@ -203,6 +206,7 @@ export class Caption {
         const highlight = shown.take?.highlight;
         const parts = headline(scene, highlight, view, timeline);
         const event = recentEvent(scene, timeline, view.time, shown);
+        this.event = event;
         const contested = highlight?.kind === "fight" || highlight?.kind === "march" || highlight?.kind === "zone" || highlight?.kind === "ace";
         const counts = contested ? forces(scene, view, shown) : [];
         const core = highlight?.kind === "fight" ? wounded(scene, view, shown, "core") : undefined;
@@ -299,32 +303,41 @@ export class Scoreboard {
         const zone = objectiveText(scene, view);
         const weather = weatherText(scene, view);
         const clock = formatTime(scene, view.time);
-        const economy = Array.from({ length: teams.rows }, (_, row) => {
+        // Why: 两队对战时各占一边不换位置；三队以上按此刻的名次从左到右排。
+        const ranked = places(view.next);
+        const order = teams.rows > 2 ? ranked : ranked.sort((a, b) => a.team - b.team);
+        const economy = order.map(({ team }) => {
             let income = 0;
             let pop = 0;
             for (let at = 0; at < players.rows; at += 1) {
-                if (players.team[at] !== teams.id[row]) continue;
+                if (players.team[at] !== team) continue;
                 income += players.income[at]!;
                 pop += players.pop[at]!;
             }
             return `能量 +${income}/s · 人口 ${pop}`;
         });
         const now = performance.now();
-        const plans = Array.from(teams.id, (team) => this.plans.read(view.notes, team, now, view.time));
-        const key = [clock, zone, weather, ...teams.vp, ...economy, ...plans].join("|");
+        const plans = order.map(({ team }) => this.plans.read(view.notes, team, now, view.time));
+        const key = [clock, zone, weather, ...order.flatMap(({ team, vp, out, dim }) => [team, vp, out, dim]), ...economy, ...plans].join("|");
         if (key === this.key) return;
         this.key = key;
-        const sides = Array.from({ length: teams.rows }, (_, row) => {
-            const color = ink(teamColor(teams.id[row]!));
-            const side = element("div", "", "side");
+        const sides = order.map(({ team, vp, out, dim }, row) => {
+            const color = ink(teamColor(team));
+            const side = element("div", "", out ? "side out" : "side");
             side.style.borderColor = color;
             const fill = swatch(color, "fill");
-            fill.style.width = `${Math.min(teams.vp[row]! / Math.max(scene.vp_goal, 1), 1) * 100}%`;
-            side.append(fill, element("span", teamName(scene, teams.id[row]!), ""), element("b", String(teams.vp[row]), ""), element("small", economy[row]!, "economy"), element("small", plans[row]!, "plan"));
+            fill.style.width = `${Math.min(vp / Math.max(scene.vp_goal, 1), 1) * 100}%`;
+            const who = element("span", "", "who");
+            const name = element("strong", teamLabel(scene, team), "");
+            who.title = name.textContent;
+            if (order.length > 2) who.append(element("i", String(row + 1), "rank"));
+            who.append(name);
+            if (out || dim) who.append(element("em", out ? "出局" : "限电", ""));
+            side.append(fill, who, element("b", String(vp), ""), element("small", economy[row]!, "economy"), element("small", plans[row]!, "plan"));
             return side;
         });
         const middle = element("div", clock, "clock");
-        if (zone !== "") middle.append(element("small", `据点 ${zone}`, ""));
+        if (zone !== "") middle.append(element("small", `据点 ${zone}`, "zone"));
         if (weather !== "") middle.append(element("small", weather, ""));
         const half = Math.ceil(sides.length / 2);
         node.replaceChildren(...sides.slice(0, half), middle, ...sides.slice(half));

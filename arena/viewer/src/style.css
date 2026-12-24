@@ -1,29 +1,8 @@
 :root {
-    color-scheme: dark;
-    --bg: #0b1015;
-    --panel: rgb(10 16 22 / 74%);
-    --line: rgb(174 201 224 / 19%);
-    --muted: #a1b3c1;
-    --text: #e7edf0;
-    --accent: #ffbe60;
-    --gap: clamp(10px, 1vw, 22px);
     --map: clamp(168px, min(17vw, 23vh), 282px);
-    --rail: clamp(282px, 21.5vw, 352px);
-    --head: 56px;
     --foot: 74px;
-    font: 13px/1.45 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
-    font-variant-numeric: tabular-nums;
-}
-
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-
-html, body {
-    margin: 0;
-    height: 100%;
-    background: var(--bg);
-    color: var(--text);
-    overflow: hidden;
+    /* 放在站点里时，站点的入口在顶栏左边占的宽度。 */
+    --shell: 0px;
 }
 
 /* Why: 战场铺满整个窗口，顶栏和时间轴叠在画面上下两边渐隐，不切走画面。 */
@@ -33,54 +12,9 @@ html, body {
     user-select: none;
 }
 
-svg {
-    display: block;
-    flex: none;
-    width: 17px;
-    height: 17px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.65;
-    stroke-linejoin: round;
-    stroke-linecap: round;
-}
-
-button, select {
-    font: inherit;
-    cursor: pointer;
-    color: var(--text);
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    padding: 0;
-    height: 32px;
-    white-space: nowrap;
-}
-
-button, .views label, .modes, .views, #toggles, .brand, .playback, #speeds, .map-heading {
+.views label, .modes, .views, #toggles, .brand, .playback, #speeds, .map-heading {
     display: flex;
     align-items: center;
-}
-
-button {
-    padding-inline: 10px;
-    gap: 7px;
-    justify-content: center;
-    color: #c7d3dc;
-    transition: background 100ms, color 100ms;
-}
-
-button:hover:not(:disabled), select:hover {
-    background-color: rgb(183 209 232 / 10%);
-    color: white;
-}
-
-button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); }
-button:disabled { opacity: 0.35; cursor: default; }
-button.active, #stats[aria-expanded=true] {
-    color: var(--accent);
-    background-color: rgb(248 176 65 / 10%);
-    border-color: rgb(253 186 86 / 24%);
 }
 
 #bar, footer {
@@ -100,9 +34,25 @@ button.active, #stats[aria-expanded=true] {
     padding-inline: calc(var(--gap) + 3px);
 }
 
+.embed #bar { padding-left: var(--shell); }
+.embed .brand { display: none; }
+
+/* Why: 工具按自己还剩多宽来收，放在站点里和单独打开都用同一套档位。 */
+#deck {
+    position: relative;
+    container-type: inline-size;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--gap);
+}
+#tools { display: contents; }
+#more { display: none; }
+
 .brand {
     gap: 10px;
-    margin-right: auto;
     white-space: nowrap;
 }
 
@@ -132,20 +82,19 @@ select {
     background: rgb(8 15 20 / 42%);
 }
 
-option { background: #18232e; }
 #perspective { width: 145px; }
 #renderer { width: 105px; }
 #toggles, .modes { gap: 3px; }
 .modes { padding-left: var(--gap); border-left: 1px solid var(--line); }
 #cinema { border-color: var(--line); color: #f6d7a7; }
 .telemetry {
-    margin-left: auto;
-    width: 162px;
+    order: 1;
+    flex: 0 1 162px;
     min-width: 0;
     text-align: right;
 }
 
-#fps, #clock, .readout .when, #feed .when, .map-heading span {
+#fps, #clock, .readout .when, .item .when, .map-heading span {
     font-family: "Cascadia Mono", Consolas, monospace;
 }
 
@@ -189,7 +138,7 @@ option { background: #18232e; }
     pointer-events: none;
     cursor: default;
 }
-#story:has(~ #panel:not([hidden])) { max-width: calc(100% - var(--rail) - 3 * var(--gap)); }
+#story:has(~ #panel:not([hidden])), .covered #story { max-width: calc(100% - var(--rail) - 3 * var(--gap)); }
 #caption {
     display: flex;
     flex-direction: column;
@@ -209,9 +158,8 @@ option { background: #18232e; }
 .force { flex: 0 1 0; height: 5px; }
 .vital { flex: 1; background: rgb(216 226 232 / 18%); }
 .vital .fill { display: block; height: 5px; }
-#app:not(.cinema) #stage:has(> #panel:not([hidden])) #score { display: none; }
 /* Why: 战术视角里据点的状态写在字幕下面的按钮上，比分牌不再重复。 */
-#app:not(.cinema) #score .clock small { display: none; }
+#app:not(.cinema) #score .zone { display: none; }
 #objective {
     pointer-events: auto;
     color: #c6e5ff;
@@ -222,17 +170,36 @@ option { background: #18232e; }
     font-variant-numeric: tabular-nums;
 }
 #objective.live { border-color: #e6b956; color: #ffe4a1; }
-.cinema #objective { display: none; }
+.cinema:not(.awake) #objective { display: none; }
 
-#radar, #panel, #tooltip, #selection, #cinema-hint {
+/* 战场快讯：战术视角里排在字幕下面，电影视角里字幕在画面下边，快讯排在它上面。 */
+#ticker { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; max-width: 100%; }
+#ticker:empty { display: none; }
+#app:not(.cinema) #ticker { order: 1; }
+#ticker .item {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    max-width: 100%;
+    padding: 3px 18px 3px 14px;
+    border-left: 3px solid var(--line);
+    background: linear-gradient(90deg, rgb(9 15 21 / 80%), rgb(9 15 21 / 58%) 70%, rgb(9 15 21 / 0%));
+    font-size: 12px;
+    animation: arrive 240ms ease-out;
+}
+#ticker .swatch { width: 6px; height: 6px; }
+#ticker .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes arrive { from { opacity: 0; transform: translateX(-10px); } }
+
+#radar, #panel, #tooltip, #selection, #cinema-hint, #result {
     position: absolute;
-    background: var(--panel);
-    box-shadow: 0 6px 24px rgb(0 0 0 / 28%);
-    border: 1px solid rgb(183 209 228 / 26%);
-    border-radius: 5px;
     z-index: 2;
     cursor: default;
 }
+/* Why: 站点的抽屉和战况栏在同一个位置，抽屉开着时战况栏让位。 */
+/* 站点的抽屉和战况栏在同一个位置，让开的宽度换成抽屉的。 */
+.covered { --rail: calc(var(--cover) - var(--gap)); }
+.covered #panel { display: none; }
 
 #radar {
     left: var(--gap);
@@ -285,24 +252,6 @@ option { background: #18232e; }
     border-top: 1px solid var(--line);
 }
 
-h3 {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0 0 8px;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.05em;
-}
-
-h3::before {
-    content: "";
-    width: 3px;
-    height: 12px;
-    background: var(--accent);
-}
-
-h3 small { color: var(--muted); font-size: 11px; font-weight: 400; }
 .team { font-size: 12px; }
 .team + .team { margin-top: 10px; }
 .team .name, .player, .entry, .owner { display: flex; align-items: baseline; gap: 6px; }
@@ -327,7 +276,6 @@ h3 small { color: var(--muted); font-size: 11px; font-weight: 400; }
 .player, .race, .owner { color: var(--muted); }
 .player { flex-wrap: wrap; gap: 2px 10px; }
 .race { font-size: 11px; }
-.swatch { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 1px; }
 .who .swatch { width: 9px; height: 9px; transform: rotate(45deg); margin-inline: 2px; }
 .curve { width: 100%; height: clamp(52px, 6.4vh, 89px); display: block; cursor: crosshair; }
 .readout {
@@ -360,7 +308,7 @@ h3 small { color: var(--muted); font-size: 11px; font-weight: 400; }
     text-align: left;
     white-space: normal;
 }
-#feed .when { flex: none; color: var(--muted); }
+.item .when { flex: none; color: var(--muted); }
 #feed .text { overflow-wrap: anywhere; }
 #feed .swatch { width: 6px; height: 6px; }
 
@@ -410,7 +358,53 @@ h3 small { color: var(--muted); font-size: 11px; font-weight: 400; }
     z-index: 4;
     cursor: default;
 }
-#message { color: #f8dab0; word-break: break-word; }
+#message { max-width: 720px; margin: 0; color: #f8dab0; text-align: center; overflow-wrap: anywhere; }
+.loading { position: relative; width: min(260px, 60vw); height: 3px; overflow: hidden; background: rgb(147 173 199 / 16%); }
+.loading::after { content: ""; position: absolute; inset: 0 60% 0 0; background: var(--accent); animation: loading 1.3s ease-in-out infinite alternate; }
+.failed .loading { display: none; }
+@keyframes loading { to { inset: 0 0 0 60%; } }
+
+/* 开场报对阵：载入时在说明文字上方，战场出来以后停留片刻再淡出。 */
+#opening {
+    position: absolute;
+    z-index: 5;
+    left: 0;
+    right: 0;
+    bottom: calc(50% + 46px);
+    padding: 22px 5%;
+    text-align: center;
+    pointer-events: none;
+    transition: opacity 600ms;
+}
+#opening.live { bottom: 50%; transform: translateY(50%); background: linear-gradient(90deg, rgb(7 12 17 / 0%), rgb(7 12 17 / 78%) 28%, rgb(7 12 17 / 78%) 72%, rgb(7 12 17 / 0%)); }
+#opening.leaving { opacity: 0; }
+#opening h2 { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 4px 18px; margin: 0; font-size: clamp(24px, 3.4vw, 48px); line-height: 1.2; }
+#opening b { overflow-wrap: anywhere; }
+#opening .versus { color: var(--muted); font-size: 0.5em; font-weight: 400; }
+#opening p { margin: 10px 0 0; color: #d8e2e8; font-size: 15px; letter-spacing: 0.05em; }
+
+/* 结算 */
+#result {
+    left: 50%;
+    top: 50%;
+    z-index: 4;
+    transform: translate(-50%, -50%);
+    width: min(440px, calc(100% - 2 * var(--gap)));
+    max-height: calc(100% - var(--head) - var(--foot) - 2 * var(--gap));
+    overflow-y: auto;
+    padding: 20px 22px;
+    border-top: 3px solid var(--accent);
+    background: rgb(10 16 22 / 90%);
+}
+#result h2 { margin: 0; font-size: 24px; line-height: 1.3; overflow-wrap: anywhere; }
+#result p { margin: 4px 0 14px; color: var(--muted); }
+#result ol { margin: 0 0 18px; padding: 0; list-style: none; }
+#result li { display: flex; align-items: center; gap: 9px; padding: 7px 2px; border-top: 1px solid var(--line); }
+#result li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#result li small { color: #ff9688; }
+#result li b { font-size: 16px; }
+#result .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rank { flex: none; min-width: 1.2em; color: var(--muted); font-style: normal; text-align: center; }
 footer {
     bottom: 0;
     height: var(--foot);
@@ -423,8 +417,7 @@ footer {
     padding: 7px 14px;
 }
 .playback { gap: 13px; }
-#play { width: 32px; height: 28px; background: var(--accent); color: #151c24; }
-#play:hover { background: #ffd394; }
+#play { width: 32px; height: 28px; }
 #play svg { fill: currentColor; stroke: none; }
 #play:not(.playing) .pause, #play.playing .start { display: none; }
 #clock { font-size: 15px; letter-spacing: 0.02em; }
@@ -433,7 +426,8 @@ footer {
 #timeline { min-width: 0; display: block; flex: 1; height: 58px; cursor: pointer; touch-action: none; }
 
 #cinema-hint { display: none; }
-.cinema :is(#bar, footer, #panel, #radar, #tooltip, #selection, .overlay) { display: none; }
+/* Why: 电影视角里没有动静时只留画面、比分和字幕；鼠标一动，顶栏、时间轴和提示都回来。 */
+.cinema :is(#radar, #tooltip, #selection, .overlay), .cinema:not(.awake) :is(#bar, footer, #panel) { display: none; }
 .cinema #stage { cursor: none; }
 .cinema.awake #stage { cursor: grab; }
 .cinema.awake #stage:active { cursor: grabbing; }
@@ -443,7 +437,7 @@ footer {
     gap: 16px;
     padding: 6px;
     left: 50%;
-    bottom: 5%;
+    bottom: calc(var(--foot) + var(--gap));
     width: max-content;
     transform: translateX(-50%);
     color: var(--muted);
@@ -451,7 +445,8 @@ footer {
     transition: opacity 200ms;
 }
 .cinema:not(.awake) #cinema-hint { opacity: 0; pointer-events: none; visibility: hidden; }
-.cinema #story { top: auto; left: 5%; bottom: calc(5% + 62px); max-width: 60%; }
+.cinema #story { top: auto; left: 5%; bottom: calc(var(--foot) + 2 * var(--gap) + 48px); max-width: min(60%, 95% - var(--shut, 0px)); }
+.cinema.covered, .cinema:has(#panel:not([hidden])) { --shut: calc(var(--rail) + 2 * var(--gap)); }
 .cinema #caption { padding: 10px 40px 12px 18px; }
 .cinema .headline { font-size: clamp(18px, 1.7vw, 28px); }
 #score {
@@ -468,7 +463,12 @@ footer {
     pointer-events: none;
     white-space: nowrap;
 }
-.cinema #score { top: 18px; }
+.cinema #score { top: 18px; transition: top 200ms; }
+.cinema.awake #score { top: calc(var(--head) + 6px); }
+/* Why: 战况栏开着时比分牌在剩下的画面里居中，字幕让到它下面。 */
+#stage:has(> #panel:not([hidden])) #cinema-hint, .covered #cinema-hint { left: calc((100% - var(--rail) - var(--gap)) / 2); }
+#stage:has(> #panel:not([hidden])) #score, .covered #score { left: calc((100% - var(--rail) - var(--gap)) / 2); max-width: calc(100% - var(--rail) - 3 * var(--gap)); }
+#app:not(.cinema) #stage:has(> #panel:not([hidden])) #story { top: calc(var(--head) + var(--gap) + 64px); }
 #score .side {
     position: relative;
     display: grid;
@@ -485,7 +485,11 @@ footer {
 .cinema #score .economy, #app:not(.cinema) #score .plan, #score .plan:empty { display: none; }
 /* Why: 备注有长有短，宽度算零再撑满，记分牌才不会跟着一伸一缩。 */
 #score .side .plan { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-#score .side span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+#score .side:nth-child(3):last-child .who { justify-content: flex-end; }
+#score .who em { flex: none; padding: 0 5px; background: #d8e2e8; color: #151c24; font-size: 11px; font-style: normal; line-height: 16px; }
+#score .out em { background: #ff9688; }
+#score .out strong { text-decoration: line-through; }
+#score .out { opacity: 0.6; }
 #score .side b { font-size: 18px; }
 #score .fill { position: absolute; left: 0; bottom: 0; height: 3px; }
 #score .side:nth-child(3):last-child .fill { left: auto; right: 0; }
@@ -500,37 +504,75 @@ footer {
 }
 #score small { color: #ffe4a1; font: 11px/1.4 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif; }
 /* Why: 多队混战时每队一小格，排满一整行，字幕让到下面。 */
-#score:has(.side:nth-child(4)) { width: 94%; }
-#score:has(.side:nth-child(4)) .side { flex: 1; min-width: 0; padding-inline: 10px; column-gap: 8px; }
-#score:has(.side:nth-child(4)) .side small { overflow: hidden; text-overflow: ellipsis; }
-#app:not(.cinema) #stage:has(> #panel[hidden]):has(#score .side:nth-child(4)) #story { top: calc(var(--head) + var(--gap) + 64px); }
-kbd { padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; color: var(--accent); }
+#score:has(> :nth-child(4)) { width: 94%; }
+#score:has(> :nth-child(4)) .side { flex: 1; min-width: 0; padding-inline: 10px; column-gap: 8px; }
+#score:has(> :nth-child(4)) .side small { overflow: hidden; text-overflow: ellipsis; }
+#app:not(.cinema) #stage:has(> #panel[hidden]):has(#score > :nth-child(4)) #story { top: calc(var(--head) + var(--gap) + 64px); }
 
-/* Why: 比分牌居中、字幕靠左，窗口窄了会叠在一起，字幕让到比分牌下面。 */
-@media (max-width: 1230px) {
-    #app:not(.cinema) #story { top: calc(var(--head) + var(--gap) + 64px); }
-    #bar button { padding-inline: 7px; gap: 4px; }
-    .brand span, .views svg { display: none; }
+@container (max-width: 990px) {
+    button { padding-inline: 7px; gap: 4px; }
+    .views svg { display: none; }
     select { padding-left: 9px; }
     #perspective { width: 121px; }
     #renderer { width: 83px; }
 }
+@container (max-width: 810px) {
+    button span { display: none; }
+    button { padding-inline: 9px; }
+}
+/* 再窄就把视野、图层和帧率收进一个下拉。 */
+@container (max-width: 640px) {
+    #more { display: flex; }
+    #tools { display: none; }
+    #tools.open {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px;
+        background: rgb(10 16 22 / 92%);
+        box-shadow: 0 6px 24px rgb(0 0 0 / 28%);
+        border: 1px solid rgb(183 209 228 / 26%);
+        border-radius: 5px;
+    }
+    #tools .views { flex-direction: column; align-items: stretch; }
+    #tools select { width: 100%; }
+    #tools button { flex: 1; border-color: var(--line); }
+    #tools button span { display: inline; }
+    #tools .telemetry { flex: none; width: 0; min-width: 100%; text-align: left; }
+}
+
+/* Why: 比分牌居中、字幕靠左，窗口窄了会叠在一起，字幕让到比分牌下面。 */
+@media (max-width: 1230px) {
+    #app:not(.cinema) #story { top: calc(var(--head) + var(--gap) + 64px); }
+    .brand span { display: none; }
+}
 @media (max-width: 1060px) {
-    #bar button span, .brand h1 { display: none; }
-    #bar button { padding-inline: 9px; }
+    .brand h1 { display: none; }
+    /* Why: 战况栏里已经有各队的胜利点，剩下的画面放不下比分牌。 */
+    #stage:has(> #panel:not([hidden])) :is(#score, #cinema-hint), .covered :is(#score, #cinema-hint) { display: none; }
 }
 @media (max-width: 790px) {
-    .telemetry { display: none; }
+    :root { --map: min(30vw, 25vh); --rail: min(275px, 53vw); }
     #selection { left: var(--gap); bottom: calc(var(--map) + 2 * var(--gap) + 36px); max-width: 48%; }
     .transport { width: 178px; padding-inline: 6px; }
     #clock { font-size: 13px; }
-    #bar { flex-wrap: wrap; padding: 5px 8px; gap: 4px; justify-content: center; }
-    #score .side { min-width: 0; }
+    #bar { padding-inline: 8px; }
+    /* 站点的入口在第一行，播放器的工具在第二行。 */
+    .embed { --head: 92px; }
+    .embed #bar { padding: 48px 8px 0; }
+    .modes { padding-left: 0; border-left: 0; }
+    #score { width: 94%; }
+    #score .side { flex: 1; min-width: 0; }
     #score .side small { display: none; }
     #app:not(.cinema) #story { top: calc(var(--head) + var(--gap) + 46px); }
-    #bar button { padding-inline: 6px; }
     .cinema #cinema-hint span { display: none; }
-    :root { --map: min(30vw, 25vh); --rail: min(275px, 53vw); --head: 80px; }
+    .cinema #story { left: var(--gap); max-width: calc(100% - 2 * var(--gap)); }
+    /* Why: 战况栏占去一半宽度，剩下的放不下字幕，栏里已经有事件和脚本记录。 */
+    #stage:has(> #panel:not([hidden])) :is(#caption, #ticker) { display: none; }
+    #opening h2 { flex-direction: column; align-items: center; }
     .map-heading span { display: none; }
 }
 @media (max-height: 650px) {

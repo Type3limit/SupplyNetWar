@@ -7,7 +7,7 @@ import { CODES, type Frame } from "./schema.js";
 import type { Notes } from "./store.js";
 import type { TimelineState } from "./timeline.js";
 
-const FEED_ITEMS = 8;
+const FEED_ITEMS = 10;
 const CHART_SURFACE = "#101b24";
 const CHART_GRID = "#263542";
 const CHART_INK = "#9badba";
@@ -278,7 +278,40 @@ export function teamName(scene: Scene, team: number): string {
     return members.length === 1 ? playerName(scene, members[0]!) : `队伍 ${team}`;
 }
 
-function countAtOrBefore(list: readonly { tick: number }[], tick: number): number {
+// 一队里都有谁：记分牌、名次和视野的选项要让人认得出是哪些脚本。
+export function teamLabel(scene: Scene, team: number): string {
+    const members = scene.teams.find((entry) => entry.id === team)?.members ?? [];
+    if (members.length === 0) return `队伍 ${team}`;
+    const names = members.map((id) => playerName(scene, id));
+    return names.length <= 2 ? names.join(" + ") : `${names[0]} 等 ${names.length} 人`;
+}
+
+export interface Place {
+    team: number;
+    vp: number;
+    worth: number;
+    out: boolean;
+    dim: boolean;
+}
+
+// 此刻各队的名次：出局的排在最后，其余先比胜利点，再比净资产。dim 是有队员正在限电。
+export function places(frame: Frame): Place[] {
+    const { teams, players } = frame;
+    const rows = Array.from({ length: teams.rows }, (_, row): Place => {
+        const team = teams.id[row]!;
+        const states = Array.from(players.state).filter((_, at) => players.team[at] === team);
+        return {
+            team,
+            vp: teams.vp[row]!,
+            worth: teams.worth[row]!,
+            out: states.length > 0 && states.every((state) => (state & CODES.player_state.eliminated) !== 0),
+            dim: states.some((state) => (state & CODES.player_state.brownout) !== 0),
+        };
+    });
+    return rows.sort((a, b) => Number(a.out) - Number(b.out) || b.vp - a.vp || b.worth - a.worth || a.team - b.team);
+}
+
+export function countAtOrBefore(list: readonly { tick: number }[], tick: number): number {
     let low = 0;
     let high = list.length;
     while (low < high) {
@@ -595,7 +628,7 @@ export function feedText(scene: Scene, item: FeedItem): string {
     }
 }
 
-function feedColor(scene: Scene, item: FeedItem): string {
+export function feedColor(scene: Scene, item: FeedItem): string {
     if (item.player !== 0) {
         return css(playerColor(scene, item.player), 1);
     }

@@ -441,7 +441,7 @@ test("按 B 打开的侧栏显示胜利点的预计时刻、收入和兵力曲�
     }
     const now = await state();
     const feed = await page.evaluate("window.snwPlayer.feed()");
-    const shown = feed.filter((item) => item.tick <= Math.ceil(now.time)).slice(-8).reverse();
+    const shown = feed.filter((item) => item.tick <= Math.ceil(now.time)).slice(-10).reverse();
     assert.equal(await page.evaluate("document.querySelectorAll('#feed .item').length"), shown.length);
     const index = shown.findIndex((item) => item.at !== null && item.tick >= 100);
     assert.ok(index >= 0, "事件流里有带位置的事件");
@@ -533,6 +533,8 @@ test("电影视角全屏显示战场，旋转和缩放独立于战术视角，�
     await nextFrames();
     const cinema = await state();
     assert.equal((await rect("#stage")).width, WIDTH);
+    assert.ok((await rect("#bar")).height > 0 && (await rect("#timeline")).height > 0, "刚进入时顶栏和时间轴还在");
+    await page.waitFor("!document.querySelector('#app').classList.contains('awake')", 5000, "静止时收起顶栏和时间轴");
     for (const id of ["#bar", "#timeline", "#minimap", "#panel", ".overlay"]) assert.equal((await rect(id)).height, 0);
     await press("KeyS", "s");
     await press("KeyN", "n");
@@ -554,6 +556,8 @@ test("电影视角全屏显示战场，旋转和缩放独立于战术视角，�
     await nextFrames();
     assert.notDeepEqual((await state()).camera, after.camera);
     await page.waitFor("!document.querySelector('#app').classList.contains('awake')", 5000, "静止时隐藏提示");
+    // 等比分牌滑到位、提示淡出。
+    await sleep(400);
     const region = { left: 0, right: WIDTH, top: 0, bottom: HEIGHT };
     const image = await page.screenshot();
     if (process.env.SNW_SHOTS !== undefined) writeFileSync(join(process.env.SNW_SHOTS, "11-cinema.png"), image);
@@ -564,7 +568,8 @@ test("电影视角全屏显示战场，旋转和缩放独立于战术视角，�
     await page.waitFor(`window.snwPlayer.state().time > ${before.time} && !window.snwPlayer.state().waiting`, 10000, "电影视角跳转");
     await press("ArrowLeft", "ArrowLeft");
     await page.waitFor(`Math.abs(window.snwPlayer.state().time - ${before.time}) < 1e-6 && !window.snwPlayer.state().waiting`, 10000, "电影视角跳回");
-    await nextFrames();
+    await page.waitFor("!document.querySelector('#app').classList.contains('awake')", 5000, "静止时又收起顶栏和时间轴");
+    await sleep(400);
     const back = decodePng(await page.screenshot());
     assert.equal(changedPixels(first, back, region), 0);
     await page.wheel(x, y, -4000);
@@ -931,6 +936,69 @@ test("电影视角播放到最后一帧时自动暂停，再按空格从开场�
         assert.deepEqual(shot.problems, []);
     } finally {
         await shot.close();
+    }
+});
+
+test("播到最后一刻弹出结算，重看从头播放，关掉结算以后留在终局画面", async () => {
+    const start = facts.result.tick - 12;
+    const names = encodeURIComponent(JSON.stringify(["甲方脚本", "乙方脚本"]));
+    const shot = await openPage(browser, `${server.url}?tick=${start}&paused=1&cinema=1&names=${names}`, { width: WIDTH, height: HEIGHT });
+    const click = async (selector) => {
+        const [x, y] = await shot.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+        await shot.click(x, y);
+    };
+    const finish = async () => {
+        await shot.waitFor(`window.snwPlayer?.state().time === ${start} && !window.snwPlayer.state().waiting`, 30000, "定位到回放尾部");
+        assert.equal(await shot.evaluate("document.querySelector('#result').hidden"), true);
+        await shot.send("Input.dispatchKeyEvent", { type: "keyDown", code: "Space", key: " " });
+        await shot.send("Input.dispatchKeyEvent", { type: "keyUp", code: "Space", key: " " });
+        await shot.waitFor("!document.querySelector('#result').hidden", 5000, "弹出结算");
+    };
+    try {
+        await finish();
+        const text = await shot.evaluate("document.querySelector('#result').innerText");
+        assert.ok(text.includes("甲方脚本") && text.includes("乙方脚本"), text);
+        assert.match(text, facts.result.winner_team === null ? /平局/ : /(甲方脚本|乙方脚本) 获胜/);
+        assert.equal(await shot.evaluate("document.title"), "甲方脚本 对 乙方脚本 · 补给网战争");
+        assert.equal(await shot.evaluate("document.querySelector('#rematch').hidden"), true, "单独打开时不能再打一场");
+        await click("#dismiss");
+        await sleep(300);
+        assert.equal(await shot.evaluate("document.querySelector('#result').hidden"), true);
+        await shot.send("Input.dispatchKeyEvent", { type: "keyDown", code: "ArrowLeft", key: "ArrowLeft" });
+        await shot.send("Input.dispatchKeyEvent", { type: "keyUp", code: "ArrowLeft", key: "ArrowLeft" });
+        await shot.waitFor(`window.snwPlayer.state().time < ${start} && !window.snwPlayer.state().waiting`, 10000, "后退");
+        await shot.evaluate("window.snwPlayer.state().paused");
+        await shot.send("Input.dispatchKeyEvent", { type: "keyDown", code: "Space", key: " " });
+        await shot.send("Input.dispatchKeyEvent", { type: "keyUp", code: "Space", key: " " });
+        await shot.waitFor("!document.querySelector('#result').hidden", 20000, "再次播到末尾又弹出结算");
+        await click("#again");
+        await shot.waitFor("window.snwPlayer.state().time > 0 && window.snwPlayer.state().time < 60 && !window.snwPlayer.state().paused && document.querySelector('#result').hidden", 5000, "重看一遍");
+        assert.deepEqual(shot.problems, []);
+    } finally {
+        await shot.close();
+    }
+});
+
+test("窗口窄时视野、图层和帧率收进下拉，按 Esc 收起；从开打看起时定位到第一场大规模交战之前", async () => {
+    const small = await openPage(browser, `${server.url}?start=action&quality=low`, { width: 412, height: 760 });
+    try {
+        await small.waitFor("window.snwPlayer?.state().time > 0 && !window.snwPlayer.state().waiting && document.querySelector('#notice').hidden", 40000, "开始播放");
+        const { time, ticksPerSecond } = await small.evaluate("window.snwPlayer.state()");
+        const battle = await small.evaluate("window.snwPlayer.markers().find(marker => marker.kind === 'battle')?.tick");
+        if (battle !== undefined) assert.ok(time >= battle - 12 * ticksPerSecond && time <= battle, `从 ${time} 看起，第一场大规模交战在 ${battle}`);
+        const shown = "document.querySelector('#perspective').getBoundingClientRect().height > 0";
+        assert.equal(await small.evaluate(shown), false);
+        await small.evaluate("document.querySelector('#more').click()");
+        assert.equal(await small.evaluate(shown), true);
+        await small.waitFor("document.querySelector('#fps').textContent !== ''", 5000, "下拉里的帧率");
+        const inside = await small.evaluate("['#perspective', '#renderer', '#layer-supply', '#director', '#fps'].every(id => { const b = document.querySelector(id).getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.height > 0; })");
+        assert.ok(inside, "下拉里的控件都在窗口内");
+        await small.send("Input.dispatchKeyEvent", { type: "keyDown", code: "Escape", key: "Escape" });
+        await small.send("Input.dispatchKeyEvent", { type: "keyUp", code: "Escape", key: "Escape" });
+        assert.equal(await small.evaluate(shown), false);
+        assert.deepEqual(small.problems, []);
+    } finally {
+        await small.close();
     }
 });
 
