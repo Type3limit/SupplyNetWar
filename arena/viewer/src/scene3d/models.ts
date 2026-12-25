@@ -1,5 +1,5 @@
 import type { Scene } from "../scene.js";
-import { flak, heavy, mirrored, pioneer, sapper, siege } from "./armor.js";
+import { destroyer, flak, heavy, mirrored, pioneer, sapper, siege } from "./armor.js";
 import { TIRE, aerial, axle, bed, cab, chassisScale, fitChassis } from "./vehicles.js";
 import { raider, recon } from "./wheeled.js";
 import { type Builder, linear } from "./kit.js";
@@ -8,7 +8,7 @@ import { homestead } from "./homestead.js";
 import type { Dwelling } from "./rural.js";
 import { fort, supplyStation, watchtower } from "./outworks.js";
 import { FINISH } from "./weathering.js";
-import { infantry } from "./infantry.js";
+import { assault, infantry } from "./infantry.js";
 import { bridgeModel } from "./bridges.js";
 import { airfield, powerPlant, radarStation, silo } from "./landmarks.js";
 import { gunship } from "./gunship.js";
@@ -678,7 +678,7 @@ const STRUCTURES: Record<string, (size: number) => Model> = {
     radar_station: radarStation,
 };
 
-const UNITS: Record<string, (detail: boolean) => Model> = { infantry, raider, heavy, siege, truck, pioneer, scout: recon, sapper, gunship, flak };
+const UNITS: Record<string, (detail: boolean) => Model> = { infantry, assault, destroyer, raider, heavy, siege, truck, pioneer, scout: recon, sapper, gunship, flak };
 
 function fallback(size: number): Model {
     const m = new Maker();

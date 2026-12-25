@@ -82,7 +82,7 @@ const fn hold_params(d: [i64; 13]) -> [ParamSpec; 13] {
     ]
 }
 
-const PARAMS: [ParamSpec; 13] = hold_params([3, 2, 2, 0, 3, 476, 1, 15, 0, 35, 67, 441, 112]);
+const PARAMS: [ParamSpec; 13] = hold_params([3, 2, 2, 0, 3, 476, 1, 15, 0, 35, 67, 270, 112]);
 const TURTLE_PARAMS: [ParamSpec; 13] = hold_params([2, 2, 1, 1, 5, 300, 2, 8, 0, 30, 62, 240, 100]);
 
 const RULE_CORE: &str = "不主动进攻敌方核心";

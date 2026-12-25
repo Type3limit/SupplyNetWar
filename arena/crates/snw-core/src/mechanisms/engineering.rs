@@ -20,8 +20,32 @@ pub fn worker(world: &World, owner: u32, center: Point, busy: &[u32]) -> Option<
         .map(|u| u.id)
 }
 
-pub fn clearable(target: &Structure) -> bool {
+pub fn clearable(world: &World, team: u32, target: &Structure) -> bool {
+    if target.kind == StructureKind::Wall {
+        return target.team != 0
+            && target.team != team
+            && world.rules.engineering.is_some_and(|e| e.wall_support_range.is_some());
+    }
     target.kind.is_landmark() && !target.kind.is_facility() && target.team == 0 && target.owner == 0
+}
+
+pub fn near_wall(world: &World, owner: u32, center: Point) -> bool {
+    let Some(range) = world.rules.engineering.and_then(|e| e.wall_support_range) else { return false };
+    world.structures.iter().any(|s| {
+        s.owner == owner
+            && s.kind == StructureKind::Wall
+            && s.built
+            && s.hp > 0
+            && s.pos.d2(center) <= i64::from(range).pow(2)
+    })
+}
+
+pub fn wall_build(world: &World, owner: u32, kind: StructureKind, center: Point) -> bool {
+    match kind {
+        StructureKind::Wall => world.rules.engineering.is_some_and(|e| e.wall_support_range.is_some()),
+        StructureKind::Turret | StructureKind::Bunker | StructureKind::Lance => near_wall(world, owner, center),
+        _ => false,
+    }
 }
 
 pub fn unload(world: &mut World) {

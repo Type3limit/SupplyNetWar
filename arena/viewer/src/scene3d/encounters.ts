@@ -1,3 +1,4 @@
+import { isSoldier } from "../scene.js";
 import { findIndex } from "../frame.js";
 import { visibleUnit, type View } from "../renderer.js";
 import type { Frame } from "../schema.js";
@@ -79,7 +80,7 @@ class NeighborGrid {
             if (prev.id[j] !== id || !visibleUnit(prev, j, scene, perspective)) continue;
             this.vx[i] = (x - prev.x[j]!) * scale;
             this.vz[i] = (z - prev.y[j]!) * scale;
-            if (scene.unit_kinds[u.kind[i]!] !== "infantry" || Math.abs(this.vx[i]!) + Math.abs(this.vz[i]!) > 1.12) continue;
+            if (!isSoldier(scene.unit_kinds[u.kind[i]!]) || Math.abs(this.vx[i]!) + Math.abs(this.vz[i]!) > 1.12) continue;
             const cycle = idleCycle(id, frame.tick / scene.ticksPerSecond);
             const t = cycle - Math.floor(cycle);
             if (t <= 0.11 || t >= 0.423 || hash(id, Math.floor(cycle) + 936) >= 0.31) continue;
@@ -103,7 +104,7 @@ class NeighborGrid {
         for (let row = bin - ROW; row <= bin + ROW; row += ROW) {
             for (let key = row - 1; key <= row + 1; key++) {
                 for (let j = this.buckets.get(key) ?? -1; j >= 0; j = this.links[j]!) {
-                    if (j === i || scene.unit_kinds[u.kind[j]!] !== "infantry" || scene.teamOf.get(u.owner[j]!) !== team) continue;
+                    if (j === i || !isSoldier(scene.unit_kinds[u.kind[j]!]) || scene.teamOf.get(u.owner[j]!) !== team) continue;
                     const r2 = (u.x[j]! / cell - x) ** 2 + (u.y[j]! / cell - z) ** 2;
                     if (r2 < 0.04 || r2 >= best) continue;
                     other = j;
@@ -172,7 +173,7 @@ class NeighborGrid {
                     const vz = this.vz[j]! - this.vz[i]!;
                     const speed2 = vx * vx + vz * vz;
                     if (speed2 < 0.09) continue;
-                    const vehicle = scene.unit_kinds[u.kind[j]!] !== "infantry";
+                    const vehicle = !isSoldier(scene.unit_kinds[u.kind[j]!]);
                     const rel = ease((Math.sqrt(speed2) - 0.3) / 4.2);
                     const approaching = -(vx * dx + vz * dz) / speed2;
                     const t = Math.min(0.27, Math.max(0, approaching));
@@ -235,7 +236,7 @@ export class Signals {
         this.grid.index(view, frame);
         const u = frame.units;
         for (let i = 0; i < u.rows; i++) {
-            if (scene.unit_kinds[u.kind[i]!] !== "infantry" || hash(u.id[i]!, 907) <= 0.72) continue;
+            if (!isSoldier(scene.unit_kinds[u.kind[i]!]) || hash(u.id[i]!, 907) <= 0.72) continue;
             if (!visibleUnit(u, i, scene, perspective)) continue;
             const other = this.grid.closest(view, frame, i);
             if (other >= 0) pairs.push({ from: i, to: other });

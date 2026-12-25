@@ -1,7 +1,7 @@
 use snw_geometry::passability::Tread;
 use snw_protocol::{Event, Power, StructureKind};
 
-use crate::mechanisms::{capture, overdrive};
+use crate::mechanisms::{capture, engineering, overdrive};
 use crate::placement::{Newborn, spawn_point};
 use crate::world::{Notice, World, mover};
 
@@ -37,22 +37,26 @@ fn advance_sites(world: &mut World) {
         if site.built || world.player(site.owner).brownout {
             continue;
         }
-        if site.kind.is_fieldwork() {
-            let Some(worker) = crate::mechanisms::engineering::worker(world, site.owner, site.pos, &builders) else {
+        if site.kind.is_fieldwork() || !supported(world, index, &mut found) {
+            if !site.kind.is_fieldwork() && !engineering::wall_build(world, site.owner, site.kind, site.pos) {
                 continue;
-            };
+            }
+            let Some(worker) = engineering::worker(world, site.owner, site.pos, &builders) else { continue };
             builders.push(worker);
-        } else if !supported(world, index, &mut found) {
-            continue;
         }
+        let fortified = matches!(site.kind, StructureKind::Fort | StructureKind::Watchtower)
+            && engineering::near_wall(world, site.owner, site.pos);
         let build_ms = world.rules.structures[site.kind].build_ms.unwrap_or(0);
         let max_hp = world.structure_max_hp(site.kind, site.owner);
         let site = &mut world.structures[index];
-        site.progress_ms += tick_ms;
+        site.progress_ms += if fortified { 2 * tick_ms } else { tick_ms };
         if site.progress_ms < build_ms {
             continue;
         }
         site.built = true;
+        if site.kind == StructureKind::Silo {
+            site.arm_ms = world.rules.strike.and_then(|s| s.initial_charge_ms).unwrap_or(0);
+        }
         site.hp = max_hp.saturating_sub(site.damage_taken).max(1);
         site.joined_grid = false;
         let notice = Notice::Owner { player: site.owner, event: Event::Completed { tick, id: site.id } };

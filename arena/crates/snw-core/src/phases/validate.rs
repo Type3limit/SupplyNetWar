@@ -159,8 +159,10 @@ fn validate_player(
         repair: false,
         slots: BTreeMap::new(),
     };
-    for s in world.structures.iter().filter(|s| s.owner == player && !s.built && s.kind.is_fieldwork()) {
-        if let Some(worker) = engineering::worker(world, player, s.pos, &ledger.builders) {
+    for s in world.structures.iter().filter(|s| s.owner == player && !s.built) {
+        if needs_builder(world, player, s.kind, s.pos)
+            && let Some(worker) = engineering::worker(world, player, s.pos, &ledger.builders)
+        {
             ledger.builders.push(worker);
         }
     }
@@ -191,7 +193,7 @@ fn book(world: &World, player: u32, ledger: &mut Ledger, directive: &Directive) 
     match directive {
         Directive::Build { kind, center } => {
             ledger.energy -= world.structure_cost(*kind);
-            if kind.is_fieldwork()
+            if needs_builder(world, player, *kind, *center)
                 && let Some(id) = engineering::worker(world, player, *center, &ledger.builders)
             {
                 ledger.builders.push(id);
@@ -289,7 +291,7 @@ fn check_clear(
     }
     let target = visible_entity(context, target).ok_or(Reason::NoSuchEntity)?;
     let Entity::Structure(s) = target else { return Err(Reason::NotAllowed) };
-    if !engineering::clearable(s) {
+    if !engineering::clearable(world, context.team, s) {
         return Err(Reason::NotAllowed);
     }
     let mut verdict = Verdict::default();
@@ -653,7 +655,8 @@ fn check_attack(
         }
         // Why: 规则 7.10：打不着空中的武器不能指定空中单位为目标，只打空中的不能指定地面目标。
         let airborne = victim.is_some_and(|victim| victim.flies(world));
-        if entity.weapon(world).is_none_or(|weapon| victim.is_some() && !weapon.hits(airborne)) {
+        let vehicle = matches!(victim, Some(Entity::Unit(u)) if world.rules.units[u.kind].mobility == Some(snw_protocol::Mobility::Vehicle));
+        if entity.weapon(world).is_none_or(|weapon| victim.is_some() && !weapon.can_target(airborne, vehicle)) {
             verdict.note(Reason::NotAllowed);
         }
         note_slot(context, ledger, entity, queued && matches!(entity, Entity::Unit(_)), &mut verdict);
@@ -748,6 +751,10 @@ fn check_stance(context: &Context, ledger: &Ledger, ids: &[i64], mode: Stance) -
         }
     });
     verdict.finish(|| Directive::Stance { units: group.units, mode })
+}
+
+fn needs_builder(world: &World, player: u32, kind: StructureKind, center: Point) -> bool {
+    kind.is_fieldwork() || (engineering::wall_build(world, player, kind, center) && !has_anchor(world, player, center))
 }
 
 fn has_anchor(world: &World, player: u32, center: Point) -> bool {
@@ -849,7 +856,7 @@ fn check_build(context: &Context, ledger: &Ledger, kind: StructureKind, x: i64, 
     if !terrain_fits(context, kind, center, rect) {
         verdict.note(Reason::BadTerrain);
     }
-    if kind.is_fieldwork() {
+    if needs_builder(world, context.player, kind, center) {
         if engineering::worker(world, context.player, center, &ledger.builders).is_none() {
             verdict.note(Reason::NoAnchor);
         }

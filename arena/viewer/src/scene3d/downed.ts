@@ -1,3 +1,4 @@
+import { isSoldier } from "../scene.js";
 import { Vector3 } from "three";
 import { findIndex } from "../frame.js";
 import { emptyMotion, interpolateUnits } from "../interpolate.js";
@@ -100,7 +101,7 @@ export class Downed {
             if (events.what[i] !== CODES.what.vanished) continue;
             const structure = events.class[i] === CODES.class.structure;
             const kind = (structure ? scene.structure_kinds : scene.unit_kinds)[events.kind[i]!]!;
-            if (kind === "infantry" || kind === "tree" || (structure && !events.value[i])) continue;
+            if (isSoldier(kind) || kind === "tree" || (structure && !events.value[i])) continue;
             if (!pointVisible(at, events.x[i]!, events.y[i]!)) continue;
             const time = (frame.tick + killFlight(scene, frame, events.id[i]!) - impact) / hz;
             body.disturb(time, events.x[i]! / cell, events.y[i]! / cell, structure ? 7.4 : 5.1);
@@ -133,7 +134,7 @@ export class Downed {
         let best = 1.19 ** 2;
         let other = -1;
         for (let j = 0; j < past.rows; j++) {
-            if (scene.unit_kinds[past.kind[j]!] !== "infantry" || scene.teamOf.get(past.owner[j]!) !== team) continue;
+            if (!isSoldier(scene.unit_kinds[past.kind[j]!]) || scene.teamOf.get(past.owner[j]!) !== team) continue;
             if (!visibleUnit(past, j, scene, perspective)) continue;
             const dx = anchor.x - past.x[j]! / cell;
             const dz = anchor.z - past.y[j]! / cell;
@@ -259,7 +260,7 @@ export class Downed {
             if (shots.target[i] !== id || !pointVisible(at, shots.from_x[i]!, shots.from_y[i]!)) continue;
             const structure = shots.class[i] === CODES.class.structure;
             const kind = (structure ? scene.structure_kinds : scene.unit_kinds)[shots.kind[i]!]!;
-            const strength = ARCS.has(kind) ? 1.34 : structure || kind === "heavy" ? 0.84 : 0.32;
+            const strength = ARCS.has(kind) ? 1.34 : structure || kind === "heavy" || kind === "destroyer" ? 0.84 : 0.32;
             if (strength < force) continue;
             force = strength;
             angle = Math.atan2(z - shots.from_y[i]! / cell, x - shots.from_x[i]! / cell);
@@ -271,7 +272,7 @@ export class Downed {
 
     private before(start: Pose, view: View, index: number, heights: Heights, body: Fall | null, weight: number): void {
         const id = view.next.units.id[index]!;
-        const speed = view.scene.rules.units.infantry?.speed ?? 0;
+        const speed = view.scene.rules.units[view.scene.unit_kinds[view.next.units.kind[index]!]!]?.speed ?? 0;
         const rate = cadence(speed / view.scene.map.cell, start.width);
         let shot = Infinity;
         this.impulses.reset();

@@ -6,7 +6,6 @@ use crate::geometry::within;
 use crate::situation::{Situation, position};
 
 const REMEMBER_MS: u32 = 120_000;
-// 再造一座发射井、充满能要两分半，记得比这久才等得到齐射。
 const DENIED_MS: u32 = 300_000;
 const ARMOR_PCT: u32 = 40;
 const SOFT_PCT: u32 = 60;
@@ -72,7 +71,9 @@ impl Intel {
     // Why: 重击塔专打重甲，速射堡专压步兵和游骑，两样都打不着天上的；见到武装直升机或者看不清对手时放炮塔。
     pub fn tower(&self, rules: &Rules) -> StructureKind {
         let ready = |kind: StructureKind| rules.structures[kind].buildable;
-        let soft = self.share(rules, UnitKind::Infantry) + self.share(rules, UnitKind::Raider);
+        let soft = self.share(rules, UnitKind::Infantry)
+            + self.share(rules, UnitKind::Assault)
+            + self.share(rules, UnitKind::Raider);
         if self.count(UnitKind::Gunship) > 0 {
             StructureKind::Turret
         } else if self.share(rules, UnitKind::Heavy) >= ARMOR_PCT && ready(StructureKind::Lance) {
@@ -106,18 +107,24 @@ impl Intel {
         for (_, weight) in &mut mix {
             *weight *= 100;
         }
-        let shoots_up = |kind: UnitKind| rules.units[kind].weapon().is_some_and(|gun| gun.hits(true));
-        let guard: u32 =
-            UnitKind::ALL.iter().filter(|kind| shoots_up(**kind)).map(|kind| self.share(rules, *kind)).sum();
-        for kind in UnitKind::ALL {
+        let mut costs = [0u32; UnitKind::ALL.len()];
+        for (kind, _) in self.seen.values() {
+            costs[kind.index()] += rules.units[*kind].cost;
+        }
+        let total = costs.iter().sum::<u32>().max(1);
+        let share = |kind: UnitKind| costs[kind.index()] * 100 / total;
+        let guard: u32 = rules.units.kinds().filter(|k| rules.units[*k].anti_air).map(share).sum();
+        for kind in rules.units.kinds().filter(|k| share(*k) > 0) {
             let answer = match kind {
-                UnitKind::Heavy if flying => UnitKind::Gunship,
+                UnitKind::Heavy if flying && guard < OPEN_SKY_PCT => UnitKind::Gunship,
+                UnitKind::Heavy if rules.units[UnitKind::Destroyer].cost > 0 => UnitKind::Destroyer,
+                UnitKind::Siege | UnitKind::Destroyer if rules.units[UnitKind::Assault].cost > 0 => UnitKind::Assault,
                 UnitKind::Raider if flying && guard < OPEN_SKY_PCT => UnitKind::Gunship,
-                UnitKind::Infantry | UnitKind::Heavy => UnitKind::Heavy,
+                UnitKind::Infantry | UnitKind::Assault | UnitKind::Heavy => UnitKind::Heavy,
                 UnitKind::Raider | UnitKind::Gunship => UnitKind::Infantry,
                 _ => UnitKind::Raider,
             };
-            let weight = self.share(rules, *kind) * whole;
+            let weight = share(kind) * whole;
             match mix.iter_mut().find(|(have, _)| *have == answer) {
                 Some((_, total)) => *total += weight,
                 None => mix.push((answer, weight)),

@@ -1,3 +1,4 @@
+import { isSoldier } from "../scene.js";
 import {
     ACESFilmicToneMapping,
     DirectionalLight,
@@ -169,16 +170,18 @@ const ROTOR_STOP_SECONDS = 2.6;
 const TREMOR_SECONDS = 1.6;
 // 认旗插在车尾或背上：离单位中心多远、多高、多大。
 const PENNANTS: Readonly<Record<string, readonly [number, number, number]>> = {
+    assault: [-0.13, 0.62, 0.52],
     infantry: [-0.13, 0.62, 0.52],
     raider: [-0.74, 0.52, 0.95],
     scout: [-0.6, 0.6, 0.95],
     truck: [-0.95, 0.9, 0.95],
     heavy: [-0.72, 0.78, 1.1],
+    destroyer: [-0.84, 0.56, 1.06],
     siege: [-0.92, 0.66, 1.1],
     flak: [-0.78, 0.62, 1.05],
 };
 const GAIT_TICKS = 4;
-const DUSTY = new Set(["raider", "heavy", "siege", "truck", "pioneer", "flak"]);
+const DUSTY = new Set(["raider", "heavy", "siege", "destroyer", "truck", "pioneer", "flak"]);
 
 function toLinear(color: Srgb): Rgb {
     const channel = (value: number): number => (value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4));
@@ -1123,7 +1126,7 @@ class ThreeRenderer implements Renderer {
             const pool = close ? actors.pool("u:" + kind + "-detail", () => closeModel(kind, scene), 64) : this.unitPool(actors, scene, kind);
             const palette = this.paletteOf(scene, u.owner[index]!);
             const state = u.state[index]!;
-            const soldier = kind === "infantry";
+            const soldier = isSoldier(kind);
             const wheeled = kind === "truck" || kind === "raider" || kind === "scout";
             const speed = scene.rules.units[kind]?.speed ?? 0;
             const drive = near && !aloft && drives(kind) ? this.drive : null;
@@ -1217,7 +1220,7 @@ class ThreeRenderer implements Renderer {
                     pressure.brush(heights, this.palm, angle, motion.gesture.brush);
                 }
             }
-            if (!aloft && !this.wet(heights, x, z)) this.decals.foot(x, z, radius * (kind === "infantry" ? 0.85 : 1.54), false);
+            if (!aloft && !this.wet(heights, x, z)) this.decals.foot(x, z, radius * (isSoldier(kind) ? 0.85 : 1.54), false);
             const top = base + pool.model.height;
             const pixels = this.pixelsAt(x, level, z, radius * 2);
             if (!this.optics.cinematic) {
@@ -1482,7 +1485,7 @@ class ThreeRenderer implements Renderer {
                 const height = this.heightOf(view, scene, frame, shots.target[index]!);
                 const y1 = height ?? (!arc && at ? Math.max(floor + 0.09, at.chest) : floor + (arc ? 0.1 : 0.6));
                 const gunship = !structure && this.flies(scene, kind);
-                const heavy = structure || arc || kind === "heavy" || gunship;
+                const heavy = structure || arc || kind === "heavy" || kind === "destroyer" || gunship;
                 const color = heavy ? HEAVY_FIRE : LIGHT_FIRE;
                 const seed = shots.shooter[index]! * 31 + frame.tick;
                 const flare = scatter(seed, 49);
@@ -1498,7 +1501,7 @@ class ThreeRenderer implements Renderer {
                         if (t < 0.125) this.fire.flash(seed, x0, y0, z0, direction, heavy, t, lift);
                         const ox = fx / cell + Math.cos(angle) * reach;
                         const oz = fy / cell + Math.sin(angle) * reach;
-                        const oy = groundAt(heights, fx / cell, fy / cell) + lift * (kind === "infantry" ? 0.81 : 1);
+                        const oy = groundAt(heights, fx / cell, fy / cell) + lift * (isSoldier(kind) ? 0.81 : 1);
                         if (!gunship) this.fire.exhaust(seed, ox, oy, oz, direction, heavy, t, lift);
                     }
                     if (!arc && age >= flight && this.pixelsAt(x1, y1, z1, 1) > 19 && inFrame(this.camera, x1, y1, z1, 3.1)) {
@@ -1736,16 +1739,16 @@ class ThreeRenderer implements Renderer {
         if (!actors.covers(x, z)) return;
         const pixels = this.pixelsAt(x, 0, z, 1);
         const close = this.governor.settings.detail && pixels >= 24;
-        if (kind === "infantry") {
+        if (isSoldier(kind)) {
             if (close && (this.snow || pixels > 38)) {
-                const speed = (scene.rules.units.infantry?.speed ?? 0) / scene.map.cell;
+                const speed = (scene.rules.units[kind]?.speed ?? 0) / scene.map.cell;
                 const rate = stepRate(id, cadence(speed, shoulderWidth(id)));
                 const stride = phaseAt(id, view.time / scene.ticksPerSecond, rate);
                 this.groundEffects.steps(view, heights, id, stride, rate, frame.tick - 1, this.snow !== undefined);
             }
             if (age > REST_TICKS) return;
         }
-        const pool = close && kind !== "infantry" ? actors.pool("u:" + kind + "-detail", () => closeModel(kind, scene), 64) : this.unitPool(actors, scene, kind);
+        const pool = close && !isSoldier(kind) ? actors.pool("u:" + kind + "-detail", () => closeModel(kind, scene), 64) : this.unitPool(actors, scene, kind);
         const ground = groundAt(heights, x, z);
         const delay = killFlight(scene, frame, id);
         const where = this.where;
@@ -1763,7 +1766,7 @@ class ThreeRenderer implements Renderer {
         where.travel = 0;
         where.suspension = 0;
         where.fill = 1;
-        if (kind === "infantry" && this.governor.settings.detail && this.pixelsAt(x, ground, z, 1) >= 5.5) {
+        if (isSoldier(kind) && this.governor.settings.detail && this.pixelsAt(x, ground, z, 1) >= 5.5) {
             const elapsed = (age - delay) / scene.ticksPerSecond;
             const sink = MathUtils.smoothstep(age, REST_TICKS - 19, REST_TICKS);
             const body = this.downed.place(view, frame, row, heights, pool.model, this.impulses, elapsed, 0.57 * sink);
@@ -1774,7 +1777,7 @@ class ThreeRenderer implements Renderer {
             this.tints.team = this.paletteOf(scene, events.owner[row]!).team;
             this.tints.light = DARK_LAMP;
             const near = this.pixelsAt(x, ground, z, 1) >= 24;
-            const remains = near ? actors.pool("u:infantry-detail", () => closeModel("infantry"), 64) : pool;
+            const remains = near ? actors.pool("u:" + kind + "-detail", () => closeModel(kind), 64) : pool;
             remains.add(where, this.tints);
             this.anchorPose(remains, id);
             const variant = id % UNIFORMS.length;
@@ -1793,7 +1796,7 @@ class ThreeRenderer implements Renderer {
             this.groundEffects.landing(heights, body, elapsed, this.snow !== undefined);
             return;
         }
-        if (age < delay && kind === "infantry") {
+        if (age < delay && isSoldier(kind)) {
             where.y = ground;
             where.rise = 1;
             this.tints.body = WHITE;
@@ -1802,7 +1805,7 @@ class ThreeRenderer implements Renderer {
             pool.add(where, this.tints);
             return;
         }
-        if (kind === "infantry") {
+        if (isSoldier(kind)) {
             const t = (age - delay) / 21;
             if (t >= 1) return;
             const wet = this.wet(heights, x, z);

@@ -861,6 +861,13 @@ class WebglRenderer implements Renderer {
             case "heavy":
                 batch.push(x, y, r * 0.92, r * 0.92, angle, SHAPE.box, color, alpha, r * 0.3, 1, 0, 0);
                 return;
+            case "assault":
+                batch.push(x, y, r, r, angle + Math.PI / 6, SHAPE.polygon, color, alpha, shade, 1, 6, 0);
+                return;
+            case "destroyer":
+                batch.line(x, y, x + Math.cos(angle) * r * 2.1, y + Math.sin(angle) * r * 2.1, r * 0.32, color, alpha, 0);
+                batch.push(x, y, r, r * 0.75, angle, SHAPE.box, color, alpha, r * 0.27, 1, 0, 0);
+                return;
             case "siege":
                 batch.line(x, y, x + Math.cos(angle) * r * 1.75, y + Math.sin(angle) * r * 1.75, r * 0.46, color, alpha, 0);
                 batch.push(x, y, r * 0.86, 0, 0, SHAPE.disc, color, alpha, shade, 1, 0, 0);
@@ -910,7 +917,7 @@ class WebglRenderer implements Renderer {
         if (scene.rules.units[kind]?.mobility === "air") this.under.push(x + radius * 0.9, y + radius * 1.2, radius * 0.9, 0, 0, SHAPE.disc, INK, 0.4, radius * 0.5, 1, 0, 0);
         this.glyph(this.under, kind, x, y, radius + edge, angle, INK, 0.9, 0);
         this.glyph(this.under, kind, x, y, radius, angle, color, 1, Math.max(pixel * 1.5, radius * 0.18));
-        if (kind === "infantry" || kind === "heavy" || kind === "pioneer") {
+        if (kind === "infantry" || kind === "assault" || kind === "heavy" || kind === "pioneer") {
             this.under.push(x, y, radius * 0.7, radius * 0.45, angle, SHAPE.pointer, WHITE, 0.9, 0, 1, 0, 0);
         }
         const state = u.state[index]!;

@@ -270,12 +270,16 @@ pub struct Player {
     pub(crate) repair_ready_ms: u32,
     pub(crate) rejected: Vec<Rejection>,
     pub(crate) events: Vec<Event>,
-    pub(crate) damage: BTreeMap<u32, (u32, u32)>,
+    pub(crate) damage: BTreeMap<u32, (u32, u32, snw_protocol::DamageHit)>,
     pub(crate) inbox: Vec<InboxMsg>,
     pub(crate) terrain_sent: BitGrid,
 }
 
 impl Player {
+    pub fn events_since(&self, tick: u32) -> impl Iterator<Item = &Event> {
+        self.events.iter().rev().take_while(move |event| event.tick() >= tick)
+    }
+
     pub fn rejections(&self) -> &[Rejection] {
         &self.rejected
     }
@@ -347,7 +351,7 @@ pub(crate) enum Notice {
     Owner { player: u32, event: Event },
     All(Event),
     Witnessed { owner: u32, seen_by: u64, event: Event },
-    Damaged { player: u32, id: u32, amount: u32 },
+    Damaged { player: u32, id: u32, amount: u32, hit: snw_protocol::DamageHit },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

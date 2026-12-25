@@ -530,6 +530,40 @@ impl<'de> Deserialize<'de> for EntityType {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Bearing {
+    N,
+    Ne,
+    E,
+    Se,
+    S,
+    Sw,
+    W,
+    Nw,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HitSource {
+    Weapon,
+    Missile,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DamageHit {
+    pub kind: EntityKind,
+    pub entity_type: EntityType,
+    pub x: i32,
+    pub y: i32,
+    pub hp: u32,
+    pub source: HitSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<Bearing>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attacker: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
     Completed {
@@ -643,6 +677,8 @@ pub enum Event {
         tick: u32,
         id: u32,
         amount: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hit: Option<DamageHit>,
     },
 }
 

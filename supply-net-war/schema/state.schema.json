@@ -440,7 +440,9 @@
                       "scout",
                       "sapper",
                       "gunship",
-                      "flak"
+                      "flak",
+                      "destroyer",
+                      "assault"
                     ]
                   },
                   "done": {
@@ -575,7 +577,9 @@
               "scout",
               "sapper",
               "gunship",
-              "flak"
+              "flak",
+              "destroyer",
+              "assault"
             ]
           },
           "owner": {
@@ -1016,6 +1020,101 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 2147483647
+          },
+          "hit": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unit",
+                  "structure",
+                  "site"
+                ]
+              },
+              "entity_type": {
+                "enum": [
+                  "infantry",
+                  "raider",
+                  "heavy",
+                  "siege",
+                  "truck",
+                  "pioneer",
+                  "scout",
+                  "sapper",
+                  "gunship",
+                  "flak",
+                  "destroyer",
+                  "assault",
+                  "core",
+                  "relay",
+                  "extractor",
+                  "hubstation",
+                  "factory",
+                  "turret",
+                  "depot",
+                  "battery",
+                  "outpost",
+                  "wall",
+                  "tree",
+                  "house",
+                  "bunker",
+                  "lance",
+                  "fort",
+                  "supply_station",
+                  "watchtower",
+                  "bridge",
+                  "airfield",
+                  "silo",
+                  "power_plant",
+                  "radar_station"
+                ]
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 512000
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 512000
+              },
+              "hp": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "source": {
+                "enum": [
+                  "weapon",
+                  "missile"
+                ]
+              },
+              "direction": {
+                "enum": [
+                  "n",
+                  "ne",
+                  "e",
+                  "se",
+                  "s",
+                  "sw",
+                  "w",
+                  "nw"
+                ]
+              },
+              "attacker": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              }
+            },
+            "required": [
+              "kind",
+              "entity_type",
+              "x",
+              "y",
+              "hp",
+              "source"
+            ]
           },
           "kind": {
             "enum": [

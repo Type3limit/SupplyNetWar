@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { changedPixels, decodePng, launchBrowser, openPage, regionStats } from "./cdp.mjs";
-import { annotate, distDir, recordMatch, removeDir, replayFacts, requireDist, startView, tempDir } from "./support.mjs";
+import { annotate, distDir, recordMatch, replayFacts, requireDist, startView, tempDir } from "./support.mjs";
 
 const WIDTH = 1280;
 const HEIGHT = 800;
@@ -52,7 +53,7 @@ before(async () => {
 after(async () => {
     await browser?.close();
     server?.stop();
-    removeDir(dir);
+    await rm(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
 });
 
 const state = () => page.evaluate("window.snwPlayer.state()");

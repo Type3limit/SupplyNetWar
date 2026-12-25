@@ -311,7 +311,9 @@ def build_state(rules: dict) -> dict:
         "high_new": high_runs(NEW_CELLS),
         "events": [
             {"type": "damaged", "tick": tick - rules["match"]["decision_ticks"], "id": SITE_ID,
-             "amount": raider_hit_on_structure(rules)},
+             "amount": raider_hit_on_structure(rules),
+             "hit": {"kind": "site", "entity_type": "relay", "x": SITE[0], "y": SITE[1],
+                     "hp": relay_site(rules, tick)["hp"], "source": "weapon", "direction": "e", "attacker": ENEMY_RAIDER}},
             {"type": "trained", "tick": tick - 2, "id": NEW_INFANTRY, "at": CORE_ID},
         ],
         "inbox": [],

@@ -92,6 +92,9 @@ pub(crate) fn launch(kernel: &Kernel, situation: &Situation, orders: &mut Orders
         })
         .take((orders.energy / rules.cost.max(1)) as usize)
         .collect();
+    if ready.is_empty() {
+        return;
+    }
     let aimed = |at: Point| {
         let mine = |strike: &&StrikeView| strike.by == situation.state.me.id;
         situation.state.strikes.iter().filter(mine).any(|s| within(Point::new(s.x, s.y), at, rules.radius as i32))

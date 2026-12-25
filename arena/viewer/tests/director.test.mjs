@@ -14,7 +14,7 @@ const { steady, varied } = await import("../dist/tempo.js");
 
 const dir = tempDir("director");
 after(() => removeDir(dir));
-const file = recordMatch(dir, { players: ["b3_hold:factory_s=300,hub_turrets=1", "b1_rush"], seed: 381046, maxMinutes: 20, strategy: true });
+const file = recordMatch(dir, { players: ["b3_hold:factory_s=300,hub_turrets=1,silo_s=441", "b1_rush"], seed: 381046, maxMinutes: 20, strategy: true });
 const engine = await Engine.load(readFileSync(join(distDir, "snw_viewer.wasm")));
 const opened = engine.open(new Uint8Array(readFileSync(file)));
 assert.ok(opened.ok, opened.error);

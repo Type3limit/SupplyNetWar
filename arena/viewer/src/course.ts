@@ -21,6 +21,7 @@ const GLIDE: Readonly<Record<string, readonly [number, number]>> = {
     flak: [7, 8],
     heavy: [8, 9],
     siege: [8, 10],
+    destroyer: [7, 9],
     gunship: [8, 9],
 };
 

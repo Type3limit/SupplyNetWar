@@ -18,8 +18,16 @@ const EDGE_PCT: u32 = 60;
 const CELL: i32 = 1000;
 const JITTER: i32 = 500;
 
-pub const ARMED: [UnitKind; 6] =
-    [UnitKind::Infantry, UnitKind::Raider, UnitKind::Heavy, UnitKind::Siege, UnitKind::Gunship, UnitKind::Flak];
+pub const ARMED: [UnitKind; 8] = [
+    UnitKind::Infantry,
+    UnitKind::Raider,
+    UnitKind::Heavy,
+    UnitKind::Siege,
+    UnitKind::Gunship,
+    UnitKind::Flak,
+    UnitKind::Destroyer,
+    UnitKind::Assault,
+];
 // Why: 武装直升机和防空车看对手的阵容才出，U2 只列出它们的占比，达标与否只看前四种。
 pub const MAINSTAY: usize = 4;
 

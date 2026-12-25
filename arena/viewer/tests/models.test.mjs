@@ -15,7 +15,7 @@ const { fieldKit } = await load("scene3d/infantry.js");
 const { cadence, ARMS, Gesture } = await load("scene3d/stride.js");
 const { Actors, pose } = await load("scene3d/actors.js");
 
-const UNITS = ["infantry", "raider", "heavy", "siege", "truck", "pioneer", "scout", "sapper", "flak"];
+const UNITS = ["infantry", "assault", "destroyer", "raider", "heavy", "siege", "truck", "pioneer", "scout", "sapper", "flak"];
 const STRUCTURES = { core: 8, relay: 4, extractor: 4, hubstation: 6, factory: 6, turret: 4, battery: 4, depot: 4, outpost: 4, wall: 2, fort: 4, supply_station: 4, watchtower: 2, bunker: 4, lance: 4 };
 // 这几种的细节都在造型里，没有另外的场地件。
 const PLAIN = new Set(["fort", "supply_station", "watchtower", "bunker", "lance"]);

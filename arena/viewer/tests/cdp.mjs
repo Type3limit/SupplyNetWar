@@ -78,7 +78,7 @@ class Connection {
 }
 
 export async function launchBrowser(profileDir, flags) {
-    const child = spawn(browserPath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profileDir}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", ...flags, "about:blank"], { stdio: "ignore" });
+    const child = spawn(browserPath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profileDir}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-mode", "--disable-breakpad", "--disable-crash-reporter", "--mute-audio", ...flags, "about:blank"], { stdio: "ignore" });
     const portFile = join(profileDir, "DevToolsActivePort");
     const deadline = Date.now() + 30000;
     while (!existsSync(portFile) || readFileSync(portFile, "utf8").trim().split("\n").length < 2) {

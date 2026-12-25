@@ -169,8 +169,11 @@ def cable_schema(v: Vocabulary) -> dict:
 
 
 def event_schema(v: Vocabulary) -> dict:
+    hit = obj({"kind": enum(["unit", "structure", "site"]), "entity_type": enum(v.unit_types + v.structure_types),
+               "x": v.coord, "y": v.coord, "hp": NAT, "source": enum(["weapon", "missile"])},
+              {"direction": enum(["n", "ne", "e", "se", "s", "sw", "w", "nw"]), "attacker": ENTITY_ID})
     return obj({"type": enum(EVENTS), "tick": POS},
-               {"id": ENTITY_ID, "at": ENTITY_ID, "kind": enum(["unit", "structure", "site", "cable"]),
+               {"id": ENTITY_ID, "at": ENTITY_ID, "hit": hit, "kind": enum(["unit", "structure", "site", "cable"]),
                 "entity_type": TEXT, "owner": NAT, "x": v.coord, "y": v.coord, "from": POS, "to": POS,
                 "power": enum(POWER), "by": POS, "by_player": POS, "op": enum(CHANNEL_OPS), "player": POS,
                 "team": POS, "doctrine": enum(v.doctrines), "active": BOOL, "amount": POS, "paid": NAT})

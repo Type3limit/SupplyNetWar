@@ -79,6 +79,17 @@ fn direct_fire_needs_a_line_and_indirect_fire_needs_a_spotter() {
     decide(&mut world, vec![(1, vec![order(42), order(11)])]);
     assert_eq!(reasons(&world, 1), vec![(0, Reason::OutOfRange)]);
     assert_eq!(unit(&world, 11).fired_at, Some(20), "攻城炮越过山打");
+    let hit = state(&mut world, 2)
+        .events
+        .into_iter()
+        .find_map(|event| match event {
+            snw_protocol::Event::Damaged { id: 20, hit, .. } => hit,
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(hit.direction, Some(snw_protocol::Bearing::W));
+    assert_eq!(hit.attacker, None);
+    assert!(serde_json::to_value(hit).unwrap().get("attacker").is_none());
     let weapon = world.rules.units[U::Siege].weapon().unwrap();
     assert!(weapon.indirect && world.rules.units.kinds().filter(|kind| world.rules.units[*kind].indirect).count() == 1);
 }

@@ -198,6 +198,14 @@ function jacket(body: Builder, team: Builder): void {
 }
 
 export function infantry(detail: boolean): Model {
+    return soldier(detail, false);
+}
+
+export function assault(detail: boolean): Model {
+    return soldier(detail, true);
+}
+
+function soldier(detail: boolean, armored: boolean): Model {
     const m = new Maker();
     const body = m.joint("chest", "body", "torso", [0, HIP, 0], 0);
     const team = m.joint("insignia", "team", "torso", [0, HIP, 0], 0);
@@ -216,6 +224,15 @@ export function infantry(detail: boolean): Model {
     sleeves(m, hands, detail);
     coat(hands, P.dark).beam([0.041, 0.785, 0.091], [0.527, 0.804, 0.054], 0.044, 6);
     coat(hands, P.black).slab(0.237, 0.756, 0.071, 0.263, 0.077, 0.059, 0.01);
+    if (armored) {
+        for (const side of SIDES) {
+            coat(body, P.armor).slab(0.012, 0.776, 0.158 * side, 0.19, 0.128, 0.078, 0.025);
+            coat(team, P.team).slab(0.01, 0.844, 0.158 * side, 0.14, 0.015, 0.068, 0.006);
+        }
+        coat(body, P.plate).slab(0.158, 0.68, 0, 0.043, 0.175, 0.24, 0.018);
+        coat(hands, P.gunmetal).slab(0.399, 0.8, 0.065, 0.186, 0.095, 0.082, 0.014);
+        coat(hands, P.black).prism(0.29, 0.641, 0.08, 0.06, 0.06, 0.105, 10, 0);
+    }
     for (const side of SIDES) leg(m, side, detail);
     return armed(m.done(1.058, 0.74), 0.544, 0.803);
 }

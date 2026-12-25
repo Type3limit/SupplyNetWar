@@ -35,7 +35,7 @@ STRUCTURE_TABLE_KEYS = {"buildable", "terrain", "size", "cost", "build_ms", "hp"
 # 由“地图大小”表格渲染的按人数分列的表
 PER_COUNT_TABLES = ("map.side_by_players.", "match.vp_goal_factor_by_teams.", "match.max_time_ms_by_players.")
 UNIT_TABLE_KEYS = {"mobility", "cost", "train_ms", "pop", "hp", "armor", "attack", "cooldown_ms", "range", "min_range",
-                   "structure_damage_pct", "anti_air", "air_only", "indirect", "speed", "radius", "rations", "upkeep", "vision",
+                   "structure_damage_pct", "anti_air", "air_only", "vehicle_only", "indirect", "speed", "radius", "rations", "upkeep", "vision",
                    "doctrine"}
 UNDOCUMENTED_OK = {"note", "ruleset"}
 COORDS_PER_CELL = 1000
@@ -179,6 +179,7 @@ def check_relations(rules: dict) -> list[str]:
         ("overdrive.overheat_damage_pct >= 100", over["overheat_damage_pct"] >= 100),
         ("overdrive.output_pct 的每一项 >= 100", all(pct >= 100 for pct in over["output_pct"].values())),
         ("每种武器 min_range < range", all(stats.get("min_range", 0) < stats["range"] for _, stats in armed)),
+        ("0 < strike.initial_charge_ms < strike.charge_ms", 0 < strike["initial_charge_ms"] < strike["charge_ms"]),
         ("strike.intercept.window_ms <= strike.flight_ms", strike["intercept"]["window_ms"] <= strike["flight_ms"]),
         ("一辆防空车在 strike.intercept.window_ms 里打得光一枚导弹，打不光两枚",
          strike["intercept"]["hp"] <= flak_burst < 2 * strike["intercept"]["hp"]),

@@ -53,7 +53,7 @@ after(() => {
 });
 
 // Why: 涉水、雪地、夹道互射都要凑在一局里，旧地图的这一局样样齐全。
-const file = recordMatch(dir, { players: ["b0_balanced", "b5_raid"], seed: 15, maxMinutes: 20, formerMap: true });
+const file = recordMatch(dir, { players: ["b0_balanced:silo_s=656", "b5_raid"], seed: 15, maxMinutes: 20, formerMap: true });
 const engine = await Engine.load(readFileSync(join(distDir, "snw_viewer.wasm")));
 const game = engine.open(new Uint8Array(readFileSync(file)));
 assert.ok(game.ok, game.error);

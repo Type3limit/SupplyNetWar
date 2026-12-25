@@ -35,7 +35,7 @@ export function fitChassis(model: Model, scale: number): Model {
     return model;
 }
 
-export const TRACKS: Readonly<Record<string, number>> = { heavy: 2, siege: 1.75, pioneer: 1.7, flak: 1.65, sapper: 0.86 };
+export const TRACKS: Readonly<Record<string, number>> = { heavy: 2, destroyer: 1.8, siege: 1.75, pioneer: 1.7, flak: 1.65, sapper: 0.86 };
 export const stepLength = (span: number): number => span * 0.94 / 17;
 
 // Why: 相邻两个 tick 以实际路程选择最近的等价轮辐，转弯不受地图原点影响，跳转后也能重现同一轮位。

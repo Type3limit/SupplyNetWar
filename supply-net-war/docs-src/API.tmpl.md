@@ -34,7 +34,7 @@
 - **地形字符：** `.` 平地，`#` 岩壁，`~` 河谷，`o` 矿脉，`H` 枢纽。
 - **高度：** 每个格子是低地或高地（规则 2.4）。高地的格子在地形之外另外列出，格式见 4.7。
 - **建筑标识：** `core` 核心，`relay` 中继塔，`extractor` 采集站，`hubstation` 枢纽站，`factory` 兵工厂，`turret` 炮塔，`depot` 储能站，`battery` 重炮台，`outpost` 野战节点，`wall` 墙体，`tree` 树木，`house` 民居，`bunker` 速射堡，`lance` 重击塔，`fort` 野战工事，`supply_station` 补给站，`watchtower` 观察哨，`bridge` 桥，`airfield` 机场，`silo` 导弹发射井，`power_plant` 电厂，`radar_station` 雷达站。
-- **单位标识：** `infantry` 步兵，`raider` 游骑，`heavy` 重甲，`siege` 攻城炮，`truck` 补给车，`pioneer` 前进车，`scout` 侦察车，`sapper` 工兵，`gunship` 武装直升机，`flak` 防空车。
+- **单位标识：** `infantry` 步兵，`raider` 游骑，`heavy` 重甲，`siege` 攻城炮，`truck` 补给车，`pioneer` 前进车，`scout` 侦察车，`sapper` 工兵，`gunship` 武装直升机，`flak` 防空车，`destroyer` 歼击车，`assault` 突击兵。
 - **走法标识：** `foot` 徒步，`vehicle` 车辆，`air` 飞行（规则 2.4）。
 - **学说标识：** `mobile` 机动，`fortress` 筑垒，`infiltration` 渗透。
 
@@ -228,7 +228,9 @@
 | `struck` | `by`、`x`、`y` | 选手 `by` 的导弹在 (x, y) 落地，所有人都能收到 |
 | `intercepted` | `id`、`by`、`x`、`y` | 飞往 (x, y) 的导弹 `id` 被选手 `by` 的防空车打了下来，所有人都能收到 |
 | `claimed` | `id`、`by`、`x`、`y` | 中立设施 `id` 被选手 `by` 占下，所有人都能收到 |
-| `damaged` | `id`、`amount` | 你的一个单位、建筑或工地在这段时间里一共受到的伤害，`tick` 是最后一次受伤的 tick |
+| `damaged` | `id`、`amount`、`hit` | 己方单位、建筑或工地的累计伤害，`tick` 和 `hit` 对应最后一次命中 |
+
+每个受伤目标在下一次决策的 `state.events` 中收到一条 `damaged`。`hit.kind` 为 `unit`、`structure` 或 `site`，`hit.entity_type` 是目标类型，`hit.x`、`hit.y` 是目标受击时的位置，`hit.hp` 是最后一次命中后的生命值，零表示当时已被摧毁。`hit.source` 为 `weapon` 或 `missile`。普通武器的 `hit.direction` 从目标指向射手，正北起顺时针依次为 `n`、`ne`、`e`、`se`、`s`、`sw`、`w`、`nw`，重合时省略。仅在开火时本队可见射手的情况下返回 `hit.attacker` 编号，反击前应检查当前视野。导弹不返回方向或射手。旧版事件可能没有 `hit`。
 
 ### 4.7 地形分段
 
@@ -268,7 +270,7 @@
 | `attack` | `ids`、`target`、`queue` | 攻击 `target`。`ids` 里也可以有你的有武器的建筑，这时目标必须此刻就在它的射程内，`queue` 对建筑不起作用 | 6.1、第 7 节 |
 | `follow` | `ids`、`target`、`queue` | 跟随单位 `target` | 6.1 |
 | `garrison` | `ids`、`target`、`queue` | 步兵进入可见民居或友方工事 | 驻守 |
-| `clear` | `ids`、`target`、`queue` | 工兵清理可见的中立树木或空民居 | 清障 |
+| `clear` | `ids`、`target`、`queue` | 工兵清理可见的中立树木、空民居或敌方围墙（含工地） | 清障 |
 | `hold` | `ids`、`queue` | 原地驻守 | 6.1 |
 | `stop` | `ids` | 清空指令，进入待命。`ids` 里也可以有你的有武器的建筑，这时清除它用 `attack` 指定的目标 | 6.1 |
 | `stance` | `ids`、`mode` | 设置姿态，`mode` 是 `auto` 或 `passive` | 6.1 |
@@ -290,7 +292,7 @@
 - **炸桥** 对可见的桥用 `attack`。桥塌了以后它从 `structures` 里消失，车辆自己改走别处。
 - **占领设施** 让步兵 `move` 到电厂或雷达站边上停住即可，不需要专门的指令，进度看 `claim`。
 - **驻守与撤离** 使用 `{"op":"garrison","ids":[10,11],"target":23}`。途中为 `garrison`，进入后己方可读取 `{"op":"sheltered","target":23}`。驻守期间 `target` 指向民居或工事，敌方看不到驻守人数。对单位下达 `stop` 或新的非排队移动指令可离开。敌占屋拒绝进入，容量不足返回 `limit`，危房返回 `not_ready`。到达时重新检查归属、容量、耐久和口粮。
-- **修筑墙体** 使用 `{"op":"build","type":"wall","x":24000,"y":16000}` 建造一段。坐标需满足普通建造条件。墙体完工后 `built=true`、`power="none"`、`status="dark"`，仍然阻挡移动。地形中的 `wall` 指不可摧毁的岩壁。
+- **修筑围墙** 使用 `{"op":"build","type":"wall","x":24000,"y":16000}` 建造一段，普通建筑或工兵均可提供施工条件。工兵可依托己方已完工墙段修建 `turret`、`bunker`、`lance`，作用范围为 `engineering.wall_support_range`。塔仍需供电。墙体完工后 `built=true`、`power="none"`、`status="dark"`，仍然阻挡移动。地形中的 `wall` 指不可摧毁的岩壁。
 - **一次下令，持续执行：** 单位按指令自己寻路、避让、开火，直到指令完成（规则 6.1）。建造、训练、研究、铺暗线下单一次即可，之后自动推进。脚本不需要每个决策 tick 重复同样的指令；重复下同一个移动指令会让单位重新算路线，并扣寻路额度（规则 6.2）。
 - **编组：** 一条指令可以带一组单位。组里任何一个单位不合法，整条指令被拒绝，原因按 5.3 的表取第一个符合的。
 - **替换和排队：** 不带 `queue` 或 `queue` 为 `false` 的指令替换单位的当前指令并清空它的列表；`queue` 为 `true` 时追加到列表末尾，列表最长 {{movement.max_queue}} 条，超出时整条指令被拒绝，原因是 `limit`。

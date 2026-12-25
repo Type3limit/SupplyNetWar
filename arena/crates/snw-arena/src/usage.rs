@@ -2,10 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use snw_core::mechanisms::strategy::objective;
-use snw_core::mechanisms::strike::Strike;
 use snw_core::replay::ReplayTick;
 use snw_core::{Slot, Submission, World};
-use snw_protocol::{Command, Power, Rules, StructureKind, UnitKind};
+use snw_protocol::{Command, Event, Power, Rules, StructureKind, UnitKind};
 
 use crate::batch::unit_title;
 
@@ -147,6 +146,9 @@ pub struct SeatUsage {
     pub unused: Vec<String>,
     // 磁暴期间断电的己方建筑，座次。
     pub storm_outages: u32,
+    pub silo_orders: u32,
+    pub silo_ready: bool,
+    pub landed: u32,
     pub minutes: Vec<Minute>,
 }
 
@@ -157,6 +159,9 @@ struct Tally {
     acts: [u32; Act::ALL.len()],
     zone_ms: u32,
     storm_outages: u32,
+    silo_orders: u32,
+    silo_ready: bool,
+    landed: u32,
     trained_cost: u32,
     minutes: Vec<Minute>,
 }
@@ -179,7 +184,6 @@ pub struct Usage {
     flanked: BTreeSet<u32>,
     occupied: BTreeSet<(i32, i32, u32)>,
     aimed: BTreeSet<(u32, u32)>,
-    strikes: Vec<Strike>,
     memos: BTreeSet<(u32, String)>,
     marks: BTreeSet<(u32, String)>,
 }
@@ -194,7 +198,6 @@ impl Usage {
             flanked: BTreeSet::new(),
             occupied: BTreeSet::new(),
             aimed: BTreeSet::new(),
-            strikes: Vec::new(),
             memos: BTreeSet::new(),
             marks: BTreeSet::new(),
         };
@@ -212,7 +215,7 @@ impl Usage {
         self.count_units(world);
         self.count_structures(world);
         self.count_places(world);
-        self.count_missiles(world);
+        self.count_missiles(world, line.tick);
         if world.time_ms().is_multiple_of(60_000) {
             self.close_minute(world);
         }
@@ -262,6 +265,10 @@ impl Usage {
                 }
                 let act = match command {
                     Command::Overdrive { .. } => Act::Overdrive,
+                    Command::Build { kind: StructureKind::Silo, .. } => {
+                        self.tally(player).silo_orders += 1;
+                        continue;
+                    }
                     Command::Launch { .. } => Act::Launch,
                     Command::Clear { .. } => Act::Clear,
                     Command::Upgrade { .. } => Act::Upgrade,
@@ -363,21 +370,18 @@ impl Usage {
         }
     }
 
-    // Why: 还没到落地的时候就不见了的导弹是被打下来的，算给落点在自己防空车射程里的敌方选手。
-    fn count_missiles(&mut self, world: &World) {
-        let elapsed = world.rules.game.decision_ticks * world.rules.game.tick_ms;
-        let flak = &world.rules.units[UnitKind::Flak];
-        let reach = flak.weapon().map_or(0, |gun| i64::from(gun.range + flak.radius));
-        for strike in std::mem::replace(&mut self.strikes, world.strikes.clone()) {
-            if strike.left_ms <= elapsed || world.strikes.iter().any(|now| now.id == strike.id) {
-                continue;
-            }
-            let team = world.player(strike.by).team;
-            let cars = world.units.iter().filter(|unit| unit.kind == UnitKind::Flak && unit.team != team);
-            let owners: BTreeSet<u32> =
-                cars.filter(|unit| unit.pos.d2(strike.at) <= reach * reach).map(|unit| unit.owner).collect();
-            for owner in owners {
-                self.act(owner, Act::Intercept);
+    fn count_missiles(&mut self, world: &World, tick: u32) {
+        let Some(rules) = world.rules.strike else { return };
+        for silo in world.structures.iter().filter(|s| s.kind == StructureKind::Silo && s.built) {
+            self.tally(silo.owner).silo_ready |= silo.arm_ms >= rules.charge_ms;
+        }
+        // 发射与拦截事件对全场公开，取一份即可。
+        let Some(viewer) = world.players.iter().find(|p| !p.eliminated) else { return };
+        for event in viewer.events_since(tick) {
+            match event {
+                Event::Intercepted { by, .. } => self.act(*by, Act::Intercept),
+                Event::Struck { by, .. } => self.tally(*by).landed += 1,
+                _ => {}
             }
         }
     }
@@ -448,6 +452,9 @@ impl Usage {
                     used,
                     unused,
                     storm_outages: tally.storm_outages,
+                    silo_orders: tally.silo_orders,
+                    silo_ready: tally.silo_ready,
+                    landed: tally.landed,
                     minutes: tally.minutes,
                 }
             })
@@ -496,6 +503,7 @@ pub fn print_usage(seats: &[SeatUsage]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use snw_core::mechanisms::strike::Strike;
     use snw_core::{Scenario, ScenarioPlayer, ScenarioStructure, ScenarioUnit};
     use snw_protocol::Mark;
 

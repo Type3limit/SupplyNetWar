@@ -36,6 +36,7 @@ pub struct Foe {
     pub speed: i32,
     pub structure: bool,
     pub air: bool,
+    pub vehicle: bool,
     pub flanked: bool,
 }
 
@@ -89,6 +90,7 @@ impl Battle {
                 speed: speed as i32,
                 structure: false,
                 air: spec.mobility == Some(Mobility::Air),
+                vehicle: spec.mobility == Some(Mobility::Vehicle),
                 flanked: unit.flanked,
             });
         }
@@ -111,6 +113,7 @@ impl Battle {
                 speed: 0,
                 structure: true,
                 air: false,
+                vehicle: false,
                 flanked: false,
             });
         }
@@ -502,7 +505,7 @@ impl Tactics for Skilled {
 
 fn in_reach(weapon: Weapon, foe: &Foe, at: Point, radius: i32) -> bool {
     let gap = foe.gap(at, radius);
-    weapon.hits(foe.air) && gap <= weapon.range as i32 && gap > weapon.min_range as i32
+    weapon.can_target(foe.air, foe.vehicle) && gap <= weapon.range as i32 && gap > weapon.min_range as i32
 }
 
 // Why: 先打“每发能削掉对方最多火力”的目标：对方每秒伤害除以打死它还要的发数。

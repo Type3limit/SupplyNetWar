@@ -6,8 +6,6 @@
 - Bot.step 里的先后就是优先级：排在前面的先挑单位。一个单位一个决策只归一个方法管，管过的记在 self.busy 里。
 - 花钱都经过 shop：能量按 SHARES 的比例分给扩张、部队、防御和高级建筑，买不起就攒着。
 - 数值全部从 init.rules 读，规则改了不用改脚本；打法上的取舍写在下面几个大写常量里。
-- 每种机制都只写到能用为止，参数只粗调过。和四个基准陪练打，合计赢四成左右：b3_hold 赢六成，b1_rush 和 b5_raid 只赢三成。
-  看回放里哪一段亏了，就去改对应的方法。
 """
 import heapq
 import json
@@ -20,7 +18,7 @@ GROUND = {"plain": b".", "ore": b"o", "hub": b"H"}
 FIELDWORK = {"fort", "supply_station", "watchtower", "bridge"}  # 工兵修的，不进电网
 FACILITIES = {"power_plant", "radar_station"}
 LANDMARKS = FACILITIES | {"house"}  # 地图上的中立物，占着也夺不了、修不了
-ARMED = {"infantry", "raider", "heavy", "siege", "gunship"}
+ARMED = {"infantry", "raider", "heavy", "siege", "gunship", "assault", "destroyer"}
 OPENING = {"grow": 6, "army": 4, "tech": 1}  # 开局 OPENING_MS 以内能量怎么分
 SHARES = {"grow": 3, "army": 5, "tech": 2}  # 以后怎么分
 ALARM = {"grow": 2, "army": 5, "tech": 4}  # 看见的敌军比自己多时怎么分，tech 这份先拿去补塔
@@ -30,8 +28,8 @@ ATTACK_WORTH = 300  # 主力至少值多少能量才出击；看见的敌军更�
 GARRISON_PCT = 25  # 最多拿百分之几的步兵去驻守
 # 种类、要几个、从第几分钟起：先配齐的单位，和按时间表造的建筑。
 CREW = (("scout", 1, 0), ("infantry", 3, 0), ("truck", 1, 3), ("sapper", 1, 3.5), ("truck", 2, 7))
-WORKS = (("factory", 1, 0), ("turret", 1, 2.2), ("factory", 2, 4), ("airfield", 1, 5), ("depot", 1, 5.5),
-         ("silo", 1, 6), ("factory", 3, 9))
+WORKS = (("factory", 1, 0), ("turret", 1, 2.2), ("factory", 2, 4), ("silo", 1, 4.5),
+         ("airfield", 1, 5), ("depot", 1, 5.5), ("factory", 3, 9))
 
 
 def d2(a, b):
@@ -283,7 +281,7 @@ class Bot:
         self.wing = (self.wing[0], self.wing[1] if w.now < self.wing[0] else set())
         self.busy |= self.wing[1]
         for action in (
-            self.dodge_missiles, self.resupply, self.capture, self.claim_facilities, self.garrison, self.engineers,
+            self.dodge_missiles, self.resupply, self.reinforce, self.capture, self.claim_facilities, self.garrison, self.engineers,
             self.scouts, self.air_defence, self.gunships, self.raiders, self.artillery, self.trucks, self.main_army,
             self.launch_missile, self.overdrive, self.repair, self.radar, self.shop,
         ):
@@ -364,9 +362,14 @@ class Bot:
         """躲导弹（规则 5.10）：落点公开，飞 12 秒，走出圈子就没事。防空车不躲，留下来拦。"""
         w = self.w
         safe = w.rules["strike"]["radius"] // CELL + 2
-        for strike in w.state.get("strikes", []):
-            for unit in w.near([u for u in w.units if u["type"] != "flak"], at(strike), safe):
-                self.go([unit], "move", toward(at(strike), at(unit) if at(unit) != at(strike) else w.home, safe + 1))
+        fleeing = set()
+        for point in dict.fromkeys(map(at, w.state.get("strikes", []))):
+            for unit in w.near(w.units, point, safe):
+                if unit["type"] == "flak" or unit["id"] in fleeing:
+                    continue
+                fleeing.add(unit["id"])
+                direction = at(unit) if at(unit) != point else w.home
+                self.go([unit], "move", toward(point, direction, safe + 1))
                 self.tell("躲导弹", rank=1)
 
     def resupply(self):
@@ -466,13 +469,13 @@ class Bot:
                 started = any(at(s) == point and s["type"] == kind for s in w.mine)
                 if worker["order"] is None and not started and self.due("tech") and self.build(kind, point):
                     self.spent["tech"] += w.rules["structures"][kind]["cost"]
-            verb = {"bridge": "架桥", "clear": "清障", "fort": "修工事", "watchtower": "搭观察哨", "supply_station": "建补给站"}
+            verb = {"wall": "修墙", "bridge": "架桥", "clear": "清障", "fort": "修工事", "watchtower": "搭观察哨", "supply_station": "建补给站"}
             self.tell("工兵" + verb[kind], point, rank=6)
 
     def finished(self, job):
         w = self.w
         if job[0] == "clear":
-            return not any(s["id"] == job[2] for s in w.structures)
+            return not any(s["id"] == job[2] and s["visible"] for s in w.structures)
         done = any(at(s) == job[1] and s["type"] == job[0] and s["built"] for s in w.structures)
         return done or self.refused.get(job[1], 0) > w.now or w.danger(job[1], 14) > 0
 
@@ -481,11 +484,15 @@ class Bot:
         if self.shortfall() > 100:
             return None  # 敌军比自己多，修在前线的东西多半是白送，能量先留给部队和塔
         taken = {job[1] for job in self.jobs.values() if job}
+        walls = [s for s in w.near(w.theirs, self.front(), 16) if s["type"] == "wall" and s["visible"] and at(s) not in taken]
+        if walls:
+            target = min(walls, key=lambda s: d2(at(s), w.home))
+            return "clear", at(target), target["id"]
         site = self.bridge_plan()
         if site and site[0] not in taken:
             return "bridge", site[0], site[1]
         front = self.front()
-        for kind, ahead in (("supply_station", 0), ("fort", 5), ("watchtower", 12)):
+        for kind, ahead in (("supply_station", 0), ("wall", 8), ("fort", 5), ("watchtower", 12)):
             point = toward(front, w.enemy_home, ahead)
             if w.danger(point, 20) or any(s["type"] == kind and d2(at(s), point) <= (16 * CELL) ** 2 for s in w.mine):
                 continue
@@ -628,7 +635,7 @@ class Bot:
     def busy_bridge(self, gang, middle):
         """断敌军的路（规则 5.5）：防守的时候炸掉敌方车辆刚走过的桥，后面的援兵和补给车都得绕浅滩。游骑打建筑伤害高，几秒一座。"""
         w = self.w
-        cars = [u for u in w.foes if u["type"] in ("raider", "heavy", "siege", "truck")]
+        cars = [u for u in w.foes if u["type"] in ("raider", "heavy", "siege", "destroyer", "truck")]
         bridges = [s for s in w.structures if s["type"] == "bridge" and s["built"]]
         self.crossed |= {s["id"]: w.now for s in bridges if w.near(cars, at(s), 7)}
         guns = [s for s in w.theirs if s["type"] in ("turret", "bunker", "core")]
@@ -643,6 +650,22 @@ class Bot:
             self.go(gang, "move", at(bridge))
         self.tell("炸断敌军走的桥", at(bridge), "炸桥", rank=2)
         return True
+
+    def reinforce(self):
+        w = self.w
+        impacts = [e["hit"] for e in w.state["events"] if e["type"] == "damaged" and e.get("hit")]
+        sites = [hit for hit in impacts if hit["kind"] in ("structure", "site") and hit["hp"] > 0]
+        if sites:
+            target = min(sites, key=lambda hit: (hit["entity_type"] != "core", d2(at(hit), w.home)))
+            point = at(target)
+            guard = self.nearest(w.near(self.free("assault", "infantry"), point, 30), point, 3)
+            if guard:
+                self.go(guard, "attack_move", point)
+                self.tell("增援受击建筑", point, "支援", rank=2)
+        guns = self.free("destroyer")
+        if guns:
+            escort = self.near_army(centre(guns))
+            self.go(guns, "attack_move", toward(centre(escort) if escort else self.front(), w.home, 9))
 
     def artillery(self):
         """攻城炮（规则 7.9）：曲射，唯一能隔着山打的单位；看不见目标，要侦察车、直升机或雷达站报点。"""
@@ -664,12 +687,12 @@ class Bot:
         self.go(guns, "attack_move", toward(centre(escort) if escort else self.front(), w.home, 6))
 
     def near_army(self, point):
-        return self.w.near([u for u in self.w.units if u["type"] in ("infantry", "heavy")], point, 40)
+        return self.w.near([u for u in self.w.units if u["type"] in ("infantry", "heavy", "assault")], point, 40)
 
     def trucks(self):
         """补给车（规则 8.5）：跟着主力送粮，货快没了回供电范围里装。"""
         w = self.w
-        army = [u for u in w.units if u["type"] in ("infantry", "heavy") and u["id"] not in self.tired]
+        army = [u for u in w.units if u["type"] in ("infantry", "heavy", "assault") and u["id"] not in self.tired]
         for truck in self.free("truck"):
             if truck["cargo"] < 100 or not army or not self.attacking:
                 base = min(w.live, key=lambda s: d2(at(s), self.front()), default=None)
@@ -683,11 +706,11 @@ class Bot:
     def main_army(self):
         """主力：先解围，再抢临时据点，够强了就出击，其余时间在前线集结。"""
         w = self.w
-        army = self.free("infantry", "heavy")
+        army = self.free("infantry", "heavy", "assault")
         if not army:
             return
         self.cut_bridge(army)
-        army = self.free("infantry", "heavy")
+        army = self.free("infantry", "heavy", "assault")
         if not army:
             return
         strength, middle = worth_of(w, army), centre(army)
@@ -767,7 +790,7 @@ class Bot:
     def cut_bridge(self, army):
         """半渡而击（规则 5.5）：桥塌的时候，桥面上的车辆直接报废。敌方的车正在过桥就打桥。"""
         w = self.w
-        cars = [u for u in w.foes if u["type"] in ("raider", "heavy", "siege", "truck")]
+        cars = [u for u in w.foes if u["type"] in ("raider", "heavy", "siege", "destroyer", "truck")]
         for bridge in (s for s in w.structures if s["type"] == "bridge" and s["built"] and s["visible"]):
             crew = w.near(army, at(bridge), 16)
             if worth_of(w, w.near(cars, at(bridge), 7)) >= 90 and worth_of(w, crew) >= 150:
@@ -872,7 +895,7 @@ class Bot:
         w = self.w
         if w.field_info.get("signal_cd_ms", 1) or w.energy < 150 or w.now < 120_000:
             return
-        army = [u for u in w.units if u["type"] in ("infantry", "heavy")]
+        army = [u for u in w.units if u["type"] in ("infantry", "heavy", "assault")]
         if self.attacking and army:
             far = max(w.hubs, key=lambda hub: d2(hub, centre(army)))
             self.commands.append({"op": "radar", "x": far[0], "y": far[1], "decoy": True})
@@ -1041,7 +1064,9 @@ class Bot:
         raiders, guns = (3, 1) if w.kind == "open" else (1, 2)
         mix = {"infantry": 5, "heavy": 3, "siege": guns if minute > 4 else 0, "raider": raiders, "gunship": 1.5}
         mix["infantry"] += 4 * self.seen("heavy", "gunship") / total  # 步兵能夹击重甲，也能对空
-        mix["heavy"] += 4 * self.seen("infantry") / total
+        mix["heavy"] += 4 * self.seen("infantry", "assault") / total
+        mix["assault"] = 1 + 3 * self.seen("siege", "destroyer") / total
+        mix["destroyer"] = 4 * self.seen("heavy", "siege", "raider") / total
         mix["gunship"] += 2 * self.seen("heavy") / total
         # 辅助兵种刚练出来就没了，说明那边过不去，过一分半钟再补。
         rested = lambda kind: w.now - self.hired.get(kind, -90_000) >= 90_000 or kind in ARMED

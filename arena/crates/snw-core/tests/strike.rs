@@ -52,6 +52,39 @@ fn a_silo_charges_on_the_grid_only_and_everyone_can_watch() {
 }
 
 #[test]
+fn only_a_newly_completed_silo_gets_the_initial_charge() {
+    for initial in [None, Some(40_000)] {
+        let mut config = rules();
+        config.strike.as_mut().unwrap().initial_charge_ms = initial;
+        let full = config.strike.unwrap().charge_ms;
+        let step = config.game.tick_ms;
+        let build = config.structures[S::Silo].build_ms.unwrap();
+        let mut w = start_with(config, &duel());
+        decide(&mut w, vec![(1, vec![silo_at(18_000, 14_000)])]);
+        assert!(reasons(&w, 1).is_empty());
+        let id = w.structures.iter().find(|s| s.kind == S::Silo).unwrap().id;
+        ticks(&mut w, build / step - 2);
+        assert!(!structure(&w, id).built);
+        assert_eq!(structure(&w, id).arm_ms, 0);
+        tick(&mut w);
+        assert!(structure(&w, id).built);
+        assert_eq!(structure(&w, id).arm_ms, initial.unwrap_or(0) + step);
+        ticks(&mut w, (full - initial.unwrap_or(0)) / step);
+        assert_eq!(structure(&w, id).arm_ms, full);
+        decide(&mut w, vec![(1, vec![Command::Launch { at: id.into(), x: 3_000, y: 23_000 }])]);
+        assert!(reasons(&w, 1).is_empty());
+        assert_eq!(structure(&w, id).arm_ms, step);
+        ticks(&mut w, full / step - 2);
+        assert_eq!(structure(&w, id).arm_ms, full - step);
+        tick(&mut w);
+        assert_eq!(structure(&w, id).arm_ms, full);
+    }
+    let mut invalid = rules();
+    invalid.strike.as_mut().unwrap().initial_charge_ms = Some(invalid.strike.unwrap().charge_ms);
+    assert!(invalid.validate().is_err());
+}
+
+#[test]
 fn launching_is_checked_and_starts_over() {
     let mut scenario = armed();
     scenario.units.push(place_unit(10, 1, U::Infantry, 20_500, 24_500));
@@ -119,7 +152,12 @@ fn the_blast_hits_everything_in_its_circle() {
     assert_eq!(structure(&world, 2).hp, core - hurt, "核心减半，再受一段时间里的上限约束");
     let struck = |world: &mut World, player| {
         to_decision(world);
-        state(world, player).events.iter().filter(|e| matches!(e, Event::Struck { by: 1, .. })).count()
+        let view = state(world, player);
+        assert!(view.events.iter().any(|e| matches!(e,
+            Event::Damaged { id: 2, hit: Some(h), .. }
+            if h.source == snw_protocol::HitSource::Missile && h.attacker.is_none() && h.direction.is_none()
+        )));
+        view.events.iter().filter(|e| matches!(e, Event::Struck { by: 1, .. })).count()
     };
     assert_eq!(struck(&mut world, 2), 1);
 }

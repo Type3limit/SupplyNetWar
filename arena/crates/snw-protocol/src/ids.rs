@@ -108,6 +108,8 @@ named_enum!(UnitKind {
     Sapper => "sapper",
     Gunship => "gunship",
     Flak => "flak",
+    Destroyer => "destroyer",
+    Assault => "assault",
 });
 
 named_enum!(Doctrine {

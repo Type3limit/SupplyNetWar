@@ -12,7 +12,7 @@ const NAMES: Record<string, string> = {
     depot: "储能站",
     battery: "重炮台",
     outpost: "野战节点",
-    wall: "墙体",
+    wall: "围墙",
     tree: "树木",
     house: "民居",
     bunker: "速射堡",
@@ -31,6 +31,8 @@ const NAMES: Record<string, string> = {
     scout: "侦察车",
     sapper: "工兵",
     infantry: "步兵",
+    assault: "突击兵",
+    destroyer: "歼击车",
     raider: "游骑",
     heavy: "重甲",
     siege: "攻城炮",
@@ -130,6 +132,7 @@ export function roleOf(scene: Scene, kind: string, branch?: string): string {
         case "scout":
             return `无武装侦察车，视野 ${cells(spec?.vision)}，速度 ${cells(spec?.speed)}/秒${wheels}`;
         case "sapper":
+            if (rules.engineering?.wall_support_range) return `可清障、拆敌墙、回收物资和修筑工事。在己方已完工围墙中心 ${cells(rules.engineering.wall_support_range)}内可修建防御塔，塔仍需供电`;
             if (rules.tactics) return "可清障，在 " + cells(rules.tactics.recover_radius) + " 内回收物资，修筑工事、补给站或观察哨";
             if (rules.engineering) return `清理中立树木和空民居，可在 ${cells(rules.engineering.build_range)}内修筑工事或补给站`;
             return `短程清障，建筑伤害倍率 ${spec?.structure_damage_pct}%`;
@@ -144,9 +147,14 @@ export function roleOf(scene: Scene, kind: string, branch?: string): string {
         case "lance":
             return `远距重击，无视护甲，射程 ${cells(spec?.min_range)} 至 ${cells(spec?.range)}，${weapon}`;
         case "wall":
+            if (rules.engineering?.wall_support_range) return `零维护费，阻挡双方地面单位。工兵可拆墙，己方工兵在 ${cells(rules.engineering.wall_support_range)}内修筑工事和观察哨的速度加倍`;
             return "阻挡双方移动，可绕行或摧毁。远程攻击可越墙。";
         case "outpost":
             return `前进车展开而成，像储能站一样存电，可以作为建造的依托`;
+        case "destroyer":
+            return `直射车辆，射程 ${cells(spec?.min_range)}至 ${cells(spec?.range)}，视野 ${cells(spec?.vision)}，${weapon}${wheels}`;
+        case "assault":
+            return `近战步兵，可涉水，速度 ${cells(spec?.speed)}/秒，射程 ${cells(spec?.range)}，${weapon}，对建筑造成 ${spec?.structure_damage_pct}% 伤害`;
         case "infantry":
             return `基础兵种，${weapon}，射程 ${cells(spec?.range)}，速度 ${cells(spec?.speed)}/秒。能进民居、涉水、占领设施，也能打空中`;
         case "raider":

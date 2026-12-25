@@ -311,7 +311,7 @@ fn engine_messages_match_the_published_schemas() {
     let dir = workdir("schemas");
     let record = dir.join("messages.jsonl");
     let recorder = fixtures().join("recorder.py").display().to_string();
-    let watcher = script(&dir, &[python(), recorder, record.display().to_string()]);
+    let watcher = script(&dir, &[python(), "-X".into(), "utf8".into(), recorder, record.display().to_string()]);
     let players =
         vec![watcher, OsString::from("t11_rusher"), OsString::from("t10_farmer"), OsString::from("t01_random")];
     play(&players, Some("0,1|2,3"), 3, &dir.join("replay.jsonl"));
@@ -319,6 +319,29 @@ fn engine_messages_match_the_published_schemas() {
         Command::new(python()).arg(fixtures().join("validate.py")).arg(pack().join("schema")).arg(&record).output();
     let summary = checked(validation.expect("启动 python"));
     assert!(summary.contains("\"init\": 1") && summary.contains("\"end\": 1"), "{summary}");
+}
+
+#[test]
+fn python_receives_damage_on_its_core_without_polling_for_hp_changes() {
+    require_python();
+    let dir = workdir("damage");
+    let record = dir.join("messages.jsonl");
+    let recorder = fixtures().join("recorder.py").display().to_string();
+    let watcher = script(&dir, &[python(), "-X".into(), "utf8".into(), recorder, record.display().to_string()]);
+    play(&[watcher, OsString::from("t11_rusher")], None, 44, &dir.join("replay.jsonl"));
+    let received = fs::read_to_string(&record).unwrap();
+    let mut hits = 0;
+    for line in received.lines().filter(|line| line.contains("\"damaged\"")) {
+        let message: serde_json::Value = serde_json::from_str(line).unwrap();
+        let damaged: Vec<_> = message["events"].as_array().unwrap().iter().filter(|e| e["type"] == "damaged").collect();
+        assert_eq!(damaged.len(), 1);
+        let hit = &damaged[0]["hit"];
+        assert_eq!(hit["entity_type"], "core");
+        assert_eq!(hit["kind"], "structure");
+        assert!(hit["hp"].is_number() && hit["x"].is_number() && hit["y"].is_number());
+        hits += 1;
+    }
+    assert!(hits > 0);
 }
 
 #[test]
@@ -332,7 +355,10 @@ fn a_late_script_skips_decisions_and_then_gets_the_latest_state() {
     fs::write(&tight, rules.to_string()).expect("写规则");
     let record = dir.join("messages.jsonl");
     let recorder = fixtures().join("recorder.py").display().to_string();
-    let late = script(&dir, &[python(), recorder, record.display().to_string(), "3".into(), "1000".into()]);
+    let late = script(
+        &dir,
+        &[python(), "-X".into(), "utf8".into(), recorder, record.display().to_string(), "3".into(), "1000".into()],
+    );
     let quickstart = pack().join("examples").join("quickstart_bot.py").into_os_string();
     arena_run(&tight, &["--timing", "wall"], &[late, quickstart], None, 7, &dir.join("replay.jsonl"));
     let states: Vec<serde_json::Value> = fs::read_to_string(&record)

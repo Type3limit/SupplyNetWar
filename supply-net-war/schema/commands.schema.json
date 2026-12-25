@@ -116,7 +116,9 @@
                       "scout",
                       "sapper",
                       "gunship",
-                      "flak"
+                      "flak",
+                      "destroyer",
+                      "assault"
                     ]
                   }
                 },

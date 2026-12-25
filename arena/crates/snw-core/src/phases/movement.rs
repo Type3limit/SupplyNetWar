@@ -53,7 +53,8 @@ fn settle(world: &mut World, index: usize) {
             Some(Order::Clear { target }) => {
                 world.is_starved(unit)
                     || !world.structure(target).is_some_and(|s| {
-                        crate::mechanisms::engineering::clearable(s) && world.sees_structure(unit.team, s)
+                        crate::mechanisms::engineering::clearable(world, unit.team, s)
+                            && world.sees_structure(unit.team, s)
                     })
             }
             Some(Order::Garrison { target }) => !crate::mechanisms::garrison::can_enter(world, unit, target),

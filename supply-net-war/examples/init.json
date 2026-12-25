@@ -108,7 +108,7 @@
   ],
   "vp_goal": 1375, "max_time_ms": 1200000,
   "rules": {
-    "rules_version": "2.0.0-draft.13", "protocol_version": "2.0", "ruleset": "full",
+    "rules_version": "2.0.0-draft.14", "protocol_version": "2.0", "ruleset": "full",
     "note": "时长以毫秒计，长度以 1/1000 格计，建筑占地和地图边长以格计。",
     "features": {
       "capture": true, "storm": true, "overdrive": true, "cable": false, "doctrine": false, "flank": true,
@@ -145,9 +145,9 @@
       "site_hp_pct": 25, "island_drain": 1
     },
     "engineering": {
-      "build_range": 5000, "clear_range": 2000, "clear_damage": 48, "clear_cooldown_ms": 1000,
-      "fort_capacity": 3, "fort_damage_pct": 40, "station_capacity": 600, "station_range": 16000,
-      "unload_rate": 60
+      "build_range": 5000, "wall_support_range": 6000, "clear_range": 2000, "clear_damage": 48,
+      "clear_cooldown_ms": 1000, "fort_capacity": 3, "fort_damage_pct": 40, "station_capacity": 600,
+      "station_range": 16000, "unload_rate": 60
     },
     "tactics": {
       "island_seconds": 30, "island_pct": 50, "occupy_ms": 8000, "occupy_radius": 4000, "occupy_pct": 30,
@@ -188,7 +188,10 @@
       "factory": {
         "buildable": true, "terrain": "plain", "size": 6, "cost": 105, "build_ms": 25000, "hp": 300,
         "upkeep": 2,
-        "trains": ["infantry", "raider", "heavy", "siege", "truck", "pioneer", "scout", "sapper", "flak"]
+        "trains": [
+          "infantry", "raider", "heavy", "siege", "truck", "pioneer", "scout", "sapper", "flak", "destroyer",
+          "assault"
+        ]
       },
       "turret": {
         "buildable": true, "terrain": "plain", "size": 4, "cost": 70, "build_ms": 20000, "hp": 300,
@@ -234,7 +237,7 @@
         "trains": ["gunship"]
       },
       "silo": {
-        "buildable": true, "terrain": "plain", "size": 6, "cost": 240, "build_ms": 45000, "hp": 400,
+        "buildable": true, "terrain": "plain", "size": 6, "cost": 180, "build_ms": 30000, "hp": 400,
         "upkeep": 4
       },
       "power_plant": {"buildable": false, "terrain": "plain", "size": 10, "hp": 1000, "upkeep": 0},
@@ -286,6 +289,16 @@
         "mobility": "vehicle", "cost": 80, "train_ms": 18000, "pop": 2, "hp": 120, "armor": 0, "attack": 18,
         "cooldown_ms": 400, "range": 18000, "min_range": 0, "structure_damage_pct": 100, "anti_air": true,
         "air_only": true, "speed": 6000, "radius": 880, "rations": 60, "upkeep": 2, "vision": 20000
+      },
+      "destroyer": {
+        "mobility": "vehicle", "cost": 105, "train_ms": 24000, "pop": 3, "hp": 100, "armor": 1, "attack": 50,
+        "cooldown_ms": 2800, "range": 22000, "min_range": 8000, "structure_damage_pct": 0,
+        "vehicle_only": true, "speed": 4200, "radius": 920, "rations": 50, "upkeep": 3, "vision": 16000
+      },
+      "assault": {
+        "mobility": "foot", "cost": 45, "train_ms": 15000, "pop": 1, "hp": 75, "armor": 0, "attack": 9,
+        "cooldown_ms": 400, "range": 5000, "min_range": 0, "structure_damage_pct": 25, "speed": 6600,
+        "radius": 500, "rations": 55, "upkeep": 2, "vision": 16000
       }
     },
     "capture": {"channel_ms": 6000, "range": 2000},
@@ -321,8 +334,8 @@
       "contact_cell": 8000
     },
     "strike": {
-      "charge_ms": 100000, "cost": 100, "flight_ms": 12000, "radius": 8000, "damage": 400,
-      "core_damage_pct": 50, "max_per_player": 3,
+      "charge_ms": 100000, "initial_charge_ms": 40000, "cost": 100, "flight_ms": 12000, "radius": 8000,
+      "damage": 400, "core_damage_pct": 50, "max_per_player": 3,
       "intercept": {"hp": 180, "window_ms": 5000}
     },
     "facilities": {

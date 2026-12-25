@@ -19,6 +19,7 @@ const CONTACT: Readonly<Record<string, readonly [number, number, number]>> = {
     raider: [0.4, 0.165, PRINT.tire],
     heavy: [0.62, 0.42, PRINT.belt],
     pioneer: [0.55, 0.36, PRINT.belt],
+    destroyer: [0.54, 0.32, PRINT.belt],
     siege: [0.55, 0.36, PRINT.belt],
     flak: [0.53, 0.34, PRINT.belt],
 };

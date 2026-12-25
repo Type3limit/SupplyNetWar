@@ -1,3 +1,4 @@
+import { isSoldier } from "./scene.js";
 import { CINEMA_ELEVATION, clampCamera, toScreen, toWorld, zoomAt, type Camera, type Lens, type Shot } from "./camera.js";
 import { Clock } from "./clock.js";
 import { COURSE_TICKS, follow } from "./course.js";
@@ -268,7 +269,7 @@ export class Player {
             if (i >= 0) {
                 this.director.setEnabled(false);
                 this.tracked = this.selected;
-                const soldier = this.scene.unit_kinds[units.kind[i]!] === "infantry";
+                const soldier = isSoldier(this.scene.unit_kinds[units.kind[i]!]);
                 return { x: units.x[i]!, y: units.y[i]!, span: (soldier ? 7.25 : 10.5) * cell };
             }
             for (let j = 0; j < structures.rows; j++) {

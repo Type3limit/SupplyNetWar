@@ -1,3 +1,4 @@
+import { isSoldier } from "../scene.js";
 import { DataTexture, LinearFilter, MathUtils, MeshDepthMaterial, RedFormat, RGBADepthPacking, type PerspectiveCamera, type Vector3, type WebGLProgramParametersWithUniforms } from "three";
 import { CODES } from "../schema.js";
 import { eachRecent, pointVisible, unitRadius, visibleTo, visibleUnit, type View } from "../renderer.js";
@@ -163,7 +164,7 @@ export class Screening {
                 if (structure && type === bridge) continue;
                 const unit = scene.unit_kinds[type]!;
                 const radius = structure ? (scene.rules.structures[scene.structure_kinds[type]!]!.size ?? 4) / 2 + 0.5 : unitRadius(scene, type) / cell + 0.37;
-                const end = !structure && unit === "infantry" ? REST_TICKS : 130;
+                const end = !structure && isSoldier(unit) ? REST_TICKS : 130;
                 if (age >= end) continue;
                 const fade = MathUtils.smoothstep(age, end - 24, end);
                 this.clear(events.x[i]! / cell, events.y[i]! / cell, radius, structure, dxEye, dzEye, 1 - fade);

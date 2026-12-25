@@ -11,6 +11,7 @@ fn wall(x: i64, y: i64) -> Command {
 fn adjoining_walls_cost_energy_but_do_not_connect_or_extend_the_grid() {
     let rules = first_batch();
     let spec = &rules.structures[StructureKind::Wall];
+    assert_eq!(spec.upkeep, 0);
     let mut scenario = duel();
     scenario.structures.push(place_structure(3, 1, StructureKind::Relay, 32_000, 8_000));
     let mut world = start_with(rules.clone(), &scenario);
@@ -129,19 +130,20 @@ fn units_route_around_a_standing_wall() {
 }
 
 #[test]
-fn only_infantry_sappers_and_gunships_can_pass_a_one_cell_gap() {
+fn only_foot_units_and_gunships_can_pass_a_one_cell_gap() {
     let rules = rules();
-    assert_eq!(rules.unit_radii().len(), UnitKind::ALL.len());
+    let radii = rules.unit_radii();
     for &kind in UnitKind::ALL {
         let mut scenario = passage(1);
         let mut entrant = place_unit(10, 1, kind, 24_500, 31_500);
         entrant.stance = Some(Stance::Passive);
         scenario.units.push(entrant);
         let mut world = start(&scenario);
+        assert!(radii.contains(&rules.units[kind].radius));
         assert_eq!(unit(&world, 10).radius, rules.units[kind].radius as i32);
         decide(&mut world, vec![(1, vec![Command::Move { ids: vec![10], x: 40_500, y: 31_500, queue: false }])]);
         ticks(&mut world, 200);
-        let passes = matches!(kind, UnitKind::Infantry | UnitKind::Sapper | UnitKind::Gunship);
+        let passes = matches!(kind, UnitKind::Infantry | UnitKind::Assault | UnitKind::Sapper | UnitKind::Gunship);
         assert_eq!(unit(&world, 10).pos.x > 40_000, passes, "{kind:?}");
     }
 }

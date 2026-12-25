@@ -172,6 +172,8 @@ pub struct FacilityRules {
 #[serde(deny_unknown_fields)]
 pub struct StrikeRules {
     pub charge_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_charge_ms: Option<u32>,
     pub cost: u32,
     pub flight_ms: u32,
     pub radius: u32,
@@ -208,6 +210,8 @@ pub struct Features {
 #[serde(deny_unknown_fields)]
 pub struct EngineeringRules {
     pub build_range: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall_support_range: Option<u32>,
     pub clear_range: u32,
     pub clear_damage: u32,
     pub clear_cooldown_ms: u32,
@@ -596,6 +600,8 @@ pub struct UnitSpec {
     pub anti_air: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub air_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vehicle_only: bool,
     pub speed: u32,
     pub radius: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -618,12 +624,17 @@ pub struct Weapon {
     pub indirect: bool,
     pub anti_air: bool,
     pub air_only: bool,
+    pub vehicle_only: bool,
 }
 
 impl Weapon {
     // 规则 7.10：打不打得着这样的目标，天上的或者地上的。
     pub fn hits(&self, air: bool) -> bool {
         if air { self.anti_air } else { !self.air_only }
+    }
+
+    pub fn can_target(&self, air: bool, vehicle: bool) -> bool {
+        self.hits(air) && (!self.vehicle_only || vehicle)
     }
 }
 
@@ -646,6 +657,7 @@ impl StructureSpec {
             indirect: self.indirect,
             anti_air: self.anti_air,
             air_only: false,
+            vehicle_only: false,
         })
     }
 
@@ -679,6 +691,7 @@ impl UnitSpec {
             indirect: self.indirect,
             anti_air: self.anti_air,
             air_only: self.air_only,
+            vehicle_only: self.vehicle_only,
         })
     }
 }
@@ -779,7 +792,7 @@ impl<'de> Deserialize<'de> for UnitTable {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut entries = BTreeMap::<UnitKind, UnitSpec>::deserialize(deserializer)?;
         let present = std::array::from_fn(|i| entries.contains_key(&UnitKind::ALL[i]));
-        for &kind in &[UnitKind::Scout, UnitKind::Sapper, UnitKind::Gunship, UnitKind::Flak] {
+        for &kind in &UnitKind::ALL[UnitKind::Scout.index()..] {
             entries.entry(kind).or_insert_with(placeholder_unit);
         }
         let mut missing = None;
@@ -838,6 +851,7 @@ fn placeholder_unit() -> UnitSpec {
         indirect: false,
         anti_air: false,
         air_only: false,
+        vehicle_only: false,
         speed: 0,
         radius: 0,
         cargo: None,
@@ -1117,6 +1131,7 @@ impl Rules {
         }
         if let Some(strike) = self.strike {
             list.push(("strike.charge_ms".to_owned(), strike.charge_ms));
+            list.extend(strike.initial_charge_ms.map(|ms| ("strike.initial_charge_ms".to_owned(), ms)));
             list.push(("strike.flight_ms".to_owned(), strike.flight_ms));
             list.extend(strike.intercept.map(|rules| ("strike.intercept.window_ms".to_owned(), rules.window_ms)));
         }
@@ -1223,6 +1238,9 @@ impl Rules {
             if spec.air_only && !spec.anti_air {
                 problems.push(format!("units.{name} 有 air_only，就必须有 anti_air"));
             }
+            if spec.vehicle_only && (spec.weapon().is_none() || spec.anti_air || spec.air_only) {
+                problems.push(format!("units.{name} 的 vehicle_only 仅适用于地面武器"));
+            }
         }
     }
 
@@ -1251,6 +1269,9 @@ impl Rules {
     fn check_strike(&self, problems: &mut Vec<String>) {
         if (self.structures[StructureKind::Silo].size != 0) != self.strike.is_some() {
             problems.push("structures.silo 和 strike 要同时出现".into());
+        }
+        if self.strike.is_some_and(|s| s.initial_charge_ms.is_some_and(|ms| ms >= s.charge_ms)) {
+            problems.push("strike.initial_charge_ms 必须小于 strike.charge_ms".into());
         }
         if self.strike.is_some_and(|s| {
             s.damage == 0
@@ -1294,6 +1315,7 @@ impl Rules {
         if self.units[UnitKind::Sapper].hp == 0
             || self.units[UnitKind::Sapper].weapon().is_some()
             || !(1..=20000).contains(&e.build_range)
+            || e.wall_support_range.is_some_and(|range| !(1..=20000).contains(&range))
             || !(1..=10000).contains(&e.clear_range)
             || e.clear_damage == 0
             || e.clear_cooldown_ms == 0

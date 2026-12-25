@@ -45,6 +45,9 @@ export function recordMatch(dir, { players, teams, seed, maxMinutes, legacyMap, 
         for (const kind of ["tree", "house", "bunker", "lance", "fort", "supply_station", "watchtower", "silo", "power_plant", "radar_station"]) delete rules.structures[kind];
     }
     if (legacyMap || formerMap) {
+        delete rules.units.destroyer;
+        delete rules.units.assault;
+        rules.structures.factory.trains = rules.structures.factory.trains.filter(kind => rules.units[kind]);
         delete rules.map.natural_terrain;
         delete rules.map.bridges;
         delete rules.structures.bridge;

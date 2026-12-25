@@ -203,7 +203,7 @@ export class Footprints extends Footwork {
     private solve(view: View, heights: Heights, frame: Frame, i: number, step: number, rate: number, alpha: number): Print | null {
         const { scene } = view;
         const id = frame.units.id[i]!;
-        const pace = scene.rules.units.infantry?.speed ?? 0;
+        const pace = scene.rules.units[scene.unit_kinds[frame.units.kind[i]!]!]?.speed ?? 0;
         this.trace(view, frame, alpha, i, pace);
         if (this.samples < 3 || this.gait < 0.38) return null;
         const width = shoulderWidth(id);

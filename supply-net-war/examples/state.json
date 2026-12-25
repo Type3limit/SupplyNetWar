@@ -93,7 +93,13 @@
   "terrain_new": [[87, 162, "..##"], [87, 163, "...."]],
   "high_new": [],
   "events": [
-    {"type": "damaged", "tick": 2397, "id": 754190026, "amount": 12},
+    {
+      "type": "damaged", "tick": 2397, "id": 754190026, "amount": 12,
+      "hit": {
+        "kind": "site", "entity_type": "relay", "x": 76000, "y": 176000, "hp": 8, "source": "weapon",
+        "direction": "e", "attacker": 829915003
+      }
+    },
     {"type": "trained", "tick": 2399, "id": 1544003217, "at": 483920117}
   ],
   "inbox": [],

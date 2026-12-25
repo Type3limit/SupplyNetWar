@@ -1,3 +1,4 @@
+import { isSoldier } from "../scene.js";
 import { pointVisible, visibleUnit, type View } from "../renderer.js";
 import type { Scene } from "../scene.js";
 import { CODES, type Frame } from "../schema.js";
@@ -273,7 +274,7 @@ function witness(frame: Frame, row: number, view: View): number {
     let best = 0;
     let distance = (4.52 * scene.map.cell) ** 2;
     for (let i = 0; i < units.rows; i++) {
-        if (scene.unit_kinds[units.kind[i]!] !== "infantry") continue;
+        if (!isSoldier(scene.unit_kinds[units.kind[i]!])) continue;
         const owner = units.owner[i]!;
         if (scene.teamOf.get(owner) !== team || !visibleUnit(units, i, scene, perspective)) continue;
         const r2 = (events.x[row]! - units.x[i]!) ** 2 + (events.y[row]! - units.y[i]!) ** 2;
@@ -291,7 +292,7 @@ export function collectReactions(impulses: Impulses, frame: Frame, view: View, a
     for (let i = 0; i < events.rows; i++) {
         if (events.what[i] !== CODES.what.vanished || !pointVisible(view, events.x[i]!, events.y[i]!)) continue;
         const after = (age - killFlight(scene, frame, events.id[i]!)) / scene.ticksPerSecond;
-        const small = events.class[i] === CODES.class.unit && scene.unit_kinds[events.kind[i]!] === "infantry";
+        const small = events.class[i] === CODES.class.unit && isSoldier(scene.unit_kinds[events.kind[i]!]);
         const building = events.class[i] === CODES.class.structure;
         const tree = building && scene.structure_kinds[events.kind[i]!] === "tree";
         const force = tree ? 0.28 : small ? 0.43 : building && events.value[i] === 0 ? 0.64 : 1;

@@ -242,6 +242,36 @@ export function heavy(detail: boolean): Model {
     return armed(m.done(1.2, 0.8), 1.55, 0.94);
 }
 
+export function destroyer(detail: boolean): Model {
+    const m = new Maker();
+    const body = m.part("body", "body", "fixed");
+    const team = m.part("team", "team", "fixed");
+    crawler(m, 1.8, 0.54, 0.3, detail);
+    hull(coat(body, P.plate), [[-0.85, 0.16], [0.64, 0.16], [0.94, 0.36], [0.42, 0.57], [-0.91, 0.57]], -0.41, 0.41);
+    skirts(body, team, -0.86, 0.78, 0.22, 0.49, 0.7, 5, 2);
+    const turret = m.part("turret", "body", "aim");
+    const marks = m.part("turretTeam", "team", "aim");
+    const ring = mirrored([[0.59, 0.22], [0.09, 0.51], [-0.57, 0.43]]);
+    const roof = mirrored([[0.23, 0.14], [-0.05, 0.34], [-0.5, 0.29]]);
+    coat(turret, P.armor).taper(ring, 0.54, roof, 0.86);
+    coat(marks, P.team).slab(-0.12, 0.862, 0, 0.18, 0.015, 0.58, 0.005);
+    const barrel = m.joint("barrel", "body", "recoil", [0.35, 0.69, 0], 0);
+    coat(turret, P.plate).slab(0.42, 0.69, 0, 0.39, 0.24, 0.3, 0.05);
+    coat(barrel, P.gunmetal).beam([0.4, 0.69, 0], [2.18, 0.69, 0], 0.082, 10);
+    coat(barrel, P.plate).beam([0.49, 0.69, 0], [1.03, 0.69, 0], 0.13, 10);
+    coat(barrel, P.armor).slab(2.08, 0.69, 0, 0.23, 0.14, 0.17, 0.02);
+    coat(barrel, P.black).beam([2.19, 0.69, 0], [2.2, 0.69, 0], 0.081, 10);
+    if (detail) {
+        hatch(turret, -0.32, 0.863, -0.1, 0.115);
+        grating(body, -0.73, 0.574, 0, 0.23, 0.6, 7);
+        fittings(body, m.part("glow", "light", "fixed"), 0.9, -0.89, 0.41, 0.52);
+        coat(turret, P.dark).slab(0.01, 0.88, 0.15, 0.12, 0.08, 0.11, 0.015);
+        coat(turret, P.glass).block(0.074, 0.88, 0.15, 0.01, 0.04, 0.085);
+        for (const side of SIDES) coat(body, P.crate).slab(-0.58, 0.55, side * 0.55, 0.38, 0.12, 0.2, 0.02);
+    }
+    return armed(m.done(0.96, 0.64), 2.2, 0.69);
+}
+
 export function siege(detail: boolean): Model {
     const m = new Maker();
     const body = m.part("body", "body", "fixed");

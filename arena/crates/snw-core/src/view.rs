@@ -212,7 +212,12 @@ impl World {
         player.terrain_sent.copy_from(&teams[team].explored);
         let mut events = std::mem::take(&mut player.events);
         let damage = std::mem::take(&mut player.damage);
-        events.extend(damage.into_iter().map(|(id, (amount, tick))| Event::Damaged { tick, id, amount }));
+        events.extend(damage.into_iter().map(|(id, (amount, tick, hit))| Event::Damaged {
+            tick,
+            id,
+            amount,
+            hit: Some(hit),
+        }));
         events.sort_by_key(Event::tick);
         Delivery { events, inbox: std::mem::take(&mut player.inbox), terrain_new, high_new }
     }

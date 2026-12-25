@@ -20,6 +20,7 @@ interface Gun {
 const GUNS: Readonly<Record<string, Gun>> = {
     raider: { swing: 5, hold: 14, recoil: 0.06, runout: 0.2, jolt: 0.012, rest: 0, raise: 0, reach: 1 },
     heavy: { swing: 10, hold: 40, recoil: 0.24, runout: 0.55, jolt: 0.082, rest: 0, raise: 0.03, reach: 7 },
+    destroyer: { swing: 8, hold: 52, recoil: 0.31, runout: 0.72, jolt: 0.09, rest: 0, raise: 0.025, reach: 22 },
     siege: { swing: 10, hold: 58, recoil: 0.46, runout: 0.95, jolt: 0.105, rest: -0.24, raise: 0.3, reach: 19 },
     sapper: { swing: 0, hold: 0, recoil: -0.12, runout: 0.35, jolt: -0.03, rest: 0, raise: 0, reach: 1 },
     // 防空车收炮时也斜指着天，开火时抬到目标那么高。

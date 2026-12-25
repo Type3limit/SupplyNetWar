@@ -67,7 +67,7 @@ const PARAMS: &[ParamSpec] = &[
         name: "airfield_s", default: 99, min: 0, max: 1200, help: "最早在第几秒造机场，0 表示不造"
     },
     ParamSpec {
-        name: "silo_s", default: 656, min: 0, max: 1200, help: "最早在第几秒造发射井，0 表示不造"
+        name: "silo_s", default: 300, min: 0, max: 1200, help: "最早在第几秒造发射井，0 表示不造"
     },
 ];
 

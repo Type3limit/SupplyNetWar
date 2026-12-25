@@ -390,6 +390,8 @@ pub fn unit_title(name: &str) -> &str {
         "sapper" => "工兵",
         "gunship" => "武装直升机",
         "flak" => "防空车",
+        "destroyer" => "歼击车",
+        "assault" => "突击兵",
         other => other,
     }
 }

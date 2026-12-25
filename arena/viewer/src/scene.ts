@@ -50,7 +50,7 @@ export interface KindSpec {
 
 export interface RulesData {
     tactics?: { relay_bonus: number; train_pct: number; cost_pct: number; cooldown_pct: number; impact_pct: number; reboot_pct: number; occupy_ms: number; occupy_radius: number; occupy_pct: number; recover_ms: number; recover_radius: number; watch_radius: number; detect_radius: number; stock_bonus: number; station_bonus: number; fort_slots: number; cover_damage_pct: number; yield_pct: number; reserve_pct: number; island_pct: number };
-    engineering?: { build_range: number; clear_range: number; fort_capacity: number; fort_damage_pct: number; station_range: number; station_capacity: number; unload_rate: number };
+    engineering?: { build_range: number; wall_support_range?: number; clear_range: number; fort_capacity: number; fort_damage_pct: number; station_range: number; station_capacity: number; unload_rate: number };
     features?: { strategy?: boolean };
     strike?: { charge_ms: number; cost: number; flight_ms: number; radius: number; damage: number; intercept?: { hp: number; window_ms: number } };
     facilities?: { range: number; claim_ms: number; plant_income: number; radar_vision: number };
@@ -206,4 +206,8 @@ export function paletteKey(scene: Scene, cell: number): string {
 
 export function terrainCode(scene: Scene, name: string): number {
     return scene.map.terrain_names.indexOf(name);
+}
+
+export function isSoldier(kind: string | undefined): boolean {
+    return kind === "infantry" || kind === "assault";
 }

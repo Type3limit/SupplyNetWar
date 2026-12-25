@@ -5,7 +5,7 @@ use snw_geometry::sight::Sightlines;
 use snw_protocol::rules::CoreLossRules;
 use snw_protocol::{Event, Mobility, Stance, StructureKind, Terrain, Weapon};
 
-use crate::events::{destroyed_structure, destroyed_unit};
+use crate::events::{Origin, destroyed_structure, destroyed_unit};
 use crate::mechanisms::{flank, overdrive, strike};
 use crate::world::{Notice, Order, Structure, World, team_bit};
 
@@ -19,6 +19,7 @@ pub(crate) struct Target {
     pub structure: bool,
     pub high: bool,
     pub air: bool,
+    pub vehicle: bool,
 }
 
 impl Target {
@@ -41,6 +42,7 @@ pub(crate) fn target_of(world: &World, id: u32) -> Option<Target> {
             structure: false,
             high: world.is_unit_raised(unit),
             air: world.flies(unit.kind),
+            vehicle: world.rules.units[unit.kind].mobility == Some(Mobility::Vehicle),
         });
     }
     let structure = world.structure(id)?;
@@ -53,6 +55,7 @@ pub(crate) fn target_of(world: &World, id: u32) -> Option<Target> {
         structure: true,
         high: structure.high,
         air: false,
+        vehicle: false,
     })
 }
 
@@ -154,13 +157,14 @@ impl Aim<'_> {
     }
 
     // 武器打不打得到这样的目标：打不打得着空中，中间有没有岩壁。
-    fn open_to(&self, at: Point, air: bool) -> bool {
-        self.weapon.hits(air) && (air || self.lines.is_none_or(|lines| lines.clear(self.body.center.cell(), at.cell())))
+    fn open_to(&self, at: Point, air: bool, vehicle: bool) -> bool {
+        self.weapon.can_target(air, vehicle)
+            && (air || self.lines.is_none_or(|lines| lines.clear(self.body.center.cell(), at.cell())))
     }
 
     fn in_range(&self, target: &Target) -> bool {
         within_band(self.body, target.body, self.range + self.bonus(target.high), self.min_range)
-            && self.open_to(target.body.center, target.air)
+            && self.open_to(target.body.center, target.air, target.vehicle)
     }
 }
 
@@ -176,7 +180,8 @@ fn select_unit(world: &World, aim: &Aim) -> Option<u32> {
             return;
         }
         let seen = unit.seen_by & bit != 0 && aim.allows(unit.id, target, high);
-        if seen && aim.open_to(entry.pos, world.flies(unit.kind)) {
+        let vehicle = world.rules.units[unit.kind].mobility == Some(Mobility::Vehicle);
+        if seen && aim.open_to(entry.pos, world.flies(unit.kind), vehicle) {
             keep_closer(&mut best, (aim.body.center.d2(entry.pos), unit.id));
         }
     });
@@ -194,7 +199,7 @@ fn select_structure(world: &World, aim: &Aim) -> Option<u32> {
             return;
         }
         let seen = structure.seen_by & bit != 0 && aim.allows(structure.id, target, structure.high);
-        if seen && aim.open_to(entry.pos, false) {
+        if seen && aim.open_to(entry.pos, false, false) {
             keep_closer(&mut best, (aim.body.center.d2(entry.pos), structure.id));
         }
     });
@@ -241,7 +246,7 @@ fn clear_obstacle(world: &World, index: usize, target: u32) -> Option<Shot> {
     if u.kind != snw_protocol::UnitKind::Sapper
         || world.is_starved(u)
         || u.attack_cd != 0
-        || !crate::mechanisms::engineering::clearable(s)
+        || !crate::mechanisms::engineering::clearable(world, u.team, s)
         || !world.sees_structure(u.team, s)
         || !edge_within(u.body(), s.body(), e.clear_range)
     {
@@ -333,7 +338,7 @@ fn aim_unit(world: &World, index: usize) -> (Option<u32>, Option<Shot>) {
             && target.hostile_to(unit.team)
             && aim.within_reach(target.body, target.high)
             && aim.allows(target.id, target.body, target.high)
-            && aim.open_to(target.body.center, target.air)
+            && aim.open_to(target.body.center, target.air, target.vehicle)
     });
     let engaged = choose(world, &aim, kept, ready);
     let shot = engaged.and_then(|id| target_of(world, id)).filter(|target| ready && aim.in_range(target)).map(fire);
@@ -411,7 +416,7 @@ fn aim_structures(world: &mut World, shots: &mut Vec<Shot>) {
     }
 }
 
-fn hit_fort_occupant(world: &mut World, target: u32, damage: u32) {
+fn hit_fort_occupant(world: &mut World, target: u32, damage: u32, origin: Origin) {
     let Some(e) = world.rules.engineering else { return };
     let pct = if world.structure(target).is_some_and(|s| s.upgrade == Some(snw_protocol::Upgrade::Cover)) {
         world.rules.tactics.map_or(e.fort_damage_pct, |t| t.cover_damage_pct)
@@ -423,7 +428,7 @@ fn hit_fort_occupant(world: &mut World, target: u32, damage: u32) {
     };
     let amount = (u64::from(damage) * u64::from(pct)).div_ceil(100) as u32;
     u.hp = u.hp.saturating_sub(amount);
-    world.scratch.notices.push(Notice::Damaged { player: u.owner, id: u.id, amount });
+    world.scratch.notices.push(origin.unit(u, amount));
 }
 
 // Why: 规则 7.11：核心在一个时段里掉的耐久有上限，火力再集中也得拆上一阵，守方来得及回防。返回实际掉了多少。
@@ -475,46 +480,44 @@ fn resolve(world: &mut World, shots: &[Shot]) {
         );
     }
     for shot in shots {
-        let shooter = match shot.shooter {
+        let (shooter, origin) = match shot.shooter {
             Shooter::Unit(index) => {
                 let unit = &mut world.units[index];
                 unit.attack_cd = shot.cooldown_ms;
                 unit.fired_at = Some(shot.target);
                 unit.expose_ms = exposure;
-                unit.owner
+                (unit.owner, Origin::Weapon { id: unit.id, pos: unit.pos, seen_by: unit.seen_by })
             }
             Shooter::Structure(index) => {
                 let structure = &mut world.structures[index];
                 structure.attack_cd = shot.cooldown_ms;
                 structure.fired_at = Some(shot.target);
                 structure.expose_ms = exposure;
-                structure.owner
+                (structure.owner, Origin::Weapon { id: structure.id, pos: structure.pos, seen_by: structure.seen_by })
             }
         };
-        let victim = if let Some(index) = world.unit_index(shot.target) {
+        if let Some(index) = world.unit_index(shot.target) {
             let amount = dealt(world, shot, world.units[index].flanked);
             let unit = &mut world.units[index];
             unit.hp = unit.hp.saturating_sub(amount);
-            let (owner, team, pos, kind) = (unit.owner, unit.team, unit.pos, unit.kind);
+            world.scratch.notices.push(origin.unit(unit, amount));
+            let (team, pos, kind) = (unit.team, unit.pos, unit.kind);
             if shot.suppresses && world.rules.units[kind].mobility == Some(Mobility::Foot) {
                 suppress(world, pos, team);
             }
-            (owner, amount)
         } else if let Some(index) = world.structure_index(shot.target) {
             let amount = overdrive::damage_taken(world, &world.structures[index], shot.damage);
             if world.structures[index].kind == StructureKind::Fort {
-                hit_fort_occupant(world, shot.target, amount);
+                hit_fort_occupant(world, shot.target, amount, origin);
             }
             let amount = wound(&mut world.structures[index], amount, world.rules.combat.core_loss);
-            (world.structures[index].owner, amount)
+            let target = &world.structures[index];
+            if target.owner != 0 && amount > 0 {
+                world.scratch.notices.push(origin.structure(target, amount));
+            }
         } else {
             strike::hit(world, shot.target, shot.damage, shooter);
-            continue;
-        };
-        if victim.0 == 0 || victim.1 == 0 {
-            continue;
         }
-        world.scratch.notices.push(Notice::Damaged { player: victim.0, id: shot.target, amount: victim.1 });
     }
     let struck = strike::land(world);
     crate::mechanisms::garrison::evacuate(world);

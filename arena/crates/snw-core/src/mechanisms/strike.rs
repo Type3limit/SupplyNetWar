@@ -3,6 +3,7 @@ use snw_geometry::grid::Point;
 use snw_protocol::rules::StrikeRules;
 use snw_protocol::{Event, Power, StrikeView, StructureKind};
 
+use crate::events::Origin;
 use crate::phases::combat::wound;
 use crate::world::{Notice, World};
 
@@ -93,7 +94,7 @@ fn blast(world: &mut World, strike: Strike, rules: StrikeRules) {
     for unit in &mut world.units {
         if edge_within(center, unit.body(), rules.radius) {
             unit.hp = unit.hp.saturating_sub(rules.damage);
-            world.scratch.notices.push(Notice::Damaged { player: unit.owner, id: unit.id, amount: rules.damage });
+            world.scratch.notices.push(Origin::Missile.unit(unit, rules.damage));
         }
     }
     for structure in &mut world.structures {
@@ -103,7 +104,7 @@ fn blast(world: &mut World, strike: Strike, rules: StrikeRules) {
         let pct = if structure.kind == StructureKind::Core { rules.core_damage_pct } else { 100 };
         let amount = wound(structure, rules.damage * pct / 100, world.rules.combat.core_loss);
         if structure.owner != 0 && amount > 0 {
-            world.scratch.notices.push(Notice::Damaged { player: structure.owner, id: structure.id, amount });
+            world.scratch.notices.push(Origin::Missile.structure(structure, amount));
         }
     }
     let event = Event::Struck { tick: world.tick, by: strike.by, x: strike.at.x, y: strike.at.y };

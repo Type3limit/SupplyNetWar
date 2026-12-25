@@ -37,9 +37,12 @@ UNIT_NAMES = {
     "infantry": "步兵", "raider": "游骑", "heavy": "重甲", "siege": "攻城炮",
     "truck": "补给车", "pioneer": "前进车", "scout": "侦察车", "sapper": "工兵", "gunship": "武装直升机",
     "flak": "防空车",
+    "destroyer": "歼击车",
+    "assault": "突击兵",
 }
 MOBILITY_NAMES = {"foot": "徒步", "vehicle": "车辆", "air": "飞行"}
-WEAPON_TRAITS = {"anti_air": "能对空", "air_only": "打不了地面", "indirect": "曲射", "pierce": "无视护甲", "suppresses": "压制"}
+WEAPON_TRAITS = {"anti_air": "能对空", "air_only": "打不了地面", "vehicle_only": "只打车辆",
+                 "indirect": "曲射", "pierce": "无视护甲", "suppresses": "压制"}
 TERRAIN_NAMES = {"plain": "平地", "ore": "矿脉", "hub": "枢纽", "river": "跨过河谷"}
 DOCTRINE_NAMES = {"mobile": "机动", "fortress": "筑垒", "infiltration": "渗透"}
 
